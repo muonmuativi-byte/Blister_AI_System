@@ -7,9 +7,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 import requests
+from psycopg2 import OperationalError
 from ai_agent.agent import ask_ai
 from ai_agent.analytics_client import get_system_data
-from ai_agent.context_builder import build_context, get_latest_alarm
+from ai_agent.context_builder import build_context
+from database.service import empty_snapshot
 from ai_agent.http_client import AIServiceError
 from ai_agent.rule_engine import analyze_rules
 from backend.main import ai_service_error_handler
@@ -45,28 +47,42 @@ class RegressionTests(unittest.TestCase):
 
     def test_gateway_critical_reaches_rules(self):
         alarm = check_alarm({"speed": 900, "alarm": 1})[0]
-        result = analyze_rules({**DATA, "latest_alarm": alarm})
+        result = analyze_rules({**DATA, "assessment_level": "CRITICAL",
+            "current_machine": {"status": "FRESH", "alarm_assessment": {"alarms": [alarm]}}})
+        self.assertEqual(result["level"], "CRITICAL")
         self.assertTrue(any("CRITICAL" in s for s in result["warnings"]))
 
-    def test_legacy_high_is_still_recognized(self):
-        result = analyze_rules({**DATA, "latest_alarm": {"severity": "HIGH"}})
-        self.assertTrue(any("CRITICAL" in s for s in result["warnings"]))
+    def test_legacy_high_is_preserved_as_history_not_current_alarm(self):
+        data = empty_snapshot()
+        data['alarm_history'] = [{'severity': 'HIGH'}]
+        with patch('ai_agent.context_builder.snapshot', return_value=data):
+            context = build_context()
+        self.assertEqual(context['alarm_history'], [{'severity': 'HIGH'}])
+        self.assertEqual(analyze_rules(context)['level'], 'UNKNOWN')
+        self.assertIsNone(context['current_machine']['alarm_assessment']['alarms'])
 
     def test_unknown_severity_is_not_healthy(self):
-        result = analyze_rules({**DATA, "latest_alarm": {"severity": "unexpected"}})
-        self.assertTrue(any("chưa được nhận diện" in s for s in result["warnings"]))
+        data = empty_snapshot()
+        data['alarm_history'] = [{'severity': 'unexpected'}]
+        result = analyze_rules(data)
+        self.assertEqual(result['level'], 'UNKNOWN')
+        self.assertTrue(any('không mới' in s for s in result['warnings']))
 
     def test_offline_alarm_propagates_error(self):
-        self.http.side_effect = requests.ConnectionError()
-        with self.assertRaises(AIServiceError) as error:
-            get_latest_alarm()
-        self.assertEqual(error.exception.code, "UPSTREAM_UNAVAILABLE")
-        self.assertEqual(self.http.call_args.kwargs["timeout"], (3, 5))
+        failure = OperationalError('offline')
+        with patch('ai_agent.context_builder.snapshot', side_effect=failure):
+            with self.assertRaises(OperationalError) as error:
+                build_context()
+        self.assertIs(error.exception, failure)
+        self.http.assert_not_called()
 
     def test_alarm_empty_is_distinct(self):
-        self.http.side_effect = None
-        self.http.return_value = self.response({"status": "NO_ALARM"})
-        self.assertEqual(get_latest_alarm(), {"status": "NO_ALARM"})
+        with patch('ai_agent.context_builder.snapshot', return_value=empty_snapshot()):
+            context = build_context()
+        self.assertEqual(context['alarm_history'], [])
+        self.assertEqual(context['assessment_level'], 'UNKNOWN')
+        self.assertIsNone(context['current_machine']['alarm_assessment']['alarms'])
+        self.http.assert_not_called()
 
     def test_invalid_analytics_is_controlled_error(self):
         self.http.side_effect = None
@@ -84,8 +100,18 @@ class RegressionTests(unittest.TestCase):
             get_system_data()
 
     def test_context_marks_history(self):
-        self.http.side_effect = [self.response(DATA), self.response({"status": "NO_ALARM"}), self.response({"status": "NO_DATA"})]
-        self.assertIn("lịch sử", build_context()["data_scope"])
+        data = empty_snapshot()
+        data.update(machine_status=DATA['machine_status'],
+                    run={'id': 'selected-run', 'source': 'SIMULATION'},
+                    alarm_history=[{'event': 'CLEARED'}])
+        with patch('ai_agent.context_builder.snapshot', return_value=data) as read:
+            context = build_context('selected-run')
+        read.assert_called_once_with('selected-run')
+        self.assertIs(context, data)
+        self.assertEqual(context['alarm_history'], [{'event': 'CLEARED'}])
+        self.assertEqual(context['machine_status']['average_speed'], 900)
+        self.assertIsNone(context['current_machine']['sample'])
+        self.http.assert_not_called()
 
     def test_http_status_json_and_timeout_failures(self):
         for exc in (requests.HTTPError(), requests.Timeout(), ValueError()):

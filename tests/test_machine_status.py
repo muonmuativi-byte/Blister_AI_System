@@ -1,4 +1,5 @@
 import json
+import asyncio
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -6,10 +7,9 @@ from unittest.mock import MagicMock, patch
 
 from psycopg2 import OperationalError
 from backend.machine_status import build_machine_status, get_machine_status
-from backend.main import machine_status
+from backend.main import machine_status, db_error_handler
 from core.alarms import check_alarm
-from ai_agent.context_builder import get_current_machine
-from ai_agent.http_client import AIServiceError
+from ai_agent.agent import ask_ai
 from ai_agent.rule_engine import analyze_rules
 
 
@@ -71,23 +71,29 @@ class MachineStatusTests(unittest.TestCase):
     def test_query_failure_closes_and_endpoint_returns_503(self):
         connection = MagicMock()
         connection.cursor.return_value.__enter__.return_value.execute.side_effect = OperationalError()
-        with patch('backend.machine_status.get_connection', return_value=connection):
-            response = machine_status()
+        with patch('database.connection.get_connection', return_value=connection):
+            with self.assertRaises(OperationalError) as error:
+                machine_status()
+        response = asyncio.run(db_error_handler(None, error.exception))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(json.loads(response.body)['error']['code'], 'DATABASE_UNAVAILABLE')
         connection.close.assert_called_once()
 
     def test_ai_rejects_malformed_fresh_status(self):
-        with patch('ai_agent.context_builder.request_json', return_value={'status': 'FRESH'}):
-            with self.assertRaises(AIServiceError):
-                get_current_machine()
+        context = {'vision_status': {'total_checked': 0, 'OK': 0, 'NG': 0},
+                   'current_machine': {'status': 'FRESH'}}
+        # Local malformed data must fail before inference; no HTTP parser remains.
+        with patch('requests.request', side_effect=AssertionError('Unexpected HTTP')) as http:
+            with self.assertRaises(KeyError):
+                ask_ai('Check status', context=context)
+        http.assert_not_called()
 
     def test_ai_marks_stale_and_fresh_alarms_separately(self):
         context = {'vision_status': {'total_checked': 1, 'OK': 1, 'NG': 0, 'defects': {}},
                    'latest_alarm': {'status': 'NO_ALARM'}, 'current_machine': build_machine_status(sample(age=9))}
         self.assertTrue(any('không mới' in w for w in analyze_rules(context)['warnings']))
         context['current_machine'] = build_machine_status(sample(alarm=1))
-        self.assertTrue(any('Mẫu máy mới nhất: PLC_ALARM' in w for w in analyze_rules(context)['warnings']))
+        self.assertIn('Cảnh báo đang lưu: PLC_ALARM (CRITICAL)', analyze_rules(context)['warnings'])
 
 
 if __name__ == '__main__':
