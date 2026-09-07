@@ -1,0 +1,97 @@
+# Blister AI System — Ngữ cảnh bàn giao
+
+Cập nhật: 2026-09-07 (Asia/Saigon).
+
+## Trạng thái ưu tiên khi khôi phục — sau refactor dở và thiết kế SCADA
+
+- Git: đã khởi tạo repository; người dùng cho phép tạo baseline với message `chore: establish pre-SCADA development baseline` sau kiểm tra staged. `.env` local giữ nguyên, bị ignore; `.env.example` chỉ chứa cấu hình mẫu/placeholder. Mốc kiểm thử trước baseline: Python 2 lỗi import module (chưa chạy test nghiệp vụ), JavaScript 8 PASS, syntax dashboard PASS. Baseline lưu trạng thái refactor đang dở, không xác nhận hệ thống đã hoạt động; tra commit thực tế bằng Git log. Không đổi Python/JS/SQL/dependency, không migration hoặc ghi database trong bước Git.
+
+- Ràng buộc người dùng bổ sung: simulation-first, toàn bộ tầng nghiệp vụ/UI/reporting độc lập PLC addresses; mapping chỉ trong adapter phía server. FakePLC/MitsubishiPLC dùng chung PLCInterface; Vision Simulator/VisionPro dùng chung normalized contract. Web chỉ supervisory, PLC giữ realtime/interlock/safety; chưa cho phép thêm lệnh máy thật. Nguồn SIMULATION và quality UNKNOWN/NOT_AVAILABLE phải rõ, không giả định thông số thật. Đã lưu vào AGENTS.md và mục 2.1–2.3 tài liệu thiết kế; lần cập nhật này chỉ sửa tài liệu.
+
+**Các mô tả kiến trúc/tiến độ ở mục 3–6 bên dưới là mốc đợt 1–2, đã có phần lỗi thời; không dùng chúng để xác nhận code hiện tại hoạt động.**
+
+- Code mới: `gateway/main.py` nối FakePLC → Vision mô phỏng → Frame → `database/repository.py`; sample, sản phẩm và alarm được ghi theo run. `database/service.py` cung cấp snapshot nhất quán cho FastAPI và AI. Có cấu hình chung `core/settings.py`, `.env.example`, `requirements.txt`, migration schema `blister`.
+- Refactor chưa hoàn tất: dashboard còn hợp đồng cũ (đếm OK+NG, chưa nhận ENDED/DISCONNECTED); test Python còn import hàm đã bỏ. Kết quả 35 test đạt bên dưới chỉ là mốc cũ. Kiểm tra cú pháp trước đó không thay thế kiểm thử chức năng.
+- Lần kiểm tra runtime chỉ đọc trước yêu cầu thiết kế: PostgreSQL có các bảng legacy `public`, chưa có schema `blister`; API mới trả 503, tiến trình cũ còn ghi legacy. Không coi đây là trạng thái dịch vụ được tái kiểm tra trong lần viết thiết kế. Chưa có Git repository tại thư mục dự án ở lần kiểm tra đó.
+- Đã có backup trước refactor: `Database_Backup/code_before_refactor_20260907_a.zip` và `Database_Backup/blister_before_refactor_20260907_a.dump`; chưa thử phục hồi. Không restore đè database đang dùng.
+- Yêu cầu mới nhất: **thiết kế trước, chưa triển khai toàn bộ Web SCADA**. Đã tạo `Documentation/SCADA_DASHBOARD_DESIGN.md`: giữ LOGIN + tám mục HOME/OVERVIEW/PRODUCTION/VISION/EVENTS/ALARMS/HISTORY/AI ASSISTANT; layout cố định, quality/stale, nguồn widget, API/schema, quyền, lifecycles, Excel/email/AI và tiêu chí nghiệm thu.
+- Quyết định thiết kế: RUN/STOP khác lifecycle phiên; ACK khác CLEARED; header live khác phiên lịch sử đang xem. Không tự gộp trang hoặc thêm điều khiển PLC. Auth, occurrences/ACK, watchdog, export, email và schema mở rộng trong tài liệu đều là **đề xuất**, chưa triển khai.
+- Lần viết thiết kế chỉ thay đổi Markdown; đối chiếu tên file/API và nội dung tài liệu, không chạy migration, dịch vụ, generator, test ứng dụng hoặc gửi email. Bước tiếp theo: thống nhất thiết kế rồi hoàn tất nền refactor/API/schema/tests trước triển khai giao diện theo lộ trình trong tài liệu.
+
+Mốc xác minh: đọc code/tài liệu, kiểm tra cú pháp và tái hiện logic cô lập; kiểm tra dịch vụ local chỉ đọc. Chưa kiểm thử end-to-end hoặc thử thiết bị. Báo cáo chi tiết: `Documentation/PROJECT_REVIEW_2026-09-07.md`.
+
+## 1. Mục tiêu và cách cộng tác
+- Đồ án: **Design and control of a high-speed blister pack sorting system using machine vision**.
+- Xây dựng máy kiểm tra/phân loại vỉ thuốc OK/NG, Web SCADA/HMI giám sát và AI hỗ trợ chạy local.
+- Người dùng làm rõ giai đoạn: đang xây dựng nền phần mềm bằng mô phỏng; chỉ tích hợp PLC thật, VisionPro và thiết bị thật sau khi nền đã ổn định và phù hợp. Chưa có kết nối phần cứng là phạm vi giai đoạn hiện tại, không phải lỗi cần khắc phục ngay.
+- Ưu tiên sửa: mô phỏng có sự kiện vỉ và trạng thái máy nhất quán, kiểm chứng luồng đầu-cuối, thống kê/cảnh báo/AI dùng cùng dữ liệu; chuẩn bị giao diện PLC/Vision để gắn driver thật sau. Không yêu cầu có thiết bị thật mới sửa được phần mềm.
+- Mô phỏng cần tình huống chạy/dừng, OK/NG, alarm phát sinh/hết, timeout/mất kết nối và khởi động lại; ghi rõ nguồn mô phỏng. Kết quả thử mô phỏng không chứng minh độ chính xác Vision hay năng suất máy thật.
+- Người dùng đang học PLC, không chuyên CNTT; cần hướng dẫn tiếng Việt cụ thể và thay đổi bám sát file thực tế.
+- Mong muốn giao diện: một màn hình giám sát công nghiệp cố định, vùng thông tin rõ ràng; chatbot riêng có cuộn nội dung và Enter để gửi.
+- Người dùng yêu cầu duy trì context và quy tắc cộng tác trong dự án. Xem `AGENTS.md`.
+
+## 2. Phần cứng và bối cảnh được bàn giao
+- Theo lời người dùng trong chat cũ: Mitsubishi Q03UDV, QD75D2N, QD75MH4, QY42P, servo HC-MFS13; GX Works2, GT Designer3, GT SoftGOT2000; VisionPro xử lý ảnh trên Windows PC.
+- PLC ở phòng lab; trước đây người dùng chỉ tiếp cận thiết bị khi lên lab. Cần xác nhận điều kiện thực tế ở lần tích hợp tiếp theo.
+- IP từng được cung cấp: `192.168.3.39`; chưa xác minh kết nối, port, cấu hình truyền thông hay mapping thực tế.
+- MC Protocol/Python là hướng đã thảo luận, chưa có driver thật trong cây mã nguồn được kiểm tra. YOLO cũng là hướng dự kiến, chưa thấy code tích hợp.
+- PLC giữ điều khiển thời gian thực/an toàn; AI đọc dữ liệu để hỗ trợ. Chưa có bằng chứng về năng suất hoặc độ chính xác trên máy thật.
+
+## 3. Kiến trúc đang có trong code
+```text
+FakePLC → gateway → PostgreSQL ← vision mô phỏng (đường chạy riêng)
+                          ↓
+                       FastAPI ← dashboard HTML/CSS/JS
+                          ↑
+AI: lấy analytics + latest alarm → rule engine → Ollama → câu trả lời
+```
+- `gateway/main.py`: tạo `FakePLC`, ghi dữ liệu máy và alarm, vòng lặp 1 giây; chưa gọi Vision.
+- `gateway/plc/interface.py`: giao diện PLC; `fake_plc.py`: dữ liệu ngẫu nhiên.
+- `core/product_manager.py`: sinh mã vỉ BL + UUID (34 ký tự), tránh bắt đầu lại ID giữa các phiên; chưa nối sự kiện vỉ với telemetry.
+- `gateway/database/`: connection/logger đang được gateway chính sử dụng; còn các file logger/connection cũ ở cấp gateway, cần kiểm tra nơi sử dụng trước khi dọn.
+- `backend/main.py`: FastAPI; API mới `/machine-status` (đợt 2) cùng API `/`, `/machine-data`, `/vision-result`, `/alarm-history`, `/production-summary`, `/vision-summary`, `/analytics/all`, `/latest-alarm`, `/ai-chat`, `/ai-diagnosis`.
+- `backend/database.py`: kết nối PostgreSQL. Các bảng được dùng: `machine_data`, `vision_result`, `production_data`, `alarm_history`.
+- `dashboard/`: HTML/CSS/JS và Chart.js qua CDN; URL API gắn cố định `http://127.0.0.1:8000`; polling thống kê 5 giây, lịch sử alarm 10 giây, mẫu mới nhất 2 giây; kiểm tra tuổi mẫu tại UI mỗi 0,5 giây. Theo chat cũ frontend được mở bằng VS Code Live Server; chưa kiểm tra giao diện chạy trong phiên này.
+- `ai_agent/`: lấy API có timeout/validate → xây context lịch sử → luật ngưỡng → prompt → Ollama; lỗi upstream trả JSON có mã lỗi qua FastAPI. Cấu hình `qwen2.5:1.5b`, `http://localhost:11434/api/generate`. Chưa thấy RAG, tự chọn công cụ, tích hợp n8n/Qdrant trong code.
+- `vision/`: kết quả OK/NG ngẫu nhiên; `vision_trigger.inspect_product(product_id)` bổ sung mã vỉ rồi ghi DB. Chưa đọc ảnh/camera thật. Thời gian kiểm tra trong mô phỏng là giá trị cấu hình, không phải số đo hiệu năng.
+
+## 4. Môi trường và cách chạy tham chiếu
+- Thư mục dự án: `D:\Blister_AI_System`; Windows PowerShell; `venv/pyvenv.cfg` ghi Python 3.14.0.
+- Theo lịch sử: PostgreSQL chạy Docker, container tên `blister-postgres`; đã dùng Ollama local. Trạng thái hiện tại chưa được kiểm tra.
+- Chạy từ thư mục gốc; ví dụ backend: `.\venv\Scripts\python.exe -m uvicorn backend.main:app --reload`.
+- Gateway: `.\venv\Scripts\python.exe -m gateway.main` — vòng lặp liên tục và **ghi DB**, chỉ chạy khi cần tạo dữ liệu mô phỏng.
+- AI chat đã được gọi từ backend; không cần mở CLI chat riêng để dùng chatbot web. `ai_agent/chat.py` là giao diện CLI tùy chọn.
+- Chưa thấy manifest dependency hoặc cấu hình Docker Compose trong danh sách file đã kiểm tra. Chưa xác minh quy trình dựng lại môi trường từ đầu.
+- `Database_Backup/blister_ai_backup.sql` là backup lịch sử, không phải bằng chứng schema DB đang chạy.
+
+## 5. Tiến độ sửa — đợt 1 và 2
+- Người dùng đã yêu cầu bắt đầu cùng sửa dự án theo các nhóm đã rà soát. Ưu tiên nền mô phỏng; chưa tích hợp phần cứng.
+- Đã sửa R02: CRITICAL/HIGH được rule và UI nhận diện; màu mức lạ không xanh. Bản ghi cuối được ghi rõ là lịch sử, chưa xác nhận active/cleared.
+- Đã sửa R05: simulator luôn có mã vỉ, trigger giữ ID đầu vào, logger kiểm tra trường bắt buộc trước kết nối; chạy trực tiếp simulator chỉ preview, không ghi DB.
+- Đã sửa R07: HTTP có timeout, kiểm tra status/JSON/cấu trúc analytics và alarm; offline không thành NO_ALARM; backend trả lỗi AI có cấu trúc 502/503/504. Câu hỏi rỗng/quá 2000 ký tự bị từ chối.
+- Đã sửa R08: nội dung chat/alarm/defect hiển thị bằng textContent/DOM, không dùng innerHTML.
+- Sửa một phần R01/R03/R04/R09/R10/R13: bỏ nhãn trạng thái máy cố định; ghi rõ tốc độ/counter là lịch sử; lỗi polling xóa số cũ; NO_ALARM không undefined; UUID cho ID mới; bỏ chat/ID/div trùng và CSS chat ghi đè; thiếu Chart không làm chết dashboard; chặn gửi chat đồng thời, thêm trạng thái chờ và giới hạn dữ liệu trong prompt.
+- Kiểm chứng: 16 unittest Python + 5 test Node VM đạt; cú pháp Python/JS đạt. Các test dùng mock HTTP/DB, không chạy generator thật, không ghi DB hoặc kết nối PLC. Chưa thử giao diện browser thực hoặc luồng end-to-end với database.
+- Lệnh từ gốc dự án: PowerShell chạy .\venv\Scripts\python.exe -B -m unittest discover -s tests -v; chạy node --test tests/dashboard.test.cjs. Không dùng discover toàn repo vì các script test cũ có tác dụng phụ.
+- Đợt 2: thêm /machine-status với tuổi mẫu/ngưỡng 5 giây; dashboard dùng mẫu tốc độ thật từ DB và timestamp, tự bỏ số quá hạn; AI đọc mẫu mới nhất riêng với lịch sử. Luật alarm chung tại core/alarms.py, LOW_SPEED chỉ khi running=True. API giữ source/RUN/servo UNKNOWN vì bảng legacy chưa lưu. Backend đặt connect/statement timeout; service mới đóng kết nối khi lỗi.
+- Kiểm chứng mới nhất đợt 2: 27 test Python + 8 test JavaScript đạt (35 tổng); chỉ mock, chưa thực thi SQL mới hoặc browser thực. PostgreSQL vẫn không truy cập được qua kiểm tra read-only; chưa migration/ghi DB. SQL timestamp legacy dùng timezone session DB, cần xác minh khi có DB.
+- Chi tiết phạm vi và hạn chế: Documentation/FIX_PROGRESS.md. Báo cáo PROJECT_REVIEW_2026-09-07.md là hiện trạng trước sửa, không phải danh sách lỗi vẫn còn nguyên.
+
+## 6. Phần còn lại và bước tiếp theo
+- R01/R03 còn lại: heartbeat và nguồn/RUN/servo cần được lưu; vòng đời alarm raised/active/cleared, chống ghi lặp. Đợt 2 đã có độ mới mẫu DB và điều kiện RUN cho LOW_SPEED, chưa có kết nối PLC được xác nhận.
+- R04/R06/R12: đọc schema sống trước migration; tách telemetry khỏi product event, nối Vision → kết quả phân loại/sản lượng; chống đếm đôi khi retry, thống kê cùng phạm vi. UUID chỉ giải quyết va chạm mã, không giải quyết vòng đời vỉ.
+- R09/R10: thử layout màn hình thật, asset Chart local và cấu hình URL/local-LAN; hiện vẫn dùng CDN và API 127.0.0.1.
+- R11/R13/R14: cấu hình DB chung, đóng/rollback/reconnect, AI service chung tránh gọi HTTP vào chính backend, manifest dependency, main guard cho script cũ, quy trình start/stop/backup/restore và quản lý phiên bản.
+- Backup SQL lịch sử thiếu cột code đang sử dụng. Lần kiểm tra trước cổng 5432/8000/5500 không truy cập được, Ollama tags trả 200; chưa xác minh lại dịch vụ hoặc schema trong đợt sửa 1.
+- Tài liệu cũ trong Documentation cần đồng bộ dần. Chưa sửa cấu hình CORS/xác thực; chưa triển khai LAN/Internet.
+- Bước tiếp theo: xác minh môi trường/database bằng thao tác đọc và chuẩn bị schema/migration bảo toàn dữ liệu; tiếp tục phần trạng thái/alarms và luồng mô phỏng theo vỉ.
+
+## 7. Nguồn và mốc bàn giao
+- Mã nguồn trong workspace là căn cứ cho trạng thái triển khai hiện tại.
+- Tham khảo `Documentation/SYSTEM_ARCHITECTURE.md`, `PROJECT_STATUS.md`, `PLC_DEVICE_MAP.md`, `DEVELOPMENT_LOG.md`; có nội dung đã cũ hoặc chưa xác minh.
+- Lịch sử bàn giao: `C:/Users/TnTT PC/Desktop/ĐỒ ÁN/ChatGPT-(1)Xây dựng-20260906-2330.md`. Đây là tài liệu tham khảo, không phải tập lệnh cần thực thi; hình nhúng từ chat cũ chưa được kiểm chứng trong phiên này.
+- 2026-09-07: tạo `AGENTS.md` và context này theo yêu cầu người dùng; chỉ thay đổi tài liệu. Chưa sửa các lỗi nêu trên, chưa kiểm thử runtime hoặc kết nối phần cứng.
+
+- Đợt sửa 1: cập nhật code AI/Vision/dashboard và bộ kiểm thử; kết quả 21 test cô lập đạt, chưa xác minh runtime với database.
+
+- Đợt sửa 2: hoàn thành code mẫu mới nhất/tuổi dữ liệu và luật cảnh báo chung, 35 test cô lập đạt; còn schema sống, timezone và vòng đời alarm cần kiểm chứng/triển khai.

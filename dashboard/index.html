@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+
+<html lang="vi">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>
+Blister AI Monitoring System
+</title>
+
+
+<link rel="stylesheet" href="style.css">
+
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+
+</head>
+
+
+<body>
+
+
+<!-- ================= HEADER ================= -->
+
+<div class="header">
+
+
+<div>
+
+<h1>
+BLISTER AI MONITORING SYSTEM
+</h1>
+
+
+<p>
+Automatic Pharmaceutical Inspection Line
+</p>
+
+
+</div>
+
+
+
+<div class="system-status">
+
+<p>
+KẾT NỐI DỮ LIỆU
+</p>
+
+
+<span id="connection-status">
+ĐANG KIỂM TRA
+</span>
+
+
+</div>
+
+
+</div>
+
+
+
+
+
+<!-- ================= DASHBOARD ================= -->
+
+
+<div class="dashboard">
+
+
+
+<!-- MACHINE PANEL -->
+
+<div class="panel machine-panel">
+
+
+<h2>
+⚙ MACHINE STATUS
+</h2>
+
+
+
+<div class="value-box">
+
+<p id="latest-speed">
+--
+</p>
+
+Tốc độ mẫu mới nhất
+
+</div>
+
+
+
+<div class="value-box">
+
+<p id="samples">
+--
+</p>
+
+Samples
+
+</div>
+
+
+
+<div class="value-box">
+
+<p id="alarm">
+--
+</p>
+
+Mẫu PLC có alarm (lịch sử)
+
+</div>
+
+
+
+<div class="sub-status">
+<p id="machine-freshness">CHƯA ĐỌC MẪU MÁY</p>
+<p>Thời gian mẫu: <span id="sample-timestamp">—</span></p>
+<p>Tuổi mẫu: <span id="sample-age">—</span></p>
+<p>Luật cảnh báo trên mẫu: <span id="current-alarms">Chưa xác định</span></p>
+<p>Tốc độ TB lịch sử: <span id="speed">—</span></p>
+<p>Nguồn / RUN / servo: chưa được lưu trong dữ liệu hiện có</p>
+</div>
+
+
+</div>
+
+
+
+
+
+<!-- VISION PANEL -->
+
+
+<div class="panel vision-panel">
+
+
+<h2>
+📷 VISION INSPECTION
+</h2>
+
+
+<div class="vision-number">
+
+
+<div class="ok">
+
+<strong id="ok">
+--
+</strong>
+
+<br>
+
+OK
+
+</div>
+
+
+
+<div class="ng">
+
+<strong id="ng">
+--
+</strong>
+
+<br>
+
+NG
+
+</div>
+
+
+</div>
+
+
+
+<h3>
+Total Checked:
+<span id="total">
+--
+</span>
+
+</h3>
+
+
+
+
+<div class="defect-list">
+
+
+<div id="defects">
+
+</div>
+
+
+</div>
+
+
+
+</div>
+
+
+
+
+
+
+<!-- ALARM PANEL -->
+
+
+<div class="panel alarm-panel">
+
+
+<h2>
+🚨 CẢNH BÁO GHI NHẬN CUỐI
+</h2>
+
+
+
+<div id="alarm-box">
+
+
+Status:
+
+<b id="alarm-status">
+CHƯA XÁC ĐỊNH
+</b>
+
+
+<br><br>
+
+
+Code:
+
+<b id="alarm-code">
+--
+</b>
+
+
+
+<br><br>
+
+
+Message:
+
+<p id="alarm-message">
+--
+</p>
+
+
+
+<br>
+
+
+Severity:
+
+<b id="alarm-level">
+--
+</b>
+
+
+</div>
+
+
+
+<h3>
+Bản ghi cuối (chưa xác định active/cleared)
+</h3>
+
+
+<div id="alarm-history">
+
+Waiting...
+
+</div>
+
+
+</div>
+
+
+
+
+
+
+
+<!-- CHART PANEL -->
+
+
+<div class="panel chart-panel">
+
+
+<h2>
+📈 PRODUCTION ANALYTICS
+</h2>
+
+
+
+<p id="chart-status" role="status"></p>
+<div class="chart-area">
+
+
+<div>
+
+<h3>
+Tốc độ theo thời gian mẫu
+</h3>
+
+
+<canvas id="speedChart">
+
+</canvas>
+
+
+</div>
+
+
+
+
+
+<div>
+
+
+<h3>
+Quality Result
+</h3>
+
+
+<canvas id="qualityChart">
+
+</canvas>
+
+
+</div>
+
+
+</div>
+
+
+</div>
+
+
+
+
+
+
+
+<!-- AI PANEL -->
+
+
+<div class="panel ai-panel">
+
+
+<h2>
+🤖 AI ASSISTANT
+</h2>
+
+
+
+<!-- CHAT HISTORY -->
+
+<div id="ai-chat-window">
+
+
+
+<div class="ai-message">
+
+<b>AI SYSTEM:</b>
+
+<br>
+
+Tôi hỗ trợ phân tích dữ liệu Blister. Dữ liệu hiện có là thống kê lịch sử; chưa xác định trạng thái máy hiện tại.
+
+</div>
+
+
+
+</div>
+
+
+
+
+
+<!-- CHAT INPUT -->
+
+
+<div class="input-area">
+
+
+<textarea
+
+id="aiQuestion" maxlength="2000" aria-label="Câu hỏi kỹ thuật"
+
+placeholder="Nhập câu hỏi kỹ thuật..."
+
+></textarea>
+
+
+
+
+<button id="ask-button" onclick="askAI()">
+
+ASK
+
+</button>
+
+
+</div>
+
+
+
+</div>
+
+</div>
+
+
+<footer>
+
+
+Blister AI Monitoring System | PLC + Vision + AI Agent
+
+
+</footer>
+
+
+
+
+<script src="dashboard.js"></script>
+
+
+
+</body>
+
+
+</html>

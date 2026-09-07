@@ -1,0 +1,40 @@
+.env
+venv/
+__pycache__/
+*.pyc
+Database_Backup/*.dump
+Database_Backup/*.zip
+.runtime/
+.pytest_cache/
+
+# Local environments and credentials (keep the distributable template)
+.env.*
+!.env.example
+.venv/
+env/
+secrets/
+credentials/
+credentials.json
+*.pem
+*.key
+*.pfx
+*.p12
+
+# IDE, tooling and operating-system caches
+.idea/
+.vscode/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Runtime output and local data backups; source SQL remains tracked
+*.log
+logs/
+*.tmp
+*.temp
+*.swp
+*.swo
+Database_Backup/blister_ai_backup.sql
+/machine_data.csv

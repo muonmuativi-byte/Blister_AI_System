@@ -1,0 +1,56 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID, uuid4
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+
+class Machine(Model):
+    position_x: float = Field(ge=0)
+    speed: float = Field(ge=0)
+    counter: int = Field(ge=0, strict=True)
+    alarm: Literal[0,1]
+    connected: bool
+    running: bool | None
+    servo_ready: bool | None
+
+class Inspection(Model):
+    product_id: str = Field(min_length=1, max_length=50, pattern=r'^\S+$')
+    result: Literal['OK','NG','ERROR','TIMEOUT']
+    sorted_to: Literal['OK','NG','UNKNOWN'] = 'UNKNOWN'
+    defect_type: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    inspection_time: float = Field(ge=0)
+    camera_id: str = 'CAM01'
+    model_version: str = 'simulation-v2'
+    image_path: str | None = None
+
+    @model_validator(mode='after')
+    def consistency(self):
+        if self.result in ('ERROR','TIMEOUT') and self.sorted_to != 'UNKNOWN':
+            raise ValueError('Failed inspection cannot confirm a sort')
+        if self.result == 'NG' and not self.defect_type:
+            raise ValueError('NG requires defect type')
+        if self.result == 'OK' and self.defect_type:
+            raise ValueError('OK cannot have a defect')
+        return self
+
+class Frame(Model):
+    id: UUID = Field(default_factory=uuid4)
+    run_id: UUID
+    seq: int = Field(ge=0, strict=True)
+    timestamp: datetime
+    machine: Machine
+    products: list[Inspection] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode='after')
+    def consistency(self):
+        if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
+            raise ValueError('Timestamp must include timezone')
+        ids = [p.product_id for p in self.products]
+        if len(set(ids)) != len(ids):
+            raise ValueError('Duplicate product in frame')
+        if self.products and (not self.machine.connected or self.machine.running is not True):
+            raise ValueError('Products require a connected, running machine')
+        return self

@@ -1,0 +1,64 @@
+"""Simulation runner. Importing this module performs no I/O."""
+import argparse
+import logging
+import time
+from datetime import datetime, timezone
+from uuid import uuid4
+import psycopg2
+from core.models import Frame
+from core.settings import POLL_SECONDS
+from database.repository import create_run, finish_run, record_frame
+from gateway.plc.fake_plc import FakePLC
+from vision.simulator import SimulatedVision
+
+log = logging.getLogger(__name__)
+
+def build_frame(run_id, seq, plc, vision):
+    machine = plc.read_data()
+    products = []
+    if plc.product_event:
+        inspection = vision.inspect('BL' + uuid4().hex)
+        # Explicit SIMULATED sorter acknowledgement, not a real PLC confirmation.
+        if inspection.result in ('OK','NG'):
+            inspection.sorted_to = inspection.result
+        products.append(inspection)
+    return Frame(run_id=run_id, seq=seq, timestamp=datetime.now(timezone.utc), machine=machine, products=products)
+
+def run(count=None, interval=POLL_SECONDS):
+    run_id = create_run()
+    plc, vision = FakePLC(), SimulatedVision()
+    seq = 0
+    try:
+        while count is None or seq < count:
+            frame = build_frame(run_id, seq, plc, vision)
+            delay = 1
+            while True:
+                try:
+                    record_frame(frame)
+                    break
+                except psycopg2.OperationalError:
+                    log.warning('Database unavailable; retrying same frame in %ss (simulation paused)', delay)
+                    time.sleep(delay)
+                    delay = min(delay * 2, 10)
+            log.info('run=%s seq=%s products=%s', run_id,seq,len(frame.products))
+            seq += 1
+            time.sleep(interval)
+    finally:
+        try:
+            finish_run(run_id)
+        except psycopg2.Error:
+            log.warning('Cannot mark run ended; stale timeout will mark samples unavailable')
+    return run_id
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser()
+    p.add_argument('--count', type=int)
+    p.add_argument('--interval', type=float, default=POLL_SECONDS)
+    args = p.parse_args()
+    if (args.count is not None and args.count <= 0) or args.interval < 0:
+        p.error('count must be positive; interval non-negative')
+    logging.basicConfig(level=logging.INFO)
+    try:
+        run(args.count,args.interval)
+    except KeyboardInterrupt:
+        print('Simulation stopped.')

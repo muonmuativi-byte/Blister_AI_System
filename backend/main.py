@@ -1,0 +1,101 @@
+from uuid import UUID
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+from psycopg2 import Error as DatabaseError
+from ai_agent.agent import ask_ai
+from ai_agent.http_client import AIServiceError
+from core.settings import ROOT
+from database.service import snapshot, list_runs
+
+app = FastAPI(title='Blister AI System', version='2.0')
+
+@app.exception_handler(DatabaseError)
+async def db_error_handler(request, exc):
+    return JSONResponse(status_code=503, content={'error':{'code':'DATABASE_UNAVAILABLE','message':'Database chưa sẵn sàng. Kiểm tra kết nối và chạy migration.'}})
+
+@app.exception_handler(AIServiceError)
+async def ai_service_error_handler(request, exc):
+    return JSONResponse(status_code=exc.status_code, content={'error':{'code':exc.code,'message':str(exc)}})
+
+@app.exception_handler(LookupError)
+async def lookup_error_handler(request, exc):
+    return JSONResponse(status_code=404,content={'error':{'code':'NOT_FOUND','message':'Không tìm thấy phiên chạy.'}})
+
+@app.get('/')
+def home():
+    return RedirectResponse('/dashboard/')
+
+@app.get('/health')
+def health():
+    from database.connection import transaction
+    with transaction(readonly=True) as cur:
+        cur.execute('SELECT name FROM blister.migrations ORDER BY name')
+        versions = [r[0] for r in cur.fetchall()]
+    return {'status':'ready','schema_versions':versions}
+
+@app.get('/runs')
+def runs():
+    return list_runs()
+
+@app.get('/snapshot')
+def get_snapshot(run_id: UUID | None=None):
+    return snapshot(run_id)
+
+@app.get('/machine-status')
+def machine_status(run_id: UUID | None=None):
+    return snapshot(run_id)['current_machine']
+
+@app.get('/analytics/all')
+def analytics_all(run_id: UUID | None=None):
+    s=snapshot(run_id)
+    return {key:s[key] for key in ('machine_status','vision_status','run','as_of')}
+
+@app.get('/production-summary')
+@app.get('/vision-summary')
+def production_summary(run_id: UUID | None=None):
+    v=snapshot(run_id)['vision_status']
+    return {'total_product':v['total_checked'],**v}
+
+@app.get('/vision-result')
+def vision_result(run_id: UUID | None=None):
+    return snapshot(run_id)['products']
+
+@app.get('/machine-data')
+def machine_data(run_id: UUID | None=None):
+    sample=snapshot(run_id)['current_machine']['sample']
+    return [sample] if sample else []
+
+@app.get('/alarm-history')
+def alarm_history(run_id: UUID | None=None):
+    return snapshot(run_id)['alarm_history']
+
+@app.get('/latest-alarm')
+def latest_alarm(run_id: UUID | None=None):
+    history=snapshot(run_id)['alarm_history']
+    return history[0] if history else {'status':'NO_ALARM'}
+
+class AIRequest(BaseModel):
+    question: str = Field(min_length=1,max_length=2000)
+    run_id: UUID | None=None
+    @field_validator('question')
+    @classmethod
+    def nonblank(cls,value):
+        if not value.strip(): raise ValueError('Question must not be blank')
+        return value.strip()
+
+@app.post('/ai-chat')
+def ai_chat(request: AIRequest):
+    s=snapshot(request.run_id)
+    answer=ask_ai(request.question, context=s)
+    # Recheck freshness after slow model inference, never return an old green badge.
+    latest=snapshot(request.run_id)
+    return {'answer':answer,'assessment_level':latest['assessment_level'],'as_of':s['as_of'],
+            'notice':'Phân tích theo snapshot lúc gửi; không phải lệnh điều khiển máy.'}
+
+@app.get('/ai-diagnosis')
+def ai_diagnosis(run_id: UUID | None=None):
+    return ai_chat(AIRequest(question='Đánh giá dữ liệu và cảnh báo của phiên này.',run_id=run_id))
+
+app.mount('/dashboard', StaticFiles(directory=ROOT/'dashboard', html=True), name='dashboard')
