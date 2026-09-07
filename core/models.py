@@ -17,6 +17,8 @@ class Machine(Model):
 
 class Inspection(Model):
     product_id: str = Field(min_length=1, max_length=50, pattern=r'^\S+$')
+    timestamp: datetime | None = None
+    source: Literal['SIMULATION','REAL','UNKNOWN'] = 'UNKNOWN'
     result: Literal['OK','NG','ERROR','TIMEOUT']
     sorted_to: Literal['OK','NG','UNKNOWN'] = 'UNKNOWN'
     defect_type: str | None = None
@@ -28,6 +30,8 @@ class Inspection(Model):
 
     @model_validator(mode='after')
     def consistency(self):
+        if self.timestamp is not None and (self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None):
+            raise ValueError('Inspection timestamp must include timezone')
         if self.result in ('ERROR','TIMEOUT') and self.sorted_to != 'UNKNOWN':
             raise ValueError('Failed inspection cannot confirm a sort')
         if self.result == 'NG' and not self.defect_type:
@@ -42,12 +46,15 @@ class Frame(Model):
     seq: int = Field(ge=0, strict=True)
     timestamp: datetime
     machine: Machine
+    product_event: bool = False
     products: list[Inspection] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode='after')
     def consistency(self):
         if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
             raise ValueError('Timestamp must include timezone')
+        if self.product_event and self.products:
+            raise ValueError('Supply a trigger or completed products, not both')
         ids = [p.product_id for p in self.products]
         if len(set(ids)) != len(ids):
             raise ValueError('Duplicate product in frame')

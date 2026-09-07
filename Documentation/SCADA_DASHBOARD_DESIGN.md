@@ -292,6 +292,11 @@ Dữ liệu runtime (chat, alarm, tên phiên, defect, lỗi API...) dùng `text
 
 ## 6. Vòng đời sản phẩm và quy ước thống kê
 
+> Cập nhật code 2026-09-08: phase Product/Vision thêm bảng trigger `product_events` (migration 003 chưa áp dụng), cấp ID sau khi sample có machine_run hợp lệ; Vision xử lý ngoài transaction. `pending_count` là số trigger chưa có terminal result, chưa phải full inspection-attempt workflow. API product giữ timestamp trigger và thêm inspection_timestamp/source/các ID truy vết. machine_run_id filter hiện chỉ áp dụng cho sản phẩm; telemetry/alarm vẫn scope collection, được phân biệt bằng product_scope.
+>
+> Các phần phía dưới mô tả thiết kế mục tiêu; trạng thái triển khai mới nhất xem PROJECT_CONTEXT/FIX_PROGRESS. Kết quả đến muộn được nhận cho trigger đã có, kể cả collection đã kết thúc, không tạo thêm vỉ; do đó chưa có báo cáo chốt bất biến. Chưa thêm worker tự phục hồi toàn bộ pending sau crash hoặc outbox inspection bền vững.
+
+
 Code hiện tại có một kết quả cuối trên một vỉ: OK/NG/ERROR/TIMEOUT. `total_checked` hiện là tổng cả bốn loại; giữ trường tương thích nhưng nhãn UI phải là “Tổng kết quả”, không gọi tất cả là kiểm tra thành công.
 
 ```text
@@ -447,6 +452,11 @@ Watchdog theo dõi heartbeat kể cả khi gateway im hoàn toàn; tạo sự c�
 Alarm thiết bị thật thuộc equipment/source, liên kết nhiều run. Kết thúc run không làm hết alarm. Alarm mô phỏng bị bỏ dở được đánh dấu phiên kết thúc/điều kiện không còn quan sát; giữ bằng chứng, không tạo CLEARED giả. Khi khởi tạo mô phỏng mới, namespace theo phiên để không mang lỗi giả sang một kịch bản độc lập.
 
 ## 12. Run session lifecycle
+
+> Cập nhật triển khai 2026-09-08: phân biệt **collection session** (`blister.runs`, API `/runs`) với **machine run** (`blister.machine_runs`, API `/machine-runs`). Lifecycle CREATED/ACTIVE/COMPLETED bên dưới vẫn là thiết kế đầy đủ cho collection, chưa triển khai toàn bộ. Phase hiện tại chỉ thêm machine run từ cạnh STOP→RUN và kết thúc khi RUN→STOP; ACTIVE/ENDED/INTERRUPTED là trạng thái của machine run, không thay nghĩa bảng runs.
+>
+> Migration 002 chưa áp dụng: machine_runs liên kết collection và sample; products truy vết qua sample. Khi dữ liệu gián đoạn/restart, machine run INTERRUPTED tại lần RUN xác nhận cuối (ended_at không có nghĩa STOP thật), duration trả null. Header live vẫn phải kiểm tra freshness riêng. Startup mới cùng flow ngắt collection cũ; không resume hoặc mở phiên từ mẫu RUN đầu tiên, phải thấy STOP→RUN. Chi tiết giới hạn và test tại FIX_PROGRESS.md.
+
 
 Phiên là khoảng thu thập và thống kê; **ACTIVE không đồng nghĩa máy RUN**. Máy STOP vẫn ghi mẫu trong phiên ACTIVE.
 

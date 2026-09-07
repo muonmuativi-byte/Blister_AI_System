@@ -1,6 +1,29 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-07 (Asia/Saigon).
+Cập nhật: 2026-09-08 (Asia/Saigon).
+
+## Trạng thái mới nhất — Product / Vision lifecycle (2026-09-08)
+
+- Hoàn thiện trên Run Session còn chưa commit; HEAD vẫn `d2a2b09`. Không commit phase Product/Vision hoặc phần Run Session trong lượt này.
+- Gateway `build_frame` chỉ lấy telemetry + cờ product_event. `record_frame` chỉ cấp ID qua ProductManager khi có machine_run hợp lệ; tạo `product_events` cùng transaction với sample. Vision chạy sau commit bằng ID đã lưu; `record_inspection` lưu kết quả cuối, không giữ khóa flow trong lúc inspect.
+- Tạo migration `003_product_events.sql`, chưa áp dụng: trigger ID, FK sample/collection, guard active RUN. Không backfill giả dữ liệu cũ; FK mới NOT VALID cho lịch sử nhưng bảo vệ ghi mới. Phải có schema 001→002→003 trước khi chạy pipeline mới; chưa gọi DB thật.
+- Source SIMULATION và timestamp inspection được simulator trả rõ; timestamp product/API cũ vẫn là thời điểm trigger, thêm inspection_timestamp riêng. OK→OK, NG→NG, ERROR/TIMEOUT→UNKNOWN; hỗ trợ ghi mismatch. inspection_time=0 là giá trị mô phỏng, không phải benchmark.
+- Retry cùng frame/result không tăng sản lượng; khác payload/ID/source bị từ chối. Trigger pending giữ ID qua lỗi DB; kết quả cache trong một lượt retry. Sau process crash chưa có worker tự quét pending toàn hệ thống; không tự tạo kết quả giả.
+- API /snapshot, /analytics/all, /vision-result, /production-summary, /vision-summary thêm machine_run_id tùy chọn cho **phạm vi sản phẩm**; machine/telemetry/alarm vẫn theo collection. Trả product_scope để phân biệt. Total=OK+NG+ERROR+TIMEOUT; pending_count riêng; OK/NG% chia OK+NG, mẫu số 0 trả null.
+- Dashboard chỉ sửa validator/chart/tooltip để chấp nhận ERROR/TIMEOUT; không redesign. AI rule chỉ phân biệt pending với chưa có vỉ, không thêm AI feature. Legacy vision_* ghi public vẫn tồn tại, không thuộc pipeline mới hoặc nguồn API mới.
+- Kiểm chứng offline: **47 Python PASS / 0 FAIL / 0 ERROR; 9 JavaScript PASS; JS syntax PASS**. Kịch bản STOP→RUN→OK/NG/OK→STOP cho Total=3/OK=2/NG=1 cùng machine run; tests giữ ID, retry, mismatch, source, pending, filter và API thống nhất. DB/network đều giả; chưa kiểm thử PostgreSQL DDL/constraints/concurrency, browser thật, camera hoặc thiết bị.
+- Giới hạn có chủ đích: kết quả đến muộn được ghi cho trigger hợp lệ đã có, kể cả collection đã kết thúc, và vẫn thuộc machine run ban đầu. Không nhận trigger mới ở STOP/UNKNOWN; báo cáo chốt bất biến chưa triển khai nên thống kê lịch sử có thể cập nhật khi pending hoàn tất.
+
+## Trạng thái mới nhất — Run Session foundation (2026-09-08)
+
+- Baseline gốc: `75f913d`; sửa 27 regression tests đã commit thành `d2a2b09` (`test: align regression tests with snapshot architecture`). Working tree đã clean trước phase Run Session. Các ghi chú lỗi import cũ bên dưới là lịch sử, không còn áp dụng.
+- Phase Run Session đã viết code nhưng **chưa commit/chưa chạy trên DB thật**. `blister.runs` và GET `/runs` vẫn là phiên gateway/thu thập. Bảng mới `blister.machine_runs` chứa lần máy STOP→RUN→STOP; GET `/machine-runs?collection_run_id=` trả tối đa 100 lần chạy.
+- Migration `002_machine_runs.sql` thêm `runs.flow_id`, bảng machine_runs và `samples.machine_run_id`; sản phẩm liên kết qua sample, không lưu trùng totals. Không sửa migration 001, không backfill/đoán phiên lịch sử. **Chưa áp dụng migration**; ingestion mới cần schema 002 và phiên thu thập mới.
+- Transition dựa running/connected và freshness (ngưỡng cấu hình, mặc định 5 giây), không dựa speed. Chỉ STOP→RUN đã quan sát mới mở; RUN đầu tiên/UNKNOWN/disconnected không mở. Retry cùng frame không tạo phiên/sản phẩm trùng.
+- Một flow định danh bằng `(source, flow_id)`; gateway FakePLC dùng `SIMULATION/simulation-main`. Startup mới cùng flow dùng khóa transaction, đánh dấu phiên máy cũ INTERRUPTED/RESTART và kết thúc collection cũ để chặn writer cũ. Không resume máy từ giả định; phải quan sát STOP→RUN lại. Hai gateway cùng flow là takeover, không vận hành song song.
+- `ENDED/STOP` có ended_at là timestamp STOP; `INTERRUPTED` có ended_at là lần RUN xác nhận cuối, không phải STOP thật. Duration chỉ trả cho ENDED. ACTIVE là trạng thái lưu, không chứng minh live: crash im hoàn toàn chỉ được xử lý khi restart/mẫu tiếp theo; chưa có watchdog nền.
+- Kiểm chứng offline: **36 Python PASS / 0 FAIL / 0 ERROR**, **8 JS PASS**, JS syntax PASS. 9 test mới dùng repository thật với cursor/transaction giả, bao phủ transitions/retry/product links/restart/old writer/API. SQL constraints chỉ kiểm tra cấu trúc; chưa kiểm thử PostgreSQL hoặc cạnh tranh transaction thật.
+- Không chạy migration, gateway/service thật, DB/network/PLC/Vision thật. Không thêm UI/auth/email/Excel/AI/alarm ACK/events. Dừng để người dùng review diff trước commit phase. Chi tiết bàn giao: `Documentation/FIX_PROGRESS.md`.
 
 ## Trạng thái ưu tiên khi khôi phục — sau refactor dở và thiết kế SCADA
 

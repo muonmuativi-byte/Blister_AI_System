@@ -135,3 +135,20 @@ test('HTML IDs are unique, divs balanced, and JS uses only existing IDs', () => 
     assert.doesNotMatch(css, /\.panel\s*\{\s*\.panel/);
     assert.doesNotMatch(css, /\.dashboard\s*\{\s*\.dashboard/);
 });
+
+
+test('ERROR/TIMEOUT count separately and invalid totals still fail closed', async () => {
+    const h = harness(); await settle();
+    h.state.stats = {...stats, vision_status: {...stats.vision_status, total_checked: 4, ERROR: 1, TIMEOUT: 1}};
+    await h.context.loadDashboard();
+    assert.equal(h.elements.total.textContent, '4');
+    assert.equal(h.elements.ok.textContent, '1');
+    assert.equal(h.elements.ng.textContent, '1');
+    assert.match(h.elements.total.title, /ERROR: 1.*TIMEOUT: 1/);
+    for (const invalid of [{total_checked: 2}, {ERROR: null}, {TIMEOUT: -1}]) {
+        h.state.stats.vision_status = {...stats.vision_status, total_checked: 4, ERROR: 1, TIMEOUT: 1, ...invalid};
+        await h.context.loadDashboard();
+        assert.equal(h.elements.total.textContent, '—');
+        assert.equal(h.elements.total.title, '');
+    }
+});

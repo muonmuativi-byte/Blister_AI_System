@@ -9,7 +9,7 @@ def analyze_rules(context):
         for alarm in current['alarm_assessment']['alarms']:
             warnings.append(f"Cảnh báo đang lưu: {alarm['alarm_code']} ({alarm['severity']})")
     if v['total_checked']==0:
-        warnings.append('Chưa có vỉ trong phiên này.')
+        warnings.append('Có vỉ đang chờ kết quả kiểm tra.' if v.get('pending_count', 0) else 'Chưa có vỉ trong phiên này.')
     completed=v['OK']+v['NG']
     if completed and v['NG']/completed>0.2:
         warnings.append('Tỷ lệ NG vượt ngưỡng mô phỏng 20%; chưa phải ngưỡng nghiệm thu máy thật.')

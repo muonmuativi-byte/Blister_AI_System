@@ -8,8 +8,31 @@ def list_runs():
         cur.execute('SELECT id,name,source,started_at,ended_at FROM blister.runs ORDER BY started_at DESC LIMIT 100')
         return [dict(zip(('id','name','source','started_at','ended_at'), (str(r[0]),*r[1:]))) for r in cur.fetchall()]
 
-def snapshot(run_id=None):
+def list_machine_runs(collection_run_id=None):
     with transaction(readonly=True) as cur:
+        cur.execute("""SELECT id,collection_run_id,source,flow_id,started_at,ended_at,status,end_reason,last_seen_at
+            FROM blister.machine_runs
+            WHERE (%s::uuid IS NULL OR collection_run_id=%s::uuid)
+            ORDER BY started_at DESC,id DESC LIMIT 100""",
+            (str(collection_run_id) if collection_run_id else None,) * 2)
+        result = []
+        for row in cur.fetchall():
+            item = dict(zip(('id','collection_run_id','source','flow_id','started_at','ended_at',
+                             'status','end_reason','last_seen_at'), (str(row[0]),str(row[1]),*row[2:])))
+            # Never extrapolate live duration or report an interruption as an observed STOP.
+            item['duration_seconds'] = ((row[5]-row[4]).total_seconds() if row[6]=='ENDED' else None)
+            result.append(item)
+        return result
+
+
+def snapshot(run_id=None, machine_run_id=None):
+    with transaction(readonly=True) as cur:
+        if machine_run_id is not None:
+            cur.execute('SELECT collection_run_id FROM blister.machine_runs WHERE id=%s', (str(machine_run_id),))
+            parent = cur.fetchone()
+            if parent is None or (run_id is not None and str(run_id) != str(parent[0])):
+                raise LookupError('Machine run does not belong to the requested collection')
+            run_id = parent[0]
         if run_id is None:
             cur.execute('SELECT id,name,source,started_at,ended_at FROM blister.runs ORDER BY started_at DESC LIMIT 1')
         else:
@@ -21,6 +44,7 @@ def snapshot(run_id=None):
             return empty_snapshot()
         run = dict(zip(('id','name','source','started_at','ended_at'), (str(row[0]),*row[1:])))
         rid = run['id']
+        product_scope = (rid, str(machine_run_id) if machine_run_id else None)
         cur.execute('SELECT clock_timestamp()')
         now = cur.fetchone()[0]
         cur.execute('SELECT id,timestamp,payload FROM blister.samples WHERE run_id=%s ORDER BY seq DESC LIMIT 1',(rid,))
@@ -42,30 +66,49 @@ def snapshot(run_id=None):
                            COUNT(*) FILTER(WHERE (payload->>'alarm')::int<>0)
                        FROM blister.samples WHERE run_id=%s""",(rid,))
         samples,avg,alarm_samples = cur.fetchone()
-        cur.execute("""SELECT COUNT(*),COUNT(*) FILTER(WHERE result='OK'),COUNT(*) FILTER(WHERE result='NG'),
-                           COUNT(*) FILTER(WHERE result='ERROR'),COUNT(*) FILTER(WHERE result='TIMEOUT'),
-                           COUNT(*) FILTER(WHERE sorted_to<>'UNKNOWN'),
-                           COUNT(*) FILTER(WHERE sorted_to<>'UNKNOWN' AND sorted_to<>result)
-                       FROM blister.products WHERE run_id=%s""",(rid,))
+        cur.execute("""SELECT COUNT(*),COUNT(*) FILTER(WHERE p.result='OK'),COUNT(*) FILTER(WHERE p.result='NG'),
+                           COUNT(*) FILTER(WHERE p.result='ERROR'),COUNT(*) FILTER(WHERE p.result='TIMEOUT'),
+                           COUNT(*) FILTER(WHERE p.sorted_to<>'UNKNOWN'),
+                           COUNT(*) FILTER(WHERE p.sorted_to<>'UNKNOWN' AND p.sorted_to<>p.result)
+                       FROM blister.products p JOIN blister.samples s ON s.id=p.sample_id
+                       WHERE p.run_id=%s AND (%s::uuid IS NULL OR s.machine_run_id=%s::uuid)""",
+                    (rid,product_scope[1],product_scope[1]))
         total,ok,ng,error,timeout,sorted_count,mismatch = cur.fetchone()
-        cur.execute("SELECT payload->>'defect_type',count(*) FROM blister.products WHERE run_id=%s AND result='NG' GROUP BY 1",(rid,))
+        cur.execute("""SELECT p.payload->>'defect_type',count(*) FROM blister.products p
+            JOIN blister.samples s ON s.id=p.sample_id
+            WHERE p.run_id=%s AND (%s::uuid IS NULL OR s.machine_run_id=%s::uuid) AND p.result='NG' GROUP BY 1""",
+            (rid,product_scope[1],product_scope[1]))
         defects = dict(cur.fetchall())
         cur.execute('SELECT id,timestamp,code,description,severity,event FROM blister.alarm_events WHERE run_id=%s ORDER BY id DESC LIMIT 20',(rid,))
         events = [dict(zip(('id','timestamp','alarm_code','description','severity','event'),r)) for r in cur.fetchall()]
-        cur.execute('SELECT id,timestamp,result,sorted_to,payload FROM blister.products WHERE run_id=%s ORDER BY timestamp DESC,id DESC LIMIT 10',(rid,))
-        products = [{'product_id':r[0],'timestamp':r[1],**r[4]} for r in cur.fetchall()]
+        cur.execute("""SELECT p.id,p.timestamp,p.result,p.sorted_to,p.payload,p.sample_id,s.machine_run_id
+            FROM blister.products p JOIN blister.samples s ON s.id=p.sample_id
+            WHERE p.run_id=%s AND (%s::uuid IS NULL OR s.machine_run_id=%s::uuid)
+            ORDER BY p.timestamp DESC,p.id DESC LIMIT 10""", (rid,product_scope[1],product_scope[1]))
+        products = [{**r[4], 'product_id':r[0], 'timestamp':r[1], 'result':r[2], 'sorted_to':r[3],
+                     'inspection_timestamp':r[4].get('timestamp'), 'source':run['source'],
+                     'sample_id':str(r[5]), 'machine_run_id':str(r[6]) if r[6] else None,
+                     'collection_run_id':rid} for r in cur.fetchall()]
+        cur.execute("""SELECT COUNT(*) FROM blister.product_events e JOIN blister.samples s ON s.id=e.sample_id
+            WHERE s.run_id=%s AND (%s::uuid IS NULL OR s.machine_run_id=%s::uuid)
+            AND NOT EXISTS (SELECT 1 FROM blister.products p WHERE p.id=e.id)""",
+            (rid,product_scope[1],product_scope[1]))
+        pending = cur.fetchone()[0]
         level = 'UNKNOWN' if current['status']!='FRESH' else 'CRITICAL' if any(a['severity']=='CRITICAL' for a in active) else 'WARNING' if active else 'NORMAL'
-        return {'run':run,'as_of':now,'current_machine':current,'active_alarms':active,'alarm_history':events,
+        return {'run':run,'as_of':now,
+                'product_scope':{'collection_run_id':rid,'machine_run_id':product_scope[1]},'current_machine':current,'active_alarms':active,'alarm_history':events,
                 'assessment_level':level,'machine_status':{'samples':samples,'average_speed':avg,'alarm_count':alarm_samples},
-                'vision_status':{'total_checked':total,'OK':ok,'NG':ng,'ERROR':error,'TIMEOUT':timeout,'defects':defects,
+                'vision_status':{'total_checked':total,'pending_count':pending,'OK':ok,'NG':ng,'ERROR':error,'TIMEOUT':timeout,'defects':defects,
                                  'sorted_count':sorted_count,'sort_mismatch':mismatch,
+                                 'OK_rate_percent':round(100*ok/(ok+ng),2) if ok+ng else None,
                                  'NG_rate_percent':round(100*ng/(ok+ng),2) if ok+ng else None},
                 'products':products}
 
 def empty_snapshot():
     return {'run':None,'as_of':datetime.now(timezone.utc),'assessment_level':'UNKNOWN',
+            'product_scope':{'collection_run_id':None,'machine_run_id':None},
             'current_machine':{'status':'NO_DATA','sample':None,'age_seconds':None,'stale_after_seconds':STALE_SECONDS,
                                'source':'UNKNOWN','running':None,'servo_ready':None,'alarm_assessment':{'status':'UNKNOWN','alarms':None}},
             'active_alarms':[],'alarm_history':[],'products':[],
             'machine_status':{'samples':0,'average_speed':None,'alarm_count':0},
-            'vision_status':{'total_checked':0,'OK':0,'NG':0,'ERROR':0,'TIMEOUT':0,'defects':{},'sorted_count':0,'sort_mismatch':0,'NG_rate_percent':None}}
+            'vision_status':{'total_checked':0,'pending_count':0,'OK':0,'NG':0,'ERROR':0,'TIMEOUT':0,'defects':{},'sorted_count':0,'sort_mismatch':0,'OK_rate_percent':None,'NG_rate_percent':None}}

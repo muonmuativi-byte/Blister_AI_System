@@ -41,7 +41,7 @@ function initCharts() {
         });
         qualityChart = new Chart(byId('qualityChart'), {
             type: 'bar',
-            data: {labels: ['OK', 'NG'], datasets: [{label: 'Lượt kiểm tra', data: [0, 0], borderWidth: 1}]},
+            data: {labels: ['OK', 'NG', 'ERROR', 'TIMEOUT'], datasets: [{label: 'Lượt kiểm tra', data: [0, 0, 0, 0], borderWidth: 1}]},
             options: {responsive: true, animation: false}
         });
     } catch (error) {
@@ -61,8 +61,10 @@ async function loadDashboard() {
     try {
         const data = await requestJSON('/analytics/all');
         const m = data.machine_status, v = data.vision_status;
-        if (!m || !v || ![m.samples, m.alarm_count, v.total_checked, v.OK, v.NG].every(validCount)
-            || v.OK + v.NG !== v.total_checked || !v.defects || typeof v.defects !== 'object'
+        const errors = v?.ERROR === undefined ? 0 : v.ERROR;
+        const timeouts = v?.TIMEOUT === undefined ? 0 : v.TIMEOUT;
+        if (!m || !v || ![m.samples, m.alarm_count, v.total_checked, v.OK, v.NG, errors, timeouts].every(validCount)
+            || v.OK + v.NG + errors + timeouts !== v.total_checked || !v.defects || typeof v.defects !== 'object'
             || Array.isArray(v.defects) || !Object.values(v.defects).every(validCount)
             || (m.average_speed !== null && !Number.isFinite(m.average_speed))) {
             throw new Error('Thống kê không hợp lệ.');
@@ -74,6 +76,7 @@ async function loadDashboard() {
         text('total', v.total_checked);
         text('ok', v.OK);
         text('ng', v.NG);
+        byId('total').title = 'ERROR: ' + errors + ' | TIMEOUT: ' + timeouts + ' | Pending: ' + (v.pending_count ?? 0);
         byId('defects').replaceChildren();
         for (const [name, count] of Object.entries(v.defects)) {
             const row = document.createElement('p');
@@ -81,12 +84,13 @@ async function loadDashboard() {
             byId('defects').appendChild(row);
         }
         if (qualityChart) {
-            qualityChart.data.datasets[0].data = [v.OK, v.NG];
+            qualityChart.data.datasets[0].data = [v.OK, v.NG, errors, timeouts];
             qualityChart.update();
         }
     } catch (error) {
         text('connection-status', 'Không đọc được thống kê');
         for (const id of ['speed', 'samples', 'alarm', 'total', 'ok', 'ng']) text(id, null);
+        byId('total').title = '';
         text('defects', 'Dữ liệu chưa khả dụng.');
         if (qualityChart) { qualityChart.data.datasets[0].data = []; qualityChart.update(); }
     } finally {

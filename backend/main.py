@@ -7,7 +7,7 @@ from psycopg2 import Error as DatabaseError
 from ai_agent.agent import ask_ai
 from ai_agent.http_client import AIServiceError
 from core.settings import ROOT
-from database.service import snapshot, list_runs
+from database.service import snapshot, list_runs, list_machine_runs
 
 app = FastAPI(title='Blister AI System', version='2.0')
 
@@ -39,28 +39,32 @@ def health():
 def runs():
     return list_runs()
 
+@app.get('/machine-runs')
+def machine_runs(collection_run_id: UUID | None=None):
+    return list_machine_runs(collection_run_id)
+
 @app.get('/snapshot')
-def get_snapshot(run_id: UUID | None=None):
-    return snapshot(run_id)
+def get_snapshot(run_id: UUID | None=None, machine_run_id: UUID | None=None):
+    return snapshot(run_id, machine_run_id=machine_run_id)
 
 @app.get('/machine-status')
 def machine_status(run_id: UUID | None=None):
     return snapshot(run_id)['current_machine']
 
 @app.get('/analytics/all')
-def analytics_all(run_id: UUID | None=None):
-    s=snapshot(run_id)
-    return {key:s[key] for key in ('machine_status','vision_status','run','as_of')}
+def analytics_all(run_id: UUID | None=None, machine_run_id: UUID | None=None):
+    s=snapshot(run_id, machine_run_id=machine_run_id)
+    return {key:s[key] for key in ('machine_status','vision_status','run','as_of','product_scope')}
 
 @app.get('/production-summary')
 @app.get('/vision-summary')
-def production_summary(run_id: UUID | None=None):
-    v=snapshot(run_id)['vision_status']
+def production_summary(run_id: UUID | None=None, machine_run_id: UUID | None=None):
+    v=snapshot(run_id, machine_run_id=machine_run_id)['vision_status']
     return {'total_product':v['total_checked'],**v}
 
 @app.get('/vision-result')
-def vision_result(run_id: UUID | None=None):
-    return snapshot(run_id)['products']
+def vision_result(run_id: UUID | None=None, machine_run_id: UUID | None=None):
+    return snapshot(run_id, machine_run_id=machine_run_id)['products']
 
 @app.get('/machine-data')
 def machine_data(run_id: UUID | None=None):

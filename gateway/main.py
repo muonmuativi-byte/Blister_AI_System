@@ -3,44 +3,62 @@ import argparse
 import logging
 import time
 from datetime import datetime, timezone
-from uuid import uuid4
 import psycopg2
-from core.models import Frame
+from core.models import Frame, Inspection
 from core.settings import POLL_SECONDS
 from database.repository import create_run, finish_run, record_frame
+from database.products import pending_product_events, record_inspection
 from gateway.plc.fake_plc import FakePLC
-from vision.simulator import SimulatedVision
+from vision.simulator import SimulatedVision, simulate_sorting
 
 log = logging.getLogger(__name__)
 
-def build_frame(run_id, seq, plc, vision):
+def build_frame(run_id, seq, plc, vision=None):
+    # vision argument retained for callers; sampling never creates a product or runs Vision.
     machine = plc.read_data()
-    products = []
-    if plc.product_event:
-        inspection = vision.inspect('BL' + uuid4().hex)
-        # Explicit SIMULATED sorter acknowledgement, not a real PLC confirmation.
-        if inspection.result in ('OK','NG'):
-            inspection.sorted_to = inspection.result
-        products.append(inspection)
-    return Frame(run_id=run_id, seq=seq, timestamp=datetime.now(timezone.utc), machine=machine, products=products)
+    return Frame(run_id=run_id, seq=seq, timestamp=datetime.now(timezone.utc), machine=machine,
+                 product_event=bool(plc.product_event))
+
+
+def process_frame(frame, vision, inspection_cache=None):
+    cache = inspection_cache if inspection_cache is not None else {}
+    record_frame(frame)  # Commits sample, machine transition and product trigger first.
+    for event in pending_product_events(frame.id):
+        pid = event['product_id']
+        if event['source'] != 'SIMULATION':
+            raise ValueError('Simulation runner cannot inspect a REAL trigger')
+        if pid not in cache:
+            try:
+                inspection = vision.inspect(pid)
+            except TimeoutError:
+                inspection = Inspection(product_id=pid, source='SIMULATION', result='TIMEOUT', inspection_time=0)
+            except RuntimeError:
+                inspection = Inspection(product_id=pid, source='SIMULATION', result='ERROR', inspection_time=0)
+            if inspection.product_id != pid or inspection.source != 'SIMULATION':
+                raise ValueError('Vision must preserve product ID and source')
+            cache[pid] = simulate_sorting(inspection)
+        record_inspection(frame.id, cache[pid])
+    cache.clear()
+
 
 def run(count=None, interval=POLL_SECONDS):
-    run_id = create_run()
+    run_id = create_run(source='SIMULATION', flow_id='simulation-main')
     plc, vision = FakePLC(), SimulatedVision()
     seq = 0
     try:
         while count is None or seq < count:
             frame = build_frame(run_id, seq, plc, vision)
+            inspection_cache = {}
             delay = 1
             while True:
                 try:
-                    record_frame(frame)
+                    process_frame(frame, vision, inspection_cache)
                     break
                 except psycopg2.OperationalError:
                     log.warning('Database unavailable; retrying same frame in %ss (simulation paused)', delay)
                     time.sleep(delay)
                     delay = min(delay * 2, 10)
-            log.info('run=%s seq=%s products=%s', run_id,seq,len(frame.products))
+            log.info('run=%s seq=%s trigger=%s', run_id,seq,frame.product_event)
             seq += 1
             time.sleep(interval)
     finally:

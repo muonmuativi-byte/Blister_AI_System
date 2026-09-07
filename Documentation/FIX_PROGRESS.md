@@ -83,3 +83,52 @@ Chỉ discover trong `tests`: các file test cũ trong vision/ai_agent vẫn có
 ## Thiết lập Git baseline trước SCADA
 - Khởi tạo Git và bổ sung ignore cho môi trường, secret, cache, runtime, backup dữ liệu; source, Documentation, migrations và tests vẫn được theo dõi khi stage.
 - Người dùng cho phép baseline sau rà staged; giữ .env local ngoài Git. Không sửa source/dependency hoặc chạy migration/ghi database. Git log là căn cứ xác nhận commit đã hoàn tất; baseline không đồng nghĩa các lỗi refactor đã được sửa.
+
+
+## 2026-09-08 — Run Session foundation, chưa commit
+
+### Baseline đã chốt
+- Commit `d2a2b09`: `test: align regression tests with snapshot architecture`, chỉ hai test baseline, working tree clean trước phase này.
+
+### Thay đổi nghiệp vụ
+- Giữ `runs`/`run_id` trong API cũ là collection session; thêm `machine_runs` riêng, liên kết về `collection_run_id`. Mỗi sample trong khoảng RUN có `machine_run_id`; products đã có sample_id nên truy vết/thống kê bằng join, không đổi nghĩa products.run_id.
+- Transition trong `database/machine_runs.py`, gọi từ record_frame trong cùng transaction với sample/product/alarm hiện có. STOP→RUN tạo một phiên; RUN→RUN cập nhật last_seen; RUN→STOP đóng; STOP→STOP không tạo. Mẫu đầu RUN, unknown, disconnected, stale hoặc khoảng quan sát gián đoạn không được suy thành một cạnh khởi động.
+- Flow có source và ID logic, không chứa PLC address. Nguồn FakePLC ghi rõ SIMULATION; simulator hiện đã deterministic nên không thay đổi nó/interface/model.
+- Startup mới cùng flow interrupt phiên cũ tại last_seen_at với reason RESTART, kết thúc collection cũ và tạo collection mới. Khóa advisory transaction dùng chung thứ tự trước row lock; unique partial indexes chống hai ACTIVE. Writer cũ bị từ chối; finally của process cũ không đóng nhầm phiên mới. Retry create cùng ID active trả ID cũ; ID đã ended không được tái sử dụng.
+- DATA_GAP/COLLECTION_ENDED/RESTART là INTERRUPTED; ended_at biểu thị lần RUN được xác nhận cuối, không giả định máy STOP. Không có watchdog nền; bản ghi ACTIVE còn tồn tại lúc gateway chết im cho tới startup/ingestion tiếp theo. Người đọc không coi ACTIVE là trạng thái live.
+
+### Schema và API
+- Tạo `002_machine_runs.sql`: runs.flow_id nullable (không đoán flow cho lịch sử), bảng machine_runs, samples.machine_run_id, FK cùng collection và unique ACTIVE theo source/flow. Dữ liệu cũ giữ nguyên; tạo collection mới khi chuyển code. SQL 001 không thay đổi, không migration/ghi DB trong phase.
+- GET `/runs` giữ shape id/name/source/started_at/ended_at, tối đa 100 collection.
+- GET `/machine-runs?collection_run_id=<UUID>` mới: id/collection_run_id/source/flow_id/started_at/ended_at/status/end_reason/last_seen_at/duration_seconds, tối đa 100, sort thời gian rồi ID. duration_seconds chỉ có khi ENDED/STOP, ACTIVE/INTERRUPTED trả null. Không thêm history UI hoặc tổng sản lượng trùng.
+
+### Kiểm chứng và giới hạn
+- 36 Python PASS (27 baseline + 9 mới), 0 FAIL/ERROR; 8 JavaScript PASS; dashboard JS syntax PASS. DB/HTTP đều giả; không gọi dịch vụ thực, migration hoặc thiết bị.
+- Tests kiểm tra logic repository và thứ tự khóa bằng cursor trong bộ nhớ, không chứng minh DDL/transaction concurrency trên PostgreSQL. Các FK/partial unique cần nghiệm thu integration trên DB cô lập sau khi người dùng review; chưa tuyên bố runtime đang hoạt động.
+- FakePLC có chuỗi STOP, STOP, RUN, RUN và giai đoạn disconnected/STOP xác định. Không bổ sung scenario ngẫu nhiên hoặc mapping phần cứng.
+- Không commit phần Run Session; bước tiếp theo là review phase, sau đó thống nhất kiểm thử migration/runtime cô lập. Không tự chuyển sang feature SCADA khác.
+
+
+## 2026-09-08 — Product / Vision lifecycle, chưa commit
+
+### Trước và sau
+- Trước: build_frame sinh UUID và gọi Vision ngay khi cờ event bật, trước khi repository xác minh machine_run. Product có thể gắn sample không có machine run; retry chỉ so frame ID; dashboard vẫn đòi OK+NG=Total.
+- Sau: telemetry và product event tách biệt. record_frame xác minh machine RUN/độ mới/active machine run, lưu sample và trigger có ID ProductManager trong transaction. Build_frame không sinh ID/call Vision. Không event hoặc không có active run thì không cấp Product ID.
+- product_events là bảng trigger vỉ tối thiểu, không phải full Event system. ID, sample_id, ordinal đủ định danh; source, trigger timestamp, collection và machine run lấy qua sample, không nhân bản foreign key machine_run hoặc totals vào sản phẩm.
+- process_frame đọc trigger pending, gọi VisionInterface.inspect với ID có sẵn ngoài transaction. SimulatedVision hỗ trợ results=(OK,NG,OK) xác định, trả SIMULATION/timestamp; simulate_sorting ánh xạ OK/NG, giữ ERROR/TIMEOUT UNKNOWN, cho phép mismatch để kiểm tra.
+- record_inspection khóa trigger rồi so toàn bộ kết quả canonical nếu ID đã có: giống trả no-op, khác báo conflict. PK/FK/unique bảo vệ identity ở DB; frame retry kiểm tra cả timestamp/payload. Không dùng frontend chống duplicate.
+
+### Schema/API và điều cần biết
+- Migration mới 003_product_events.sql, chưa chạy; không sửa 001 hoặc 002 trong phase này. Constraint products→events và sample/collection đặt NOT VALID để không giả lập trigger cho lịch sử cũ; ghi mới vẫn được kiểm tra. Guard DB yêu cầu sample thuộc ACTIVE machine run và connected/running=true; kiểm tra freshness thuộc repository khi nhận sample.
+- Kết quả đến sau STOP/collection end được lưu nếu trigger đã được xác nhận trước đó. Không ghi trigger mới sau STOP. Do vậy thống kê lịch sử có thể tăng khi pending được xử lý; immutable report snapshot chưa thuộc phase này.
+- /snapshot, /analytics/all, /production-summary, /vision-summary, /vision-result thêm machine_run_id optional; khi chỉ đưa machine_run_id thì resolve collection, khi đưa sai cặp trả 404. Bộ lọc áp dụng cho products/vision summary/pending; telemetry/alarm giữ scope collection. product_scope trong snapshot/analytics ghi rõ hai ID.
+- API giữ timestamp trigger; thêm inspection_timestamp, source, sample_id, machine_run_id, collection_run_id trên mỗi result. Field result/ID/sorting lấy cột canonical, không để JSON payload ghi đè.
+- Total/total_checked/total_product là tổng terminal OK+NG+ERROR+TIMEOUT. pending_count riêng. OK/NG rate dùng mẫu số OK+NG, null nếu không có kết quả chất lượng. Hai summary cùng service/query, AI build_context cũng dùng snapshot đó.
+- Dashboard không đổi layout: validator cộng ERROR/TIMEOUT, chart có bốn loại, tooltip tổng hiển thị lỗi/pending; dữ liệu null/âm hoặc tổng sai vẫn bị từ chối. Rule AI chỉ sửa câu báo pending để không nhầm là chưa có vỉ.
+
+### Kiểm chứng và giới hạn
+- 47 Python PASS (36 cũ + 11 lifecycle), 0 FAIL/ERROR; 9 JS PASS (8 cũ + 1 thống kê); node --check PASS. Test dùng DB cursor/transaction giả, không PostgreSQL/network/PLC/Vision thật.
+- Kịch bản deterministic qua gateway→repository→Vision→sorting→service/public API: Total=3/OK=2/NG=1, đúng machine run. Bao phủ ERROR/TIMEOUT, mismatch, rates, source/ID, retry và conflicting result, pending, late result, STOP/UNKNOWN/no-event, filter hai machine runs.
+- Chưa áp dụng/thử DDL/FK/trigger/concurrent transactions trên PostgreSQL, chưa browser thật; SQL giả trong test không thay thế integration test.
+- Trigger pending có ID bền vững trong DB khi runtime được triển khai; chưa có worker startup tự quét pending cũ. Retry trong process giữ inspection result trong cache; chưa có outbox kết quả tồn tại qua crash. Không fabricate OK hoặc duration để lấp khoảng thiếu.
+- Legacy vision_trigger/vision_logger/batch còn phục vụ đường public cũ; không được dùng như đường ghi mới cho SCADA. Không đổi dependency, không chạy migration/ghi DB thật và không commit.
