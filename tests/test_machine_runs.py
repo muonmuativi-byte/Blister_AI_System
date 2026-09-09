@@ -24,14 +24,15 @@ class MemoryDB:
         self.products, self.calls, self.result = [], [], None
         self.events = {}
         self.alarm_instances, self.alarm_history = {}, []
+        self.audit_events, self.connection_state = {}, {}
 
     @contextmanager
     def transaction(self, **kwargs):
-        saved = copy.deepcopy((self.collections, self.sessions, self.samples, self.products, self.events, self.alarm_instances, self.alarm_history))
+        saved = copy.deepcopy((self.collections, self.sessions, self.samples, self.products, self.events, self.alarm_instances, self.alarm_history, self.audit_events, self.connection_state))
         try:
             yield self
         except Exception:
-            self.collections, self.sessions, self.samples, self.products, self.events, self.alarm_instances, self.alarm_history = saved
+            self.collections, self.sessions, self.samples, self.products, self.events, self.alarm_instances, self.alarm_history, self.audit_events, self.connection_state = saved
             raise
 
     def fetchone(self):
@@ -84,9 +85,11 @@ class MemoryDB:
         elif sql.startswith('UPDATE blister.machine_runs'):
             if "status='INTERRUPTED'" in sql:
                 reason, source, flow = params
-                for s in self.sessions.values():
+                self.result = []
+                for sid,s in self.sessions.items():
                     if (s['source'], s['flow']) == (source, flow) and s['status'] == 'ACTIVE':
                         s.update(status='INTERRUPTED', ended=s['last'], reason=reason)
+                        self.result.append((sid,s['collection'],s['last']))
             elif "status='ENDED'" in sql:
                 ended, sid = params
                 self.sessions[sid].update(status='ENDED', ended=ended, reason='STOP')
@@ -117,6 +120,38 @@ class MemoryDB:
             if any(p[0] == params[0] for p in self.products):
                 raise ValueError('Duplicate product ID')
             self.products.append(params)
+        elif sql.startswith('INSERT INTO blister.events '):
+            eid = params[0]
+            if eid not in self.audit_events:
+                rid,mid = params[6:8]
+                if rid is not None and rid not in self.collections:
+                    raise ValueError('Unknown collection')
+                if mid is not None and (mid not in self.sessions or self.sessions[mid]['collection'] != rid):
+                    raise ValueError('Machine run collection mismatch')
+                self.audit_events[eid] = (*params[:-1],copy.deepcopy(params[-1].adapted),self.now)
+                self.result = self.audit_events[eid]
+        elif sql.startswith('SELECT event_id,timestamp,event_type,category,source,message'):
+            if 'WHERE event_id=%s' in sql:
+                self.result = self.audit_events.get(params[0])
+            else:
+                rows = list(self.audit_events.values())
+                index = 0
+                for field,op,column in (('timestamp','>=',1),('timestamp','<=',1),('category','=',3),
+                        ('event_type','=',2),('source','=',4),('collection_run_id','=',6),('machine_run_id','=',7)):
+                    if field+op+'%s' in sql:
+                        value=params[index]; index+=1
+                        rows=[r for r in rows if (r[column]>=value if op=='>=' else r[column]<=value if op=='<=' else r[column]==value)]
+                if '(timestamp,event_id)<(%s,%s::uuid)' in sql:
+                    boundary=params[index:index+2]
+                    rows=[r for r in rows if (r[1],r[0])<boundary]
+                    index+=2
+                assert index==len(params)-1
+                self.result=sorted(rows,key=lambda r:(r[1],r[0]),reverse=True)[:params[-1]]
+        elif sql.startswith('SELECT connected,observed_at,collection_run_id FROM blister.event_connection_state'):
+            self.result = self.connection_state.get(params)
+        elif sql.startswith('INSERT INTO blister.event_connection_state'):
+            source,flow,connected,observed,rid = params
+            self.connection_state[source,flow]=(connected,observed,rid)
         elif sql.startswith('SELECT code,severity'):
             self.result = []
         elif 'FROM blister.alarm_instances' in sql:

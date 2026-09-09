@@ -4,6 +4,7 @@ from psycopg2.extras import Json
 from database.connection import transaction
 from core.models import Frame
 from database.alarms import record_alarm_state
+from database.events import emit_transition, record_connection_state
 from database.products import create_product_event, persist_inspection
 from database.machine_runs import lock_flow, lock_collection_flow, interrupt_runs, record_machine_state
 
@@ -25,6 +26,8 @@ def create_run(name='Mô phỏng', source='SIMULATION', run_id=None, flow_id='ma
                     (source,flow_id))
         cur.execute('INSERT INTO blister.runs(id,name,source,flow_id) VALUES(%s,%s,%s,%s)',
                     (run_id,name,source,flow_id))
+        emit_transition(cur,'GATEWAY_STARTED',run_id,source=source,collection_run_id=run_id,
+                        message='Gateway collection opened',metadata={'flow_id':flow_id})
     return run_id
 
 def finish_run(run_id):
@@ -36,6 +39,8 @@ def finish_run(run_id):
             return
         interrupt_runs(cur, source, flow_id, 'COLLECTION_ENDED')
         cur.execute('UPDATE blister.runs SET ended_at=clock_timestamp() WHERE id=%s', (str(run_id),))
+        emit_transition(cur,'GATEWAY_STOPPED',run_id,source=source,collection_run_id=run_id,
+                        message='Gateway collection explicitly closed',metadata={'flow_id':flow_id})
 
 def record_frame(data):
     frame = data if isinstance(data, Frame) else Frame.model_validate(data)
@@ -73,4 +78,5 @@ def record_frame(data):
             create_product_event(cur, frame_id, ordinal, product.product_id)
             persist_inspection(cur, frame_id, product)
         record_alarm_state(cur, frame, source, flow_id, machine_run_id)
+        record_connection_state(cur, frame, source, flow_id)
     return True

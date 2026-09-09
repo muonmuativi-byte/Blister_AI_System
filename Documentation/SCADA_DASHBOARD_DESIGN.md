@@ -420,6 +420,8 @@ Session dùng cookie HttpOnly, SameSite và hạn dùng; Secure khi HTTPS, tri�
 
 ## 10. Event lifecycle
 
+> Cập nhật code 2026-09-09: Event foundation đã viết, chưa commit/chưa áp dụng migration 005. API hiện tại là GET `/events` (chưa `/api/v1/events`), có limit 1–200, keyset cursor và filters; `timestamp` tương đương occurred_at, thêm recorded_at. Gateway/machine/connection producers đã nối, không copy alarm/product events. Actor nullable, chưa Auth hoặc UI. Chi tiết/giới hạn tại `EVENT_AUDIT_FOUNDATION.md`; bộ kiểm thử offline 74 Python + 9 JS PASS. Các phần Auth/outbox/retention và phục hồi quan sát cùng trạng thái sau UNKNOWN bên dưới vẫn là hướng thiết kế, chưa triển khai đầy đủ.
+
 ```text
 Sự kiện nguồn → validate + xác định actor/scope → dedupe → commit
                                                         ├─> đọc EVENTS

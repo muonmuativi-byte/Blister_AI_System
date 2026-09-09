@@ -2,7 +2,17 @@
 
 Cập nhật: 2026-09-09 (Asia/Saigon).
 
-## Trạng thái mới nhất — Alarm lifecycle (2026-09-09)
+## Trạng thái mới nhất — Event / Audit foundation (2026-09-09)
+
+- Alarm đã được chấp nhận và commit: `4a27370df2f2b11c397f552ad3366f35f8d6bbdd`. Working tree clean trước Event phase; các ghi chú chưa commit Alarm ở mốc cũ bên dưới là lịch sử.
+- Event foundation đã viết, **chưa commit**: `core/events.py`, `database/events.py`; immutable business history tách khỏi product_events/alarm_events. Producer hiện có: gateway collection opened/explicitly closed, machine START/END/INTERRUPTED và connection observation/change. Không copy alarm/vỉ hoặc emit mỗi poll.
+- Migration `005_event_audit.sql` **chưa chạy**: events + index + trigger chặn UPDATE/DELETE/TRUNCATE; bảng event_connection_state mutable chỉ để dedupe qua restart. Không sửa 001–004/backfill lịch sử giả; code mới cần schema 001→005.
+- GET `/events`: limit 50 mặc định, 1–200; keyset cursor; start/end timezone-aware (bao gồm hai biên), category/type/source/collection/machine filters. Timestamp UTC; actor null cho producer hiện tại. Actor cho Auth tương lai chỉ nhận nội bộ, chưa có write endpoint hoặc phân quyền.
+- Transaction lifecycle và event cùng commit/rollback; UUID event ổn định theo type + business identity, retry payload khác bị từ chối. INTERRUPTED là lúc phát hiện gián đoạn, metadata giữ RUN cuối; không suy diễn STOP. Connection đầu tiên đánh dấu initial_observation, stale không tạo thay đổi giả.
+- Kiểm chứng: **74 Python PASS / 0 FAIL / 0 ERROR; 9 JS PASS / 0 FAIL; JS syntax PASS**. DB/HTTP/DOM giả; không migration/DB/network/service thật. Chưa kiểm chứng DDL/trigger/concurrency/PostgreSQL hoặc HTTP/browser thật.
+- Giới hạn: chưa watchdog, Auth/ACK audit/vision producer/report/email/UI; pagination không phải snapshot qua nhiều request. Chi tiết `Documentation/EVENT_AUDIT_FOUNDATION.md`; dừng chưa commit để review.
+
+## Mốc Alarm lifecycle (2026-09-09)
 
 - Checkpoint Run Session + Product/Vision đã được chấp nhận/commit: `5f2376be1b5c39215a81f9d4b78daf1af273c0f1`; working tree clean trước phase này. Các ghi chú chưa commit ở những mốc cũ bên dưới là lịch sử.
 - Alarm foundation đã viết, **chưa commit**: instance theo source/flow/code, ACK độc lập CLEAR, true liên tục/restart giữ ID, false có bằng chứng mới CLEAR; raise sau CLEAR tạo ID mới. Machine run là phiên phát sinh, có thể null.

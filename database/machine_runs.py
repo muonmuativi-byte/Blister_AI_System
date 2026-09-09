@@ -1,6 +1,7 @@
 """Observed machine RUN intervals, independent of gateway collection sessions."""
 from uuid import uuid4
 from core.settings import STALE_SECONDS
+from database.events import emit_transition
 
 
 def lock_flow(cur, source, flow_id):
@@ -22,7 +23,14 @@ def interrupt_runs(cur, source, flow_id, reason):
     # ended_at is the last confirmed RUN observation, NOT an inferred physical STOP.
     cur.execute("""UPDATE blister.machine_runs
         SET status='INTERRUPTED', ended_at=last_seen_at, end_reason=%s
-        WHERE source=%s AND flow_id=%s AND status='ACTIVE'""", (reason, source, flow_id))
+        WHERE source=%s AND flow_id=%s AND status='ACTIVE'
+        RETURNING id,collection_run_id,last_seen_at""", (reason, source, flow_id))
+    interrupted = cur.fetchall()
+    for machine_id, collection_id, last_seen in interrupted:
+        emit_transition(cur,'MACHINE_RUN_INTERRUPTED',machine_id,source=source,
+                        collection_run_id=collection_id,machine_run_id=machine_id,
+                        message='Machine run interrupted; physical STOP not confirmed',
+                        metadata={'reason':reason,'flow_id':flow_id,'last_confirmed_run_at':last_seen.isoformat()})
 
 
 def transition(previous, machine, timestamp, now, active, stale_after=STALE_SECONDS):
@@ -54,12 +62,18 @@ def record_machine_state(cur, frame, previous, source, flow_id):
     elif action == 'END':
         cur.execute("""UPDATE blister.machine_runs SET status='ENDED', ended_at=%s, end_reason='STOP'
                        WHERE id=%s AND status='ACTIVE'""", (frame.timestamp, active[0]))
+        emit_transition(cur,'MACHINE_RUN_ENDED',active[0],timestamp=frame.timestamp,source=source,
+                        collection_run_id=frame.run_id,machine_run_id=active[0],
+                        message='Machine run ended on observed STOP',metadata={'flow_id':flow_id,'reason':'STOP'})
     elif action == 'START':
         machine_run_id = str(uuid4())
         cur.execute("""INSERT INTO blister.machine_runs
             (id,collection_run_id,source,flow_id,started_at,last_seen_at,status)
             VALUES(%s,%s,%s,%s,%s,%s,'ACTIVE')""",
             (machine_run_id,str(frame.run_id),source,flow_id,frame.timestamp,frame.timestamp))
+        emit_transition(cur,'MACHINE_RUN_STARTED',machine_run_id,timestamp=frame.timestamp,source=source,
+                        collection_run_id=frame.run_id,machine_run_id=machine_run_id,
+                        message='Machine run started on observed STOP to RUN',metadata={'flow_id':flow_id})
         return machine_run_id
     elif action == 'KEEP':
         cur.execute('UPDATE blister.machine_runs SET last_seen_at=%s WHERE id=%s',

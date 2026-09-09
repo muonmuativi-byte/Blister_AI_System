@@ -146,3 +146,14 @@ Chỉ discover trong `tests`: các file test cũ trong vision/ai_agent vẫn có
 - Kiểm chứng: **60 Python PASS / 0 FAIL / 0 ERROR; 9 JavaScript PASS / 0 FAIL; JS syntax PASS**. Không DB/network thật; không migration hoặc service/thiết bị thật. Test doubles chưa chứng minh DDL/concurrency/backfill PostgreSQL.
 - Giới hạn: chưa watchdog, protected ACK/UI, pagination history >100, hoặc link mọi machine run bị ảnh hưởng. Legacy không có flow giữ UNKNOWN; ngưỡng mô phỏng chưa phải ngưỡng máy thật. Chi tiết tại `Documentation/ALARM_LIFECYCLE.md`.
 - Cập nhật PROJECT_CONTEXT cùng phase. Dừng ở thay đổi chưa commit để người dùng review; bước integration DB/Auth/UI chưa tự thực hiện.
+
+
+## Phase Event / Audit foundation — 2026-09-09, chưa commit
+
+- Checkpoint Alarm đã chấp nhận: `4a27370df2f2b11c397f552ad3366f35f8d6bbdd`; working tree clean trước phase. Các ghi chú Alarm chưa commit phía trên là lịch sử.
+- Trước: chỉ có product trigger/alarm transition tables; chưa nhật ký nghiệp vụ chung. Sau: events append-only, actor nullable, UTC và metadata; giữ riêng nguồn sự thật Product/Alarm.
+- Tạo core/events.py, database/events.py, migration 005_event_audit.sql chưa chạy, tests/test_events.py và Documentation/EVENT_AUDIT_FOUNDATION.md. Không sửa migrations 001–004.
+- Repository/machine_runs ghi gateway/machine/connection events đúng transition trong cùng transaction; state kết nối riêng giữ dedupe qua restart. API GET /events có limit/cursor/time/category/type/source/run filters; không có mutation endpoint/Auth/ACK API.
+- Thêm 14 tests; mở rộng fixture tests/test_machine_runs.py, không bỏ/làm yếu assertion cũ. **74 Python PASS / 0 FAIL / 0 ERROR; 9 JS PASS / 0 FAIL; syntax JS PASS**. DB/HTTP/DOM đều giả, không gọi DB/network/service thật.
+- Event immutable qua insert-only service và trigger chống UPDATE/DELETE/TRUNCATE; test idempotent/conflict giữ nội dung cũ và rollback khi audit write lỗi. Chưa xác minh DDL/trigger/FK/concurrency trên PostgreSQL thật, nên chưa coi là nghiệm thu vận hành.
+- Cập nhật PROJECT_CONTEXT và ghi chú SCADA design trong cùng phase. Chưa Auth/Events UI/email/Excel/PLC/VisionPro/AI feature/worker. Dừng chưa commit để review; integration DB và Auth là bước sau chưa tự chạy.

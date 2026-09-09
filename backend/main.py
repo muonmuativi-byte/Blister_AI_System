@@ -1,5 +1,7 @@
 from uuid import UUID
-from fastapi import FastAPI
+from datetime import datetime
+from typing import Annotated
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -7,6 +9,7 @@ from psycopg2 import Error as DatabaseError
 from ai_agent.agent import ask_ai
 from ai_agent.http_client import AIServiceError
 from core.settings import ROOT
+from database.events import list_events
 from database.service import snapshot, list_runs, list_machine_runs, list_alarms
 
 app = FastAPI(title='Blister AI System', version='2.0')
@@ -34,6 +37,19 @@ def health():
         cur.execute('SELECT name FROM blister.migrations ORDER BY name')
         versions = [r[0] for r in cur.fetchall()]
     return {'status':'ready','schema_versions':versions}
+
+@app.get('/events')
+def events(limit: Annotated[int, Query(ge=1,le=200)]=50,
+           cursor: Annotated[str | None, Query(max_length=1024)]=None,
+           start: datetime | None=None, end: datetime | None=None,
+           category: str | None=None, event_type: str | None=None, source: str | None=None,
+           collection_run_id: UUID | None=None, machine_run_id: UUID | None=None):
+    try:
+        return list_events(limit=limit,cursor=cursor,start=start,end=end,category=category,
+                           event_type=event_type,source=source,collection_run_id=collection_run_id,
+                           machine_run_id=machine_run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail='Invalid event filters, time range, limit or cursor') from exc
 
 @app.get('/runs')
 def runs():
