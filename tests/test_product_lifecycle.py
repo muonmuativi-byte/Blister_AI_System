@@ -4,7 +4,7 @@ from datetime import timedelta
 from unittest.mock import patch, Mock
 from uuid import uuid4
 
-from backend.main import app, get_snapshot, production_summary, vision_result
+from backend.main import app, monitoring, get_snapshot, production_summary, vision_result
 from core.models import Frame, Inspection
 from core.product_manager import product_manager
 from database.repository import create_run, record_frame, finish_run
@@ -134,7 +134,7 @@ class ProductLifecycleTests(unittest.TestCase):
             self.assertEqual(product['source'],'SIMULATION')
             self.assertEqual(product['result'],product['sorted_to'])
             self.assertEqual(product['inspection_time'],0)
-        endpoints = {r.path:r.endpoint for r in app.routes if hasattr(r,'endpoint')}
+        endpoints = {r.path:r.endpoint for r in monitoring.routes if hasattr(r,'endpoint')}
         production = endpoints['/production-summary'](machine_run_id=mid)
         vision = endpoints['/vision-summary'](machine_run_id=mid)
         self.assertEqual(production,vision)

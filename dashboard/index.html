@@ -21,6 +21,17 @@ Blister AI Monitoring System
 
 
 <body>
+<section id="login-panel" aria-labelledby="login-title">
+<h2 id="login-title">Đăng nhập Web SCADA</h2>
+<form id="login-form">
+<label>Tên đăng nhập <input id="login-username" autocomplete="username" maxlength="64" required></label>
+<label>Mật khẩu <input id="login-password" type="password" autocomplete="current-password" maxlength="128" required></label>
+<button id="login-button" type="submit">Đăng nhập</button>
+</form>
+<p id="login-message" role="status">Đang kiểm tra phiên đăng nhập…</p>
+</section>
+<div id="scada-shell" hidden>
+
 
 
 <!-- ================= HEADER ================= -->
@@ -45,6 +56,8 @@ Automatic Pharmaceutical Inspection Line
 
 
 <div class="system-status">
+<p id="auth-user"></p>
+<button id="logout-button" type="button">Đăng xuất</button>
 
 <p>
 KẾT NỐI DỮ LIỆU
@@ -268,6 +281,13 @@ Severity:
 
 
 
+<section id="manager-controls" hidden>
+<label for="ack-alarm">Alarm chưa ACK</label>
+<select id="ack-alarm" aria-label="Chọn alarm để xác nhận"></select>
+<button id="ack-button" type="button" disabled>ACK — xác nhận đã thấy</button>
+<p id="ack-message" role="status">ACK không có nghĩa lỗi đã hết.</p>
+</section>
+
 <h3>
 Bản ghi cuối (chưa xác định active/cleared)
 </h3>
@@ -429,6 +449,7 @@ Blister AI Monitoring System | PLC + Vision + AI Agent
 
 
 
+</div>
 <script src="dashboard.js"></script>
 
 

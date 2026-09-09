@@ -157,3 +157,16 @@ Chỉ discover trong `tests`: các file test cũ trong vision/ai_agent vẫn có
 - Thêm 14 tests; mở rộng fixture tests/test_machine_runs.py, không bỏ/làm yếu assertion cũ. **74 Python PASS / 0 FAIL / 0 ERROR; 9 JS PASS / 0 FAIL; syntax JS PASS**. DB/HTTP/DOM đều giả, không gọi DB/network/service thật.
 - Event immutable qua insert-only service và trigger chống UPDATE/DELETE/TRUNCATE; test idempotent/conflict giữ nội dung cũ và rollback khi audit write lỗi. Chưa xác minh DDL/trigger/FK/concurrency trên PostgreSQL thật, nên chưa coi là nghiệm thu vận hành.
 - Cập nhật PROJECT_CONTEXT và ghi chú SCADA design trong cùng phase. Chưa Auth/Events UI/email/Excel/PLC/VisionPro/AI feature/worker. Dừng chưa commit để review; integration DB và Auth là bước sau chưa tự chạy.
+
+
+## Phase Authentication + RBAC — 2026-09-09, chưa commit
+
+- Checkpoint Event `3783428bab62019cf4ec5294211b39739fdd8cd8` đã chấp nhận, working tree clean trước phase. Auth chưa commit; các mục Event chưa commit là lịch sử.
+- Trước: monitoring public, ACK chưa có endpoint. Sau: session HttpOnly/CSRF + backend OBSERVER/MANAGER enforcement, monitoring cần login, Manager ACK/audit đồng thời, Observer đọc vận hành/AI nhưng không ACK và không xem AUTH events.
+- Tạo core/auth.py, backend/auth.py, database/auth.py, database/users.py, migration 006_auth.sql chưa chạy, tests/test_auth.py và Documentation/AUTH_RBAC_FOUNDATION.md. Thêm dependency argon2-cffi==25.1.0; không framework lớn, không tạo account tự động.
+- UI chỉ thêm login/logout/role/ACK; giữ dashboard panels, relative same-origin API, xóa dữ liệu khi logout/401 và chặn response session cũ. .env.example thêm cấu hình không chứa credential; .env local giữ nguyên.
+- LOGIN_SUCCESS/FAILED/LOGOUT và ALARM_ACKNOWLEDGED qua Event foundation; actor ACK là UUID/name từ session, không trust client. Password hash/token không trả ra API/audit. Lỗi audit rollback ACK.
+- 14 Auth tests ASGI mới + 74 regression: **88 PASS / 0 FAIL / 0 ERROR**. JS 9 cũ + 4 Auth: **13 PASS / 0 FAIL**. Syntax JS, git diff --check và pip check PASS.
+- Lượt test đầu lỗi fixture Windows socketpair/lazy-router/DOM username. Đã sửa fixture, giữ assertions; kiểm thử HTTP xác nhận 401/403/200, CSRF, role downgrade, inactive, expiry, revoke, audit và giữ ACK đầu tiên. Không làm yếu permission test để PASS.
+- Đã cập nhật PROJECT_CONTEXT và SCADA design. Chưa migration/DB user/network service thật; có tải dependency từ PyPI. Chưa PostgreSQL DDL/concurrency, TLS/browser/LAN hoặc distributed throttling. CLI bootstrap được viết và hướng dẫn, chưa chạy.
+- Không làm PLC/VisionPro, email/Excel, public registration/reset, full History UI hoặc AI feature. Dừng chưa commit chờ review; integration cô lập/bootstrap/browser là bước tiếp theo chưa tự triển khai.

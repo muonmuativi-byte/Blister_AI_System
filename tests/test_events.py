@@ -13,7 +13,7 @@ from core.settings import STALE_SECONDS
 from database.events import record_event, list_events
 from database.repository import create_run, finish_run, record_frame
 from database.alarms import acknowledge_alarm
-from backend.main import events, app
+from backend.main import events, app, monitoring
 from test_machine_runs import MemoryDB
 
 
@@ -226,7 +226,7 @@ class EventTests(unittest.TestCase):
         self.assertIn('FOREIGN KEY(machine_run_id,collection_run_id)',sql)
         self.assertIn('timestamp TIMESTAMPTZ NOT NULL',sql)
         self.assertNotIn('REFERENCES blister.users',sql)
-        routes=[r for r in app.routes if r.path=='/events']
+        routes=[r for r in monitoring.routes if r.path=='/events']
         self.assertEqual(len(routes),1)
         self.assertEqual(routes[0].methods,{'GET'})
         params=app.openapi()['paths']['/events']['get']['parameters']

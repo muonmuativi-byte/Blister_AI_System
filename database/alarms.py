@@ -1,12 +1,13 @@
 """Persistent alarm conditions. Called under the existing collection-flow lock.
 
-ACK accepts a trusted principal from an internal caller; no public ACK endpoint exists.
+ACK accepts a trusted principal from an internal caller; the HTTP boundary enforces Manager access.
 State is derived from independent acknowledgement and clearance timestamps.
 """
 from uuid import uuid4
 from core.alarms import check_alarm
 from core.settings import STALE_SECONDS
 from database.connection import transaction
+from database.events import emit_transition
 
 COLUMNS = ('alarm_instance_id','code','severity','description','source','flow_id',
            'collection_run_id','machine_run_id','raised_at','acknowledged_at',
@@ -102,13 +103,15 @@ def record_alarm_state(cur, frame, source, flow_id, machine_run_id):
             (str(frame.run_id),str(frame.id),frame.timestamp,code,a['severity'],a['description'],event,a['alarm_instance_id']))
 
 
-def acknowledge_alarm(alarm_instance_id, actor_id):
+def acknowledge_alarm(alarm_instance_id, actor_id, *, audit_actor=None):
     """Internal foundation only. Caller must supply an authenticated, authorized principal.
 
     First acknowledgement wins; retries never replace its identity/time. ACK may follow CLEAR.
     """
     if not isinstance(actor_id,str) or not actor_id.strip() or len(actor_id.strip()) > 200:
         raise ValueError('A trusted principal ID is required')
+    if audit_actor is not None and audit_actor.id != actor_id.strip():
+        raise ValueError('Audit actor must match acknowledgement identity')
     with transaction() as cur:
         cur.execute('SELECT '+SELECT_COLUMNS+' FROM blister.alarm_instances WHERE alarm_instance_id=%s FOR UPDATE',
                     (str(alarm_instance_id),))
@@ -120,4 +123,10 @@ def acknowledge_alarm(alarm_instance_id, actor_id):
             cur.execute("""UPDATE blister.alarm_instances SET acknowledged_at=clock_timestamp(),acknowledged_by=%s
                 WHERE alarm_instance_id=%s RETURNING """+SELECT_COLUMNS, (actor_id.strip(),str(alarm_instance_id)))
             item = serialize(cur.fetchone())
+            if audit_actor is not None:
+                emit_transition(cur,'ALARM_ACKNOWLEDGED',item['alarm_instance_id'],
+                                timestamp=item['acknowledged_at'],source=item['source'],
+                                collection_run_id=item['collection_run_id'],machine_run_id=item['machine_run_id'],
+                                message='Alarm acknowledged; condition not cleared by acknowledgement',actor=audit_actor,
+                                metadata={'alarm_instance_id':item['alarm_instance_id'],'code':item['code']})
         return item

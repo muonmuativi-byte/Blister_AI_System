@@ -93,10 +93,10 @@ def filter_digest(query):
     return hashlib.sha256(json.dumps(values,sort_keys=True).encode('utf-8')).hexdigest()
 
 
-def list_events(**filters):
+def list_events(*, include_auth=True, **filters):
     query = EventQuery(**filters)  # Also validate internal callers, before opening a DB connection.
     boundary = None
-    digest = filter_digest(query)
+    digest = filter_digest(query) + (':all' if include_auth else ':operational')
     if query.cursor is not None:
         try:
             raw = base64.b64decode(query.cursor.encode('ascii'),altchars=b'-_',validate=True)
@@ -105,7 +105,7 @@ def list_events(**filters):
                 raise ValueError('Cursor filters differ')
         except (ValueError,UnicodeError) as exc:
             raise ValueError('Invalid event cursor or changed filters') from exc
-    clauses,params = [],[]
+    clauses,params = ([] if include_auth else ["category<>'AUTH'"]),[]
     for field,operator,value in (('timestamp','>=',query.start),('timestamp','<=',query.end),
             ('category','=',query.category),('event_type','=',query.event_type),('source','=',query.source),
             ('collection_run_id','=',query.collection_run_id),('machine_run_id','=',query.machine_run_id)):

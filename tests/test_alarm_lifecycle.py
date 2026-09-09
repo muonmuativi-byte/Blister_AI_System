@@ -10,7 +10,7 @@ from core.settings import STALE_SECONDS
 from database.repository import create_run, record_frame, finish_run
 from database.alarms import acknowledge_alarm
 from database.service import snapshot, list_alarms
-from backend.main import app, active_alarms, alarm_instances_history, alarm_history, latest_alarm
+from backend.main import app, monitoring, active_alarms, alarm_instances_history, alarm_history, latest_alarm
 from ai_agent.rule_engine import analyze_rules
 from test_product_lifecycle import ProductDB
 
@@ -186,8 +186,8 @@ class AlarmLifecycleTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             acknowledge_alarm(uuid4(),'test-principal')
         self.assertIsNone(self.one()['acknowledged_at'])
-        for route in app.routes:
-            if 'alarm' in route.path:
+        for route in monitoring.routes:
+            if 'alarm' in route.path and not route.path.endswith('/ack'):
                 self.assertEqual(route.methods,{'GET'})
 
     def test_new_apis_and_legacy_event_history_remain_distinct(self):

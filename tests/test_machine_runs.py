@@ -135,6 +135,7 @@ class MemoryDB:
                 self.result = self.audit_events.get(params[0])
             else:
                 rows = list(self.audit_events.values())
+                if "category<>'AUTH'" in sql: rows=[r for r in rows if r[3]!='AUTH']
                 index = 0
                 for field,op,column in (('timestamp','>=',1),('timestamp','<=',1),('category','=',3),
                         ('event_type','=',2),('source','=',4),('collection_run_id','=',6),('machine_run_id','=',7)):

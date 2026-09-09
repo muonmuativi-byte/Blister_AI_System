@@ -1,18 +1,32 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Annotated
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, APIRouter, Depends
+from fastapi.exceptions import RequestValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from psycopg2 import Error as DatabaseError
 from ai_agent.agent import ask_ai
 from ai_agent.http_client import AIServiceError
-from core.settings import ROOT
+from core.settings import ROOT, WEB_HOST
+from core.events import EventActor
+from database.auth import Session
+from database.alarms import acknowledge_alarm
+from backend.auth import router as auth_router, require_user, require_manager, SecurityHeaders
 from database.events import list_events
 from database.service import snapshot, list_runs, list_machine_runs, list_alarms
 
-app = FastAPI(title='Blister AI System', version='2.0')
+app = FastAPI(title='Blister AI System', version='2.0',docs_url=None,redoc_url=None,openapi_url=None)
+app.add_middleware(TrustedHostMiddleware,allowed_hosts=[WEB_HOST])
+app.add_middleware(SecurityHeaders)
+monitoring = APIRouter(dependencies=[Depends(require_user)])
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc):
+    # Pydantic errors may contain input values, including passwords. Never echo them.
+    return JSONResponse(status_code=422,content={'error':{'code':'INVALID_REQUEST','message':'Invalid request data'}})
 
 @app.exception_handler(DatabaseError)
 async def db_error_handler(request, exc):
@@ -38,71 +52,78 @@ def health():
         versions = [r[0] for r in cur.fetchall()]
     return {'status':'ready','schema_versions':versions}
 
-@app.get('/events')
+@monitoring.get('/events')
 def events(limit: Annotated[int, Query(ge=1,le=200)]=50,
            cursor: Annotated[str | None, Query(max_length=1024)]=None,
            start: datetime | None=None, end: datetime | None=None,
            category: str | None=None, event_type: str | None=None, source: str | None=None,
-           collection_run_id: UUID | None=None, machine_run_id: UUID | None=None):
+           collection_run_id: UUID | None=None, machine_run_id: UUID | None=None,
+           session: Annotated[Session,Depends(require_user)]=None):
     try:
-        return list_events(limit=limit,cursor=cursor,start=start,end=end,category=category,
+        return list_events(include_auth=session is None or session.role=='MANAGER',
+                           limit=limit,cursor=cursor,start=start,end=end,category=category,
                            event_type=event_type,source=source,collection_run_id=collection_run_id,
                            machine_run_id=machine_run_id)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail='Invalid event filters, time range, limit or cursor') from exc
 
-@app.get('/runs')
+@monitoring.get('/runs')
 def runs():
     return list_runs()
 
-@app.get('/machine-runs')
+@monitoring.get('/machine-runs')
 def machine_runs(collection_run_id: UUID | None=None):
     return list_machine_runs(collection_run_id)
 
-@app.get('/snapshot')
+@monitoring.get('/snapshot')
 def get_snapshot(run_id: UUID | None=None, machine_run_id: UUID | None=None):
     return snapshot(run_id, machine_run_id=machine_run_id)
 
-@app.get('/machine-status')
+@monitoring.get('/machine-status')
 def machine_status(run_id: UUID | None=None):
     return snapshot(run_id)['current_machine']
 
-@app.get('/analytics/all')
+@monitoring.get('/analytics/all')
 def analytics_all(run_id: UUID | None=None, machine_run_id: UUID | None=None):
     s=snapshot(run_id, machine_run_id=machine_run_id)
     return {key:s[key] for key in ('machine_status','vision_status','run','as_of','product_scope')}
 
-@app.get('/production-summary')
-@app.get('/vision-summary')
+@monitoring.get('/production-summary')
+@monitoring.get('/vision-summary')
 def production_summary(run_id: UUID | None=None, machine_run_id: UUID | None=None):
     v=snapshot(run_id, machine_run_id=machine_run_id)['vision_status']
     return {'total_product':v['total_checked'],**v}
 
-@app.get('/vision-result')
+@monitoring.get('/vision-result')
 def vision_result(run_id: UUID | None=None, machine_run_id: UUID | None=None):
     return snapshot(run_id, machine_run_id=machine_run_id)['products']
 
-@app.get('/machine-data')
+@monitoring.get('/machine-data')
 def machine_data(run_id: UUID | None=None):
     sample=snapshot(run_id)['current_machine']['sample']
     return [sample] if sample else []
 
-@app.get('/alarms/active')
+@monitoring.get('/alarms/active')
 def active_alarms(run_id: UUID | None=None):
     return list_alarms(run_id, active_only=True)
 
-@app.get('/alarms/history')
+@monitoring.get('/alarms/history')
 def alarm_instances_history(run_id: UUID | None=None):
     return list_alarms(run_id, active_only=False)
 
-@app.get('/alarm-history')
+@monitoring.get('/alarm-history')
 def alarm_history(run_id: UUID | None=None):
     return snapshot(run_id)['alarm_history']
 
-@app.get('/latest-alarm')
+@monitoring.get('/latest-alarm')
 def latest_alarm(run_id: UUID | None=None):
     history=snapshot(run_id)['alarm_history']
     return history[0] if history else {'status':'NO_ALARM'}
+
+@monitoring.post('/alarms/{alarm_instance_id}/ack')
+def ack_alarm(alarm_instance_id: UUID,session: Annotated[Session,Depends(require_manager)]):
+    return acknowledge_alarm(alarm_instance_id,session.user_id,
+                             audit_actor=EventActor(id=session.user_id,name=session.username))
 
 class AIRequest(BaseModel):
     question: str = Field(min_length=1,max_length=2000)
@@ -113,7 +134,7 @@ class AIRequest(BaseModel):
         if not value.strip(): raise ValueError('Question must not be blank')
         return value.strip()
 
-@app.post('/ai-chat')
+@monitoring.post('/ai-chat')
 def ai_chat(request: AIRequest):
     s=snapshot(request.run_id)
     answer=ask_ai(request.question, context=s)
@@ -122,8 +143,11 @@ def ai_chat(request: AIRequest):
     return {'answer':answer,'assessment_level':latest['assessment_level'],'as_of':s['as_of'],
             'notice':'Phân tích theo snapshot lúc gửi; không phải lệnh điều khiển máy.'}
 
-@app.get('/ai-diagnosis')
+@monitoring.get('/ai-diagnosis')
 def ai_diagnosis(run_id: UUID | None=None):
     return ai_chat(AIRequest(question='Đánh giá dữ liệu và cảnh báo của phiên này.',run_id=run_id))
+
+app.include_router(auth_router)
+app.include_router(monitoring)
 
 app.mount('/dashboard', StaticFiles(directory=ROOT/'dashboard', html=True), name='dashboard')

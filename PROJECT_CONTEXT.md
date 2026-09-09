@@ -2,7 +2,19 @@
 
 Cập nhật: 2026-09-09 (Asia/Saigon).
 
-## Trạng thái mới nhất — Event / Audit foundation (2026-09-09)
+## Trạng thái mới nhất — Authentication / RBAC (2026-09-09)
+
+- Event phase đã chấp nhận/commit `3783428bab62019cf4ec5294211b39739fdd8cd8`; working tree clean trước Auth. Auth **chưa commit**. Các ghi chú Event chưa commit bên dưới là lịch sử.
+- Thêm hai role OBSERVER/MANAGER, password Argon2id (`argon2-cffi==25.1.0` mới cài/thêm requirements), server-side opaque session, cookie HttpOnly/SameSite Strict và CSRF/Origin. Session tuyệt đối mặc định 8h, logout revoke DB, role/inactive được đọc lại mỗi request.
+- Migration mới `006_auth.sql` **chưa chạy**: users + auth_sessions; không seed account. CLI `python -m database.users create --username ... --role ...` hỏi mật khẩu ẩn 2 lần; chưa chạy/chưa tạo user thật. Code vận hành mới cần schema 001→006.
+- Public: root, health, login, static dashboard. Monitoring và AI HTTP cần login; POST thêm CSRF. Manager ACK `/alarms/{id}/ack` lấy actor từ session, không CLEAR, ACK+audit cùng transaction/idempotent. Observer không ACK; events AUTH bị lọc khỏi Observer theo thiết kế.
+- Event producers thêm LOGIN_SUCCESS/FAILED/LOGOUT/ALARM_ACKNOWLEDGED; không ghi password/token vào audit. AI/service Python nội bộ giữ đường đọc snapshot, không HTTP vào chính backend.
+- UI thêm login/logout/user-role/ACK tối thiểu; URL same-origin, không localStorage/innerHTML, logout/401 xóa dữ liệu và chặn response của session cũ. Không redesign hoặc thêm điều khiển PLC.
+- Cấu hình mẫu mới WEB_ORIGIN loopback http mặc định; LAN phải HTTPS (Secure cookie), session 1–24h. .env local không đổi. Login limit 10/IP/phút/process; chưa distributed throttling/session cleanup/full user management.
+- Kiểm chứng cuối: **88 Python PASS / 0 FAIL / 0 ERROR; 13 JS PASS / 0 FAIL; JS syntax/diff check/pip check PASS**. Auth qua ASGI thật nhưng DB/network giả; chưa PostgreSQL DDL/concurrency, browser/TLS/LAN thực. Có cài dependency từ PyPI, không migration/user/gateway/service thật.
+- Bàn giao `Documentation/AUTH_RBAC_FOUNDATION.md`; dừng chưa commit để review. Integration PostgreSQL cô lập/bootstrap/browser là đề xuất bước sau, chưa tự chạy.
+
+## Mốc Event / Audit foundation (2026-09-09)
 
 - Alarm đã được chấp nhận và commit: `4a27370df2f2b11c397f552ad3366f35f8d6bbdd`. Working tree clean trước Event phase; các ghi chú chưa commit Alarm ở mốc cũ bên dưới là lịch sử.
 - Event foundation đã viết, **chưa commit**: `core/events.py`, `database/events.py`; immutable business history tách khỏi product_events/alarm_events. Producer hiện có: gateway collection opened/explicitly closed, machine START/END/INTERRUPTED và connection observation/change. Không copy alarm/vỉ hoặc emit mỗi poll.

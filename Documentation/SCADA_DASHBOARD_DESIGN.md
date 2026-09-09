@@ -401,6 +401,8 @@ Migration chia bước có số phiên bản sau baseline; không sửa checksum
 
 ## 9. Observer / Manager
 
+> Cập nhật code 2026-09-09: Auth/RBAC foundation đã viết, chưa commit/chưa chạy migration 006. Monitoring HTTP cần session, Manager ACK có CSRF và actor audit; Observer không ACK và không xem AUTH events. Cookie HttpOnly/SameSite, Argon2id, CLI bootstrap tường minh; login/logout UI tối thiểu. Kiểm thử offline 88 Python + 13 JS PASS; chưa PostgreSQL/browser/TLS thực. Chi tiết `AUTH_RBAC_FOUNDATION.md`. Các mục Excel, notification, quản trị user/web command trong bảng vẫn là thiết kế tương lai.
+
 | Chức năng | Observer | Manager |
 |---|---|---|
 | Xem trạng thái, sản lượng, Vision, alarm, lịch sử | Có, trong phạm vi được cấp | Có |
