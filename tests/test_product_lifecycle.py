@@ -39,10 +39,10 @@ class ProductDB(MemoryDB):
         elif sql.startswith('SELECT collection_run_id FROM blister.machine_runs'):
             session = self.sessions.get(params[0])
             self.result = (session['collection'],) if session else None
-        elif sql.startswith('SELECT id,name,source,started_at,ended_at FROM blister.runs'):
+        elif sql.startswith('SELECT id,name,source,started_at,ended_at,flow_id FROM blister.runs'):
             rid = params[0] if params else next(reversed(self.collections), None)
             c = self.collections.get(rid)
-            self.result = (rid,c['name'],c['source'],c['started'],c['ended']) if c else None
+            self.result = (rid,c['name'],c['source'],c['started'],c['ended'],c['flow']) if c else None
         elif sql.startswith('SELECT id,timestamp,payload FROM blister.samples WHERE run_id=%s ORDER'):
             rows = [(seq,s) for (rid,seq),s in self.samples.items() if rid == params[0]]
             self.result = max(rows)[1][:3] if rows else None
@@ -62,8 +62,6 @@ class ProductDB(MemoryDB):
                     key = row[-1].adapted['defect_type']
                     defects[key] = defects.get(key,0)+1
             self.result = list(defects.items())
-        elif sql.startswith('SELECT id,timestamp,code,description,severity,event FROM'):
-            self.result = []
         elif sql.startswith('SELECT p.id,p.timestamp,p.result,p.sorted_to,p.payload'):
             rows = sorted(self.selected_products(params),key=lambda p:(p[3],p[0]),reverse=True)[:10]
             self.result = [(p[0],p[3],p[4],p[5],p[6].adapted,p[2],self.sample_for(p[2])[3]) for p in rows]

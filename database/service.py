@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from database.connection import transaction
 from core.settings import STALE_SECONDS
+from database.alarms import read_instances
 
 def list_runs():
     with transaction(readonly=True) as cur:
@@ -34,23 +35,22 @@ def snapshot(run_id=None, machine_run_id=None):
                 raise LookupError('Machine run does not belong to the requested collection')
             run_id = parent[0]
         if run_id is None:
-            cur.execute('SELECT id,name,source,started_at,ended_at FROM blister.runs ORDER BY started_at DESC LIMIT 1')
+            cur.execute('SELECT id,name,source,started_at,ended_at,flow_id FROM blister.runs ORDER BY started_at DESC LIMIT 1')
         else:
-            cur.execute('SELECT id,name,source,started_at,ended_at FROM blister.runs WHERE id=%s', (str(run_id),))
+            cur.execute('SELECT id,name,source,started_at,ended_at,flow_id FROM blister.runs WHERE id=%s', (str(run_id),))
         row = cur.fetchone()
         if row is None:
             if run_id is not None:
                 raise LookupError('Run not found')
             return empty_snapshot()
-        run = dict(zip(('id','name','source','started_at','ended_at'), (str(row[0]),*row[1:])))
+        run = dict(zip(('id','name','source','started_at','ended_at','flow_id'), (str(row[0]),*row[1:])))
         rid = run['id']
         product_scope = (rid, str(machine_run_id) if machine_run_id else None)
         cur.execute('SELECT clock_timestamp()')
         now = cur.fetchone()[0]
         cur.execute('SELECT id,timestamp,payload FROM blister.samples WHERE run_id=%s ORDER BY seq DESC LIMIT 1',(rid,))
         latest = cur.fetchone()
-        cur.execute('SELECT code,severity,description,raised_at FROM blister.active_alarms WHERE run_id=%s ORDER BY severity,code',(rid,))
-        active = [dict(zip(('alarm_code','severity','description','raised_at'),r)) for r in cur.fetchall()]
+        active = read_instances(cur, run, now)
         current = {'status':'NO_DATA','sample':None,'age_seconds':None,'stale_after_seconds':STALE_SECONDS,
                    'source':run['source'],'running':None,'servo_ready':None,'alarm_assessment':{'status':'UNKNOWN','alarms':None}}
         if latest:
@@ -60,8 +60,10 @@ def snapshot(run_id=None, machine_run_id=None):
                       'STALE' if age>STALE_SECONDS else 'DISCONNECTED' if not payload['connected'] else 'FRESH')
             current.update(status=status, age_seconds=max(0,age),sample={'id':str(sid),'timestamp':timestamp,**payload})
             if status=='FRESH':
-                current.update(running=payload['running'],servo_ready=payload['servo_ready'],
-                               alarm_assessment={'status':'ASSESSED','alarms':active})
+                current.update(running=payload['running'],servo_ready=payload['servo_ready'])
+                if payload['running'] is not None and run['flow_id'] is not None and all(
+                        a['condition_quality']=='KNOWN' and a['severity'] in ('WARNING','CRITICAL') for a in active):
+                    current['alarm_assessment'] = {'status':'ASSESSED','alarms':active}
         cur.execute("""SELECT COUNT(*), AVG((payload->>'speed')::float) FILTER(WHERE (payload->>'connected')::boolean),
                            COUNT(*) FILTER(WHERE (payload->>'alarm')::int<>0)
                        FROM blister.samples WHERE run_id=%s""",(rid,))
@@ -80,7 +82,8 @@ def snapshot(run_id=None, machine_run_id=None):
             (rid,product_scope[1],product_scope[1]))
         defects = dict(cur.fetchall())
         cur.execute('SELECT id,timestamp,code,description,severity,event FROM blister.alarm_events WHERE run_id=%s ORDER BY id DESC LIMIT 20',(rid,))
-        events = [dict(zip(('id','timestamp','alarm_code','description','severity','event'),r)) for r in cur.fetchall()]
+        events = [{**dict(zip(('id','timestamp','alarm_code','description','severity','event'),r)),
+                   'source':run['source']} for r in cur.fetchall()]
         cur.execute("""SELECT p.id,p.timestamp,p.result,p.sorted_to,p.payload,p.sample_id,s.machine_run_id
             FROM blister.products p JOIN blister.samples s ON s.id=p.sample_id
             WHERE p.run_id=%s AND (%s::uuid IS NULL OR s.machine_run_id=%s::uuid)
@@ -94,8 +97,8 @@ def snapshot(run_id=None, machine_run_id=None):
             AND NOT EXISTS (SELECT 1 FROM blister.products p WHERE p.id=e.id)""",
             (rid,product_scope[1],product_scope[1]))
         pending = cur.fetchone()[0]
-        level = 'UNKNOWN' if current['status']!='FRESH' else 'CRITICAL' if any(a['severity']=='CRITICAL' for a in active) else 'WARNING' if active else 'NORMAL'
-        return {'run':run,'as_of':now,
+        level = 'UNKNOWN' if current['alarm_assessment']['status']!='ASSESSED' else 'CRITICAL' if any(a['severity']=='CRITICAL' for a in active) else 'WARNING' if active else 'NORMAL'
+        return {'run':run,'as_of':now,'alarm_scope':{'source':run['source'],'flow_id':run['flow_id']},
                 'product_scope':{'collection_run_id':rid,'machine_run_id':product_scope[1]},'current_machine':current,'active_alarms':active,'alarm_history':events,
                 'assessment_level':level,'machine_status':{'samples':samples,'average_speed':avg,'alarm_count':alarm_samples},
                 'vision_status':{'total_checked':total,'pending_count':pending,'OK':ok,'NG':ng,'ERROR':error,'TIMEOUT':timeout,'defects':defects,
@@ -106,9 +109,30 @@ def snapshot(run_id=None, machine_run_id=None):
 
 def empty_snapshot():
     return {'run':None,'as_of':datetime.now(timezone.utc),'assessment_level':'UNKNOWN',
+            'alarm_scope':{'source':'UNKNOWN','flow_id':None},
             'product_scope':{'collection_run_id':None,'machine_run_id':None},
             'current_machine':{'status':'NO_DATA','sample':None,'age_seconds':None,'stale_after_seconds':STALE_SECONDS,
                                'source':'UNKNOWN','running':None,'servo_ready':None,'alarm_assessment':{'status':'UNKNOWN','alarms':None}},
             'active_alarms':[],'alarm_history':[],'products':[],
             'machine_status':{'samples':0,'average_speed':None,'alarm_count':0},
             'vision_status':{'total_checked':0,'pending_count':0,'OK':0,'NG':0,'ERROR':0,'TIMEOUT':0,'defects':{},'sorted_count':0,'sort_mismatch':0,'OK_rate_percent':None,'NG_rate_percent':None}}
+
+
+def list_alarms(run_id=None, active_only=True):
+    """Flow-scoped instances; collection selects the flow, not the lifetime of an alarm."""
+    with transaction(readonly=True) as cur:
+        if run_id is None:
+            cur.execute('SELECT id,name,source,started_at,ended_at,flow_id FROM blister.runs ORDER BY started_at DESC LIMIT 1')
+        else:
+            cur.execute('SELECT id,name,source,started_at,ended_at,flow_id FROM blister.runs WHERE id=%s', (str(run_id),))
+        row = cur.fetchone()
+        cur.execute('SELECT clock_timestamp()')
+        now = cur.fetchone()[0]
+        if row is None:
+            if run_id is not None:
+                raise LookupError('Run not found')
+            return {'items':[],'as_of':now,'alarm_scope':None,'history_limit':None if active_only else 100}
+        run = dict(zip(('id','name','source','started_at','ended_at','flow_id'),(str(row[0]),*row[1:])))
+        return {'items':read_instances(cur,run,now,active_only),'as_of':now,
+                'alarm_scope':{'source':run['source'],'flow_id':run['flow_id']},
+                'history_limit':None if active_only else 100}

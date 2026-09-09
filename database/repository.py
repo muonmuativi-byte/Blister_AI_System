@@ -3,7 +3,7 @@ from uuid import uuid4
 from psycopg2.extras import Json
 from database.connection import transaction
 from core.models import Frame
-from core.alarms import check_alarm
+from database.alarms import record_alarm_state
 from database.products import create_product_event, persist_inspection
 from database.machine_runs import lock_flow, lock_collection_flow, interrupt_runs, record_machine_state
 
@@ -72,23 +72,5 @@ def record_frame(data):
         for ordinal, product in enumerate(frame.products):
             create_product_event(cur, frame_id, ordinal, product.product_id)
             persist_inspection(cur, frame_id, product)
-        cur.execute('SELECT code,severity,description,raised_at FROM blister.active_alarms WHERE run_id=%s', (run_id,))
-        active = {r[0]: {'severity':r[1], 'description':r[2]} for r in cur.fetchall()}
-        if machine['connected']:
-            desired = {a['alarm_code']: a for a in check_alarm(machine)}
-        else:
-            # Communication loss never clears an unresolved device fault.
-            desired = {code: {'alarm_code':code, **a} for code,a in active.items()}
-            desired['CONNECTION_LOST'] = {'alarm_code':'CONNECTION_LOST','severity':'CRITICAL','description':'Gateway cannot read device'}
-        for code in active.keys() - desired.keys():
-            a = active[code]
-            cur.execute('DELETE FROM blister.active_alarms WHERE run_id=%s AND code=%s', (run_id,code))
-            cur.execute('INSERT INTO blister.alarm_events(run_id,sample_id,timestamp,code,severity,description,event) VALUES(%s,%s,%s,%s,%s,%s,%s)',
-                        (run_id,frame_id,frame.timestamp,code,a['severity'],a['description'],'CLEARED'))
-        for code in desired.keys() - active.keys():
-            a = desired[code]
-            cur.execute('INSERT INTO blister.active_alarms(run_id,code,severity,description,raised_at) VALUES(%s,%s,%s,%s,%s)',
-                        (run_id,code,a['severity'],a['description'],frame.timestamp))
-            cur.execute('INSERT INTO blister.alarm_events(run_id,sample_id,timestamp,code,severity,description,event) VALUES(%s,%s,%s,%s,%s,%s,%s)',
-                        (run_id,frame_id,frame.timestamp,code,a['severity'],a['description'],'RAISED'))
+        record_alarm_state(cur, frame, source, flow_id, machine_run_id)
     return True

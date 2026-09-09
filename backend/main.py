@@ -7,7 +7,7 @@ from psycopg2 import Error as DatabaseError
 from ai_agent.agent import ask_ai
 from ai_agent.http_client import AIServiceError
 from core.settings import ROOT
-from database.service import snapshot, list_runs, list_machine_runs
+from database.service import snapshot, list_runs, list_machine_runs, list_alarms
 
 app = FastAPI(title='Blister AI System', version='2.0')
 
@@ -70,6 +70,14 @@ def vision_result(run_id: UUID | None=None, machine_run_id: UUID | None=None):
 def machine_data(run_id: UUID | None=None):
     sample=snapshot(run_id)['current_machine']['sample']
     return [sample] if sample else []
+
+@app.get('/alarms/active')
+def active_alarms(run_id: UUID | None=None):
+    return list_alarms(run_id, active_only=True)
+
+@app.get('/alarms/history')
+def alarm_instances_history(run_id: UUID | None=None):
+    return list_alarms(run_id, active_only=False)
 
 @app.get('/alarm-history')
 def alarm_history(run_id: UUID | None=None):

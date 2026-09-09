@@ -77,10 +77,11 @@ test('failed request clears current data but leaves historical endpoint independ
 
 test('CRITICAL and legacy HIGH are red; unknown severity is not green', async () => {
     const h = harness(); await settle();
-    for (const [severity, color] of [['CRITICAL', 'red'], ['HIGH', 'red'], ['WARNING', 'orange'], ['new', 'gray']]) {
+    for (const [severity, color] of [['CRITICAL', 'red'], ['HIGH', 'red'], ['WARNING', 'orange'], ['new', 'gray'], ['NORMAL', 'gray'], ['INFO', 'gray']]) {
         h.state.alarm = {severity, alarm_code: 'PLC_ALARM', description: 'Test', timestamp: '2026-09-07T12:00:00'};
         await h.context.loadAlarm();
         assert.equal(h.elements['alarm-box'].style.border, '2px solid ' + color);
+        if (color === 'gray') assert.match(h.elements['alarm-level'].textContent, /^UNKNOWN/);
     }
 });
 

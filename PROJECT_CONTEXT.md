@@ -1,8 +1,18 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-08 (Asia/Saigon).
+Cập nhật: 2026-09-09 (Asia/Saigon).
 
-## Trạng thái mới nhất — Product / Vision lifecycle (2026-09-08)
+## Trạng thái mới nhất — Alarm lifecycle (2026-09-09)
+
+- Checkpoint Run Session + Product/Vision đã được chấp nhận/commit: `5f2376be1b5c39215a81f9d4b78daf1af273c0f1`; working tree clean trước phase này. Các ghi chú chưa commit ở những mốc cũ bên dưới là lịch sử.
+- Alarm foundation đã viết, **chưa commit**: instance theo source/flow/code, ACK độc lập CLEAR, true liên tục/restart giữ ID, false có bằng chứng mới CLEAR; raise sau CLEAR tạo ID mới. Machine run là phiên phát sinh, có thể null.
+- Migration mới `004_alarm_lifecycle.sql` **chưa chạy**: giữ active_alarms/alarm_events cũ; thêm instances, liên kết event và unique active condition. Legacy chuyển bảo thủ thành UNKNOWN, không bịa machine run/ACK/CLEAR. Code mới cần schema 001→004 trước khi vận hành.
+- GET `/alarms/active`, `/alarms/history` theo flow (run_id chọn flow); history tối đa 100 instance. API lịch sử cũ giữ semantics collection. Snapshot thêm alarm_scope; UNKNOWN/stale/disconnected không tự CLEAR. ACTIVE lưu trữ không đồng nghĩa live.
+- ACK chỉ hàm nội bộ, cần principal đáng tin từ Auth tương lai; không có ACK API/UI. Không mở Auth/Events/email/Excel/PLC/Vision thật. Dashboard chỉ sửa whitelist severity; AI chỉ nhận assessment UNKNOWN.
+- Kiểm chứng offline: **60 Python PASS / 0 FAIL / 0 ERROR; 9 JS PASS; JS syntax PASS**. Không gọi DB/network/service thật. Chưa kiểm chứng PostgreSQL DDL/backfill/concurrency, browser thật hoặc thiết bị; chưa có watchdog. Ngưỡng tốc độ vẫn là mô phỏng.
+- Bàn giao chi tiết contract, migration, giới hạn và các file: `Documentation/ALARM_LIFECYCLE.md`, `Documentation/FIX_PROGRESS.md`. Dừng chưa commit, chờ review; chưa tự chạy integration hoặc phase khác.
+
+## Mốc Product / Vision lifecycle (2026-09-08)
 
 - Hoàn thiện trên Run Session còn chưa commit; HEAD vẫn `d2a2b09`. Không commit phase Product/Vision hoặc phần Run Session trong lượt này.
 - Gateway `build_frame` chỉ lấy telemetry + cờ product_event. `record_frame` chỉ cấp ID qua ProductManager khi có machine_run hợp lệ; tạo `product_events` cùng transaction với sample. Vision chạy sau commit bằng ID đã lưu; `record_inspection` lưu kết quả cuối, không giữ khóa flow trong lúc inspect.
@@ -14,7 +24,7 @@ Cập nhật: 2026-09-08 (Asia/Saigon).
 - Kiểm chứng offline: **47 Python PASS / 0 FAIL / 0 ERROR; 9 JavaScript PASS; JS syntax PASS**. Kịch bản STOP→RUN→OK/NG/OK→STOP cho Total=3/OK=2/NG=1 cùng machine run; tests giữ ID, retry, mismatch, source, pending, filter và API thống nhất. DB/network đều giả; chưa kiểm thử PostgreSQL DDL/constraints/concurrency, browser thật, camera hoặc thiết bị.
 - Giới hạn có chủ đích: kết quả đến muộn được ghi cho trigger hợp lệ đã có, kể cả collection đã kết thúc, và vẫn thuộc machine run ban đầu. Không nhận trigger mới ở STOP/UNKNOWN; báo cáo chốt bất biến chưa triển khai nên thống kê lịch sử có thể cập nhật khi pending hoàn tất.
 
-## Trạng thái mới nhất — Run Session foundation (2026-09-08)
+## Mốc Run Session foundation (2026-09-08)
 
 - Baseline gốc: `75f913d`; sửa 27 regression tests đã commit thành `d2a2b09` (`test: align regression tests with snapshot architecture`). Working tree đã clean trước phase Run Session. Các ghi chú lỗi import cũ bên dưới là lịch sử, không còn áp dụng.
 - Phase Run Session đã viết code nhưng **chưa commit/chưa chạy trên DB thật**. `blister.runs` và GET `/runs` vẫn là phiên gateway/thu thập. Bảng mới `blister.machine_runs` chứa lần máy STOP→RUN→STOP; GET `/machine-runs?collection_run_id=` trả tối đa 100 lần chạy.

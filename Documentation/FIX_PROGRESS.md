@@ -132,3 +132,17 @@ Chỉ discover trong `tests`: các file test cũ trong vision/ai_agent vẫn có
 - Chưa áp dụng/thử DDL/FK/trigger/concurrent transactions trên PostgreSQL, chưa browser thật; SQL giả trong test không thay thế integration test.
 - Trigger pending có ID bền vững trong DB khi runtime được triển khai; chưa có worker startup tự quét pending cũ. Retry trong process giữ inspection result trong cache; chưa có outbox kết quả tồn tại qua crash. Không fabricate OK hoặc duration để lấp khoảng thiếu.
 - Legacy vision_trigger/vision_logger/batch còn phục vụ đường public cũ; không được dùng như đường ghi mới cho SCADA. Không đổi dependency, không chạy migration/ghi DB thật và không commit.
+
+
+## Phase Alarm lifecycle — 2026-09-09, chưa commit
+
+- Trước phase: `5f2376be1b5c39215a81f9d4b78daf1af273c0f1` đã gộp Run Session/Product Vision; working tree clean. Các ghi chú chưa commit của hai phase trước là lịch sử.
+- Trước/sau: từ active theo collection, chưa ACK/restart continuity → instance theo source/flow, raise một lần, ACK không CLEAR, quan sát false mới CLEAR, re-raise ID mới. Giữ lịch sử event cũ, bổ sung migration 004 chưa chạy.
+- Tạo `database/alarms.py`, `database/migrations/004_alarm_lifecycle.sql`, `tests/test_alarm_lifecycle.py`, `Documentation/ALARM_LIFECYCLE.md`.
+- Sửa `database/repository.py`, `database/service.py`, `backend/main.py`: transition trong transaction cũ, snapshot quality, hai API GET active/history; không có ACK endpoint khi chưa Auth.
+- Sửa `ai_agent/rule_engine.py` để nhận alarm assessment UNKNOWN; `dashboard/dashboard.js` chỉ nhận WARNING/CRITICAL là alarm severity. Không redesign hoặc thêm AI feature.
+- Sửa fixture `tests/test_machine_runs.py`, `tests/test_product_lifecycle.py` để lưu/đọc lifecycle thật trong DB giả; `tests/test_regressions.py` thêm status ASSESSED vào fixture, giữ assertion; `tests/dashboard.test.cjs` xác nhận NORMAL/INFO không là severity hợp lệ.
+- 13 test mới bảo vệ raise/poll/retry, ACK idempotent/không CLEAR, CLEAR/re-raise, restart/ACK/origin run, UNKNOWN/stale/disconnected, kết thúc collection, nguồn/severity/run, isolation flow, timestamp lỗi, API chỉ đọc, rollback và schema guard tĩnh.
+- Kiểm chứng: **60 Python PASS / 0 FAIL / 0 ERROR; 9 JavaScript PASS / 0 FAIL; JS syntax PASS**. Không DB/network thật; không migration hoặc service/thiết bị thật. Test doubles chưa chứng minh DDL/concurrency/backfill PostgreSQL.
+- Giới hạn: chưa watchdog, protected ACK/UI, pagination history >100, hoặc link mọi machine run bị ảnh hưởng. Legacy không có flow giữ UNKNOWN; ngưỡng mô phỏng chưa phải ngưỡng máy thật. Chi tiết tại `Documentation/ALARM_LIFECYCLE.md`.
+- Cập nhật PROJECT_CONTEXT cùng phase. Dừng ở thay đổi chưa commit để người dùng review; bước integration DB/Auth/UI chưa tự thực hiện.

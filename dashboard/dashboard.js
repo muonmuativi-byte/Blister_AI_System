@@ -184,7 +184,7 @@ async function loadAlarm() {
         text('alarm-status', 'Lịch sử — chưa xác định active/cleared');
         text('alarm-code', alarm.alarm_code);
         text('alarm-message', alarm.description);
-        text('alarm-level', ['CRITICAL', 'WARNING', 'INFO', 'NORMAL'].includes(severity) ? severity : 'UNKNOWN (' + severity + ')');
+        text('alarm-level', ['CRITICAL', 'WARNING'].includes(severity) ? severity : 'UNKNOWN (' + severity + ')');
         byId('alarm-box').style.border = '2px solid ' + (severity === 'CRITICAL' ? 'red' : severity === 'WARNING' ? 'orange' : 'gray');
         text('alarm-history', alarm.timestamp + '\n' + alarm.alarm_code + '\n' + alarm.description);
     } catch (error) {

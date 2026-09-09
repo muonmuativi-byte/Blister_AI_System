@@ -23,14 +23,15 @@ class MemoryDB:
         self.collections, self.sessions, self.samples = {}, {}, {}
         self.products, self.calls, self.result = [], [], None
         self.events = {}
+        self.alarm_instances, self.alarm_history = {}, []
 
     @contextmanager
     def transaction(self, **kwargs):
-        saved = copy.deepcopy((self.collections, self.sessions, self.samples, self.products, self.events))
+        saved = copy.deepcopy((self.collections, self.sessions, self.samples, self.products, self.events, self.alarm_instances, self.alarm_history))
         try:
             yield self
         except Exception:
-            self.collections, self.sessions, self.samples, self.products, self.events = saved
+            self.collections, self.sessions, self.samples, self.products, self.events, self.alarm_instances, self.alarm_history = saved
             raise
 
     def fetchone(self):
@@ -118,8 +119,41 @@ class MemoryDB:
             self.products.append(params)
         elif sql.startswith('SELECT code,severity'):
             self.result = []
-        elif sql.startswith(('INSERT INTO blister.active_alarms', 'INSERT INTO blister.alarm_events')):
-            pass  # Alarm behavior belongs to existing tests, not this test double.
+        elif 'FROM blister.alarm_instances' in sql:
+            if 'WHERE alarm_instance_id=%s' in sql:
+                self.result = self.alarm_instances.get(params[0])
+            else:
+                rows = [a for a in self.alarm_instances.values() if a[4:6] == params]
+                if 'cleared_at IS NULL' in sql:
+                    rows = [a for a in rows if a[11] is None]
+                rows = sorted(rows,key=lambda a:(a[8],a[0]),reverse=True)
+                self.result = rows[:100] if 'LIMIT 100' in sql else rows
+        elif sql.startswith('INSERT INTO blister.alarm_instances'):
+            aid,code,severity,description,source,flow,rid,mid,sample,raised,last,last_run = params
+            if any(a[4:6]==(source,flow) and a[1]==code and a[11] is None for a in self.alarm_instances.values()):
+                raise AssertionError('Duplicate active alarm')
+            self.alarm_instances[aid] = (aid,code,severity,description,source,flow,rid,mid,raised,
+                                         None,None,None,'KNOWN',last,last_run)
+        elif sql.startswith('UPDATE blister.alarm_instances'):
+            aid = params[-1]
+            row = list(self.alarm_instances[aid])
+            if 'acknowledged_at=clock_timestamp()' in sql:
+                row[9:11] = [self.now,params[0]]
+            elif 'SET cleared_at=' in sql:
+                row[11] = params[0]
+            elif "condition_quality='UNKNOWN'" in sql:
+                row[12] = 'UNKNOWN'
+            else:
+                row[12:] = ['KNOWN',params[0],params[1]]
+            self.alarm_instances[aid] = tuple(row)
+            self.result = tuple(row) if 'RETURNING' in sql else None
+        elif sql.startswith('INSERT INTO blister.alarm_events'):
+            if any(e[-1]==params[-1] and e[6]==params[6] for e in self.alarm_history):
+                raise AssertionError('Duplicate alarm transition')
+            self.alarm_history.append(params)
+        elif sql.startswith('SELECT id,timestamp,code,description,severity,event FROM blister.alarm_events'):
+            self.result = [(i,e[2],e[3],e[5],e[4],e[6]) for i,e in reversed(list(enumerate(self.alarm_history,1)))
+                           if e[0]==params[0]][:20]
         else:
             raise AssertionError('Unexpected SQL: ' + sql)
 

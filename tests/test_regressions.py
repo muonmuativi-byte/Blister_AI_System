@@ -48,7 +48,7 @@ class RegressionTests(unittest.TestCase):
     def test_gateway_critical_reaches_rules(self):
         alarm = check_alarm({"speed": 900, "alarm": 1})[0]
         result = analyze_rules({**DATA, "assessment_level": "CRITICAL",
-            "current_machine": {"status": "FRESH", "alarm_assessment": {"alarms": [alarm]}}})
+            "current_machine": {"status": "FRESH", "alarm_assessment": {"status": "ASSESSED", "alarms": [alarm]}}})
         self.assertEqual(result["level"], "CRITICAL")
         self.assertTrue(any("CRITICAL" in s for s in result["warnings"]))
 

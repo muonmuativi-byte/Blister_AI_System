@@ -5,6 +5,8 @@ def analyze_rules(context):
     current=context.get('current_machine',{'status':'NO_DATA'})
     if current['status']!='FRESH':
         warnings.append('Mẫu máy không mới hoặc không khả dụng; không kết luận trạng thái hiện tại.')
+    elif current['alarm_assessment']['status']!='ASSESSED':
+        warnings.append('Chưa đủ dữ liệu để xác nhận alarm hiện tại; không coi lỗi đã hết.')
     else:
         for alarm in current['alarm_assessment']['alarms']:
             warnings.append(f"Cảnh báo đang lưu: {alarm['alarm_code']} ({alarm['severity']})")
