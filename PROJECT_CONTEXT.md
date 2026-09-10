@@ -1,8 +1,29 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-09 (Asia/Saigon).
+Cập nhật: 2026-09-10 (Asia/Saigon).
 
-## Trạng thái mới nhất — Authentication / RBAC (2026-09-09)
+## Trạng thái mới nhất — Promote MAIN database (2026-09-10)
+
+- MAIN blister_ai đã migration 001→006 bằng framework chuẩn; ledger checksum PASS. Trước đó backup custom format đã xác minh: Database_Backup/blister_ai_pre_scada_20260910_084135+0700.dump, 246830 bytes; ngoài Git.
+- Legacy public giữ nguyên fingerprint/dữ liệu/schema: alarm_history 565, machine_data 8515, production_data 101, vision_result 103. Không xóa/reset/backfill lịch sử giả.
+- Schema blister: 13 bảng, 20 FK, 38 indexes, 3 custom triggers enabled. Hai FK NOT VALID giữ đúng migration 003; vẫn enforce ghi mới.
+- Smoke MAIN SIMULATION PASS: 6 samples, 1 machine run ENDED, 3 products (2 OK/1 NG), 5 events. Collection 48b47b95-50ee-453f-a59c-b76a53a1b3bb; giữ history, không coi là dữ liệu live.
+- **Auth smoke MAIN PASS**: report .runtime/main_auth_smoke_result.json xác nhận hieukay/MANAGER và observer/OBSERVER login, /me, monitoring, logout/revoke PASS; Observer ACK403 và unauthenticated401 PASS. Manager ACK/no-CLEAR NOT_RUN do không có eligible active alarm; người dùng chấp nhận không blocker. Phase database hoàn tất, cho phép Frontend 1.
+- .env không đổi; backend/gateway mặc định dùng MAIN. Validation DB blister_ai_validation_20260909_d95efdf5 vẫn tồn tại. Đã start lại container PostgreSQL có sẵn, không đổi cấu hình.
+- Không chạy lại offline tests đã PASS theo yêu cầu: 88 Python/13 JS, syntax/pip PASS từ lượt trước. Diff check PASS. Chỉ tài liệu/helper ignored/backup ignored; không sửa runtime/config/migration/dependency, chưa commit.
+- MAIN là primary development DB; giữ dữ liệu SIMULATION tích lũy history, REAL sau này phải đúng nguồn thiết bị. Auth MAIN đã PASS; chưa browser/TLS/concurrency/máy thật. Phase database đã chốt.
+
+## Mốc Database runtime validation (2026-09-09)
+
+- Auth/RBAC đã commit `6d0449cb39c9d37a4d4b327fcdf471417f22bbfc`; Event/Audit `3783428`. Các ghi chú chưa commit/chưa chạy ở mốc cũ bên dưới là lịch sử.
+- **Runtime validation PASS** sau khi PostgreSQL 18.6 hoạt động. Database disposable `blister_ai_validation_20260909_d95efdf5`: migrations 001→006 và checksum/idempotent rerun PASS; 13 tables, 20 FK, 38 indexes, 3 custom triggers. Các ràng buộc quan trọng đã thử trực tiếp.
+- Database chính `blister_ai` chỉ inspect read-only: bốn bảng legacy public, chưa blister.migrations. Fingerprint schema/dữ liệu trước/sau trùng khớp; không migration/ghi/xóa dữ liệu chính, không đổi .env.
+- Runtime smoke SIMULATION: collection/machine STOP→RUN→STOP, 2 product OK/NG, retry dedupe, alarm raise/ACK/clear và audit PASS. Auth/API ASGI dùng PostgreSQL thật: login/roles/ACK actor/retry/logout/revoke PASS.
+- Kiểm chứng: **88 Python PASS / 0 FAIL / 0 ERROR; 13 JS PASS / 0 FAIL; JS syntax/pip/diff check PASS**. Không phát hiện lỗi SQL cần sửa; chỉ tài liệu thay đổi, chưa commit.
+- Đủ điều kiện bắt đầu frontend simulation-first; chưa triển khai frontend trong lượt này. Chưa kiểm chứng legacy backfill, concurrency/load, browser/TLS/LAN hoặc PLC/VisionPro thật. DB chính chưa có schema mới; chuyển đổi DB chính cần bước riêng.
+- Chi tiết `Documentation/DATABASE_RUNTIME_VALIDATION.md`. Giữ database validation để review; session thử đã revoke, không lưu secret trong tài liệu.
+
+## Mốc Authentication / RBAC (2026-09-09)
 
 - Event phase đã chấp nhận/commit `3783428bab62019cf4ec5294211b39739fdd8cd8`; working tree clean trước Auth. Auth **chưa commit**. Các ghi chú Event chưa commit bên dưới là lịch sử.
 - Thêm hai role OBSERVER/MANAGER, password Argon2id (`argon2-cffi==25.1.0` mới cài/thêm requirements), server-side opaque session, cookie HttpOnly/SameSite Strict và CSRF/Origin. Session tuyệt đối mặc định 8h, logout revoke DB, role/inactive được đọc lại mỗi request.

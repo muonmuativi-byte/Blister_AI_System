@@ -170,3 +170,52 @@ Chỉ discover trong `tests`: các file test cũ trong vision/ai_agent vẫn có
 - Lượt test đầu lỗi fixture Windows socketpair/lazy-router/DOM username. Đã sửa fixture, giữ assertions; kiểm thử HTTP xác nhận 401/403/200, CSRF, role downgrade, inactive, expiry, revoke, audit và giữ ACK đầu tiên. Không làm yếu permission test để PASS.
 - Đã cập nhật PROJECT_CONTEXT và SCADA design. Chưa migration/DB user/network service thật; có tải dependency từ PyPI. Chưa PostgreSQL DDL/concurrency, TLS/browser/LAN hoặc distributed throttling. CLI bootstrap được viết và hướng dẫn, chưa chạy.
 - Không làm PLC/VisionPro, email/Excel, public registration/reset, full History UI hoặc AI feature. Dừng chưa commit chờ review; integration cô lập/bootstrap/browser là bước tiếp theo chưa tự triển khai.
+
+
+## Database runtime validation — 2026-09-09, bị chặn môi trường
+
+- Checkpoint Auth/RBAC `6d0449cb39c9d37a4d4b327fcdf471417f22bbfc` đã commit. Docker API chưa khả dụng; kết nối PostgreSQL cấu hình local port 5432 thất bại OperationalError.
+- Chưa tạo DB validation, chưa chạy migration 001–006, chưa kiểm chứng SQL constraints/triggers hoặc runtime/Auth API với PostgreSQL thật. Không đánh dấu migration FAIL khi chưa chạy được.
+- Không sửa code/migration/dependency; không ghi DB chính, không đổi .env hoặc tự bật Docker/container. Không thể đối chiếu schema/state DB chính trực tiếp do mất kết nối.
+- Bộ offline: **88 Python PASS / 0 FAIL / 0 ERROR; 13 JS PASS / 0 FAIL; JS syntax, pip check, git diff --check PASS**. Không thay thế được nghiệm thu PostgreSQL runtime.
+- Lưu DATABASE_RUNTIME_VALIDATION.md và PROJECT_CONTEXT. Chưa commit, chưa bắt đầu frontend. Cần PostgreSQL sẵn sàng rồi tiếp tục trên database disposable riêng.
+
+## Database runtime validation — tiếp tục 2026-09-09, PASS
+
+- Sau khi môi trường sẵn sàng, PostgreSQL 18.6 kết nối thành công. Mốc BLOCKED phía trên là lịch sử.
+- Database chính blister_ai chỉ kiểm tra read-only; fingerprint schema và dữ liệu trước/sau trùng khớp. Không migration/ghi/xóa dữ liệu chính, không thay .env.
+- Tạo database disposable blister_ai_validation_20260909_d95efdf5. Migration 001→006/checksum/rerun PASS; 13 tables, 20 FK, 38 indexes, 3 triggers; negative constraint/immutability checks PASS.
+- Runtime SIMULATION collection/machine/product OK+NG/alarm raise-ACK-clear/events PASS với PostgreSQL thật. Auth/API ASGI login/Observer/Manager/ACK actor/idempotency/logout/revoke PASS; session thử đã revoke.
+- Không phát hiện SQL bug cần sửa; không sửa runtime/migration/tests/dependency. Python 88 PASS/0 FAIL/0 ERROR; JS 13 PASS/0 FAIL; JS syntax/pip check/git diff --check PASS.
+- Cập nhật DATABASE_RUNTIME_VALIDATION.md và PROJECT_CONTEXT.md; chưa commit. Đủ gate DB để bắt đầu SCADA frontend simulation-first, chưa làm frontend.
+- Chưa kiểm chứng migration dữ liệu legacy, concurrency/load, browser/TLS/LAN hoặc thiết bị thật. DB chính vẫn chưa schema mới. Giữ DB disposable để review; chuyển đổi DB chính cần bước riêng.
+
+## Promote MAIN database — 2026-09-10, BLOCKED trước migration
+
+- Đã đọc yêu cầu, cấu hình loader/connection, migrations 001→006 và CLI user. Target cấu hình là blister_ai.
+- Kết nối mới OperationalError; port 5432 không reachable; Docker thiếu pipe dockerDesktopLinuxEngine. Chưa inspect/fingerprint/backup được MAIN nên dừng trước migration, không ghi hoặc xóa dữ liệu.
+- Chưa runtime/Auth smoke hoặc kiểm tra user; không tự tạo credential. Chưa xác minh lại validation DB, không xóa nó.
+- Offline: 88 Python PASS/0 FAIL/0 ERROR; 13 JS PASS/0 FAIL; syntax/pip/diff check PASS.
+- Chỉ tài liệu thay đổi, chưa commit. Lưu MAIN_DATABASE_PROMOTION.md và context; không sửa runtime/config/dependency/frontend.
+- Tiếp theo: PostgreSQL sẵn sàng → inspect → backup xác minh → fingerprint → migration chuẩn → bảo toàn legacy → simulation smoke → Auth nếu có user.
+
+## Promote MAIN — tiếp tục 2026-09-10: migration/simulation PASS
+
+- Start lại container PostgreSQL hiện có (lúc inspect vẫn Exited). Inspect MAIN chỉ public legacy, không conflict.
+- Backup pg_dump custom blister_ai_pre_scada_20260910_084135+0700.dump, 246830 bytes; archive listing và table-data entries PASS, Git ignored.
+- Fingerprint legacy trước/sau migration/smoke không đổi. Migrations 001→006 + checksum ledger PASS; schema 13 bảng/20 FK/38 indexes/3 triggers enabled.
+- Smoke giữ trên MAIN: 6 samples, 1 machine run ENDED, Total=3/OK=2/NG=1, 5 events, SIMULATION. Không chạy thiết bị thật.
+- MAIN users=0: Auth smoke chờ người dùng bootstrap bằng CLI, không tạo mật khẩu. Chưa frontend.
+- .env hash không đổi, MAIN vẫn blister_ai; validation DB còn nguyên. Không chạy lại offline tests đã PASS (88 Python/13 JS); diff check PASS.
+- Chỉ cập nhật tài liệu và helper/receipt/backup ignored, không sửa runtime/config/SQL/dependency, chưa commit. Xem MAIN_DATABASE_PROMOTION.md để tiếp tục Auth.
+
+## Auth MAIN sau bootstrap — 2026-09-10, chờ tương tác
+
+- User hieukay/MANAGER và observer/OBSERVER active đúng MAIN; chưa login/session/audit. ASGI protected không cookie trả 401 PASS; không active alarm.
+- Chưa xác minh login/monitoring/Observer403/ACK/logout. Không bypass auth hoặc thay password.
+- Helper ignored .runtime/main_auth_smoke.py syntax PASS, chưa chạy: nhập ẩn tại terminal local, Auth/DB thật, report không secret.
+- Cập nhật context/MAIN_DATABASE_PROMOTION. Không sửa runtime/migration/history; không lặp offline checks; diff check PASS. Chưa chốt phase/frontend.
+
+## Chốt MAIN Auth / promotion
+
+Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Observer403 và unauthenticated401 PASS. Manager ACK NOT_RUN vì không active alarm phù hợp, được người dùng chấp nhận. Chốt database phase; chỉ commit tài liệu, không credential/backup/runtime.
