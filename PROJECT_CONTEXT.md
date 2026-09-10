@@ -2,7 +2,17 @@
 
 Cập nhật: 2026-09-10 (Asia/Saigon).
 
-## Trạng thái mới nhất — SCADA Frontend 1 (2026-09-10), chưa commit
+## Trạng thái mới nhất — SCADA Frontend 2 (2026-09-10), chưa commit
+
+- Baseline Frontend 1 đã commit 4d65ed34d4a90e07c9a0a579688869754ec769a9; các ghi chú chưa commit ở mốc cũ là lịch sử.
+- OVERVIEW/PRODUCTION/VISION đã triển khai trong shell/Auth cũ. Overview không fabricate subsystem state: block NOT AVAILABLE, machine tổng/source/freshness và latest result riêng.
+- Production dùng /machine-runs rồi /snapshot lọc đúng active machine run; không dùng collection totals. Không active/fresh run thì — và bảng rỗng; tối đa 10 products. Scoped freshness riêng chống làm mới nhầm số cũ khi request chậm.
+- Vision dùng snapshot collection: latest inspection/summary/defects là dữ liệu đã lưu có source/time/history label; heartbeat NOT AVAILABLE, inspection time mô phỏng không phải benchmark.
+- Python88 PASS, JS31 PASS; syntax/pip/diff PASS. Browser ba trang 1366/1920 không overflow/pageerror; MAIN read-only snapshot + fixture session/active run riêng, không browser login thật. Backend401 thật PASS.
+- MAIN vẫn blister_ai, source SIMULATION; không DB write/migration/backend/config/dependency mới, không control/Events/Alarms/History đầy đủ.
+- Bàn giao Documentation/SCADA_FRONTEND_2.md; ảnh .runtime/phase2-*.png ignored. Dừng chưa commit, không Phase 3.
+
+## Mốc SCADA Frontend 1 (2026-09-10), chưa commit
 
 - Database phase đã chốt/commit docs d8d808e; MAIN blister_ai và Auth hai role PASS, Manager ACK chưa có eligible alarm được chấp nhận không blocker.
 - Đã triển khai Login + shell cố định + HOME bằng HTML/CSS/JS. Navigation 7 mục theo yêu cầu phase mới; 6 trang ngoài HOME placeholder. AI panel riêng; chưa ACK/history/chart/control UI.

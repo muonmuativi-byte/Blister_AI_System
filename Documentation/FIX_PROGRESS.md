@@ -228,3 +228,11 @@ Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Obs
 - Tests frontend cập nhật coverage phù hợp scope, giữ backend Auth/ACK regression. Python88 PASS, JS21 PASS, syntax/pip/diff PASS.
 - Browser Edge thật: Login/401 API trên MAIN PASS; HOME dùng fixture session browser và MAIN snapshot read-only. 1366/1920 không overflow sau chỉnh spacing; chat dài scroll riêng, không pageerror. Không xác nhận login browser thật/AI model/TLS/máy thật.
 - Chỉ frontend/tests/docs thay đổi; không migration/DB write/account/config/dependency. Đã lưu SCADA_FRONTEND_1.md/context/design note; frontend chưa commit, dừng review.
+
+## SCADA Frontend 2 — 2026-09-10, chưa commit
+
+- Baseline Frontend1 commit 4d65ed3; bắt đầu clean. Reuse shell/Auth/HOME, hoàn thiện Overview/Production/Vision; không backend/schema đổi.
+- Trước: ba trang placeholder. Sau: Overview process với subsystem NOT AVAILABLE có căn cứ, Production đúng active machine run và 10 latest products, Vision latest/summary/defects collection gắn nhãn history/source.
+- No-active/stale/offline không fake số live, Production không lẫn collection totals; scoped timer không bị poll mới gia hạn sai. DOM an toàn cả product/defect.
+- Python88/JS31 PASS, syntax/pip/diff PASS. Browser 1366/1920 cả ba trang PASS, không pageerror, table bounded; MAIN read-only và fixture browser rõ ràng, không login user thật trong lượt này.
+- Không DB write/migration/credential/control/thiết bị thật, không Phase3. Lưu SCADA_FRONTEND_2/context; chưa commit để review.

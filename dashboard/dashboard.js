@@ -5,6 +5,7 @@ const text = (id, value) => { byId(id).textContent = value == null ? '—' : Str
 let authUser = null, csrfToken = null, authGeneration = 0;
 let loginBusy = false, chatBusy = false, dashboardBusy = false, sessionBusy = false;
 let snapshotData = null, requestedAt = 0;
+let activeMachineRun = null, productionData = null, productionRequestedAt = 0;
 const pages = ['home','overview','production','vision','events','alarms','history'];
 function badge(id, value, tone = 'unknown') { text(id, value); byId(id).className = 'badge ' + tone; }
 function timeLabel(v) { return v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString('vi-VN') : 'UNKNOWN TIME'; }
@@ -12,8 +13,8 @@ function validCount(v) { return Number.isSafeInteger(v) && v >= 0; }
 function sourceLabel(v) { return ['SIMULATION','REAL'].includes(v) ? v : 'UNKNOWN'; }
 function navigate(page) {
     if (!pages.includes(page)) return;
-    byId('home-page').hidden = page !== 'home';
-    byId('placeholder-page').hidden = page === 'home';
+    for (const name of ['home','overview','production','vision']) byId(name+'-page').hidden = page !== name;
+    byId('placeholder-page').hidden = ['home','overview','production','vision'].includes(page);
     text('placeholder-title', page.toUpperCase());
     for (const p of pages) {
         if (p === page) byId('nav-' + p).setAttribute('aria-current', 'page');
@@ -33,14 +34,15 @@ function clearHome(label = 'UNKNOWN') {
     text('alarm-message','Dữ liệu chưa khả dụng.');
     text('production-scope','Chưa đọc được thống kê'); text('vision-scope','Chưa đọc được kết quả');
     text('snapshot-scope','Chưa có dữ liệu'); text('as-of','AS OF —');
+    activeMachineRun = null; productionData = null; renderDetailPages(label);
 }
-function machineQuality(m) {
+function machineQuality(m, receivedAfter = requestedAt) {
     if (!m || !['FRESH','STALE','DISCONNECTED','NO_DATA','ENDED','INVALID_TIMESTAMP','INVALID_DATA','UNKNOWN'].includes(m.status)) return 'UNKNOWN';
     if (m.status !== 'FRESH') return m.status;
     if (!m.sample || m.sample.connected !== true || !Number.isFinite(m.age_seconds) || m.age_seconds < 0 ||
         !Number.isFinite(m.stale_after_seconds) || m.stale_after_seconds <= 0 ||
         !Number.isFinite(Date.parse(m.sample.timestamp))) return 'UNKNOWN';
-    return m.age_seconds + Math.max(0, performance.now() - requestedAt)/1000 > m.stale_after_seconds ? 'STALE' : 'FRESH';
+    return m.age_seconds + Math.max(0, performance.now() - receivedAfter)/1000 > m.stale_after_seconds ? 'STALE' : 'FRESH';
 }
 function renderAlarms(quality) {
     const alarms = snapshotData?.active_alarms;
@@ -82,6 +84,7 @@ function refreshMachineAge() {
     text('production-scope','Tổng collection • '+(live ? 'Theo snapshot mới' : 'LỊCH SỬ / KHÔNG LIVE'));
     text('vision-scope',snapshotData.products?.length ? 'Kết quả đã lưu • '+timeLabel(snapshotData.products[0].timestamp) : 'Chưa có kết quả đã lưu');
     renderAlarms(quality);
+    renderDetailPages(quality);
 }
 function renderSnapshot(data) {
     const v = data.vision_status;
@@ -109,6 +112,93 @@ function renderSnapshot(data) {
     text('as-of','AS OF '+timeLabel(data.as_of));
     refreshMachineAge();
 }
+function resultLabel(value) {
+    return ['OK','NG','ERROR','TIMEOUT'].includes(value) ? value : 'UNKNOWN';
+}
+function resultBadge(id, value) {
+    const result=resultLabel(value);
+    badge(id,result,result==='OK' ? 'normal' : result==='UNKNOWN' ? 'unknown' : 'critical');
+}
+function inspectionTime(product) {
+    if (!Number.isFinite(product?.inspection_time) || product.inspection_time<0) return '—';
+    return product.inspection_time + (product.source==='SIMULATION' ? ' • mô phỏng' : '') + ' (đơn vị chưa xác minh)';
+}
+function summaryValid(v) {
+    return !!v && [v.total_checked,v.OK,v.NG,v.ERROR,v.TIMEOUT].every(validCount) &&
+        v.OK+v.NG+v.ERROR+v.TIMEOUT===v.total_checked;
+}
+function percent(value) { return Number.isFinite(value) && value>=0 && value<=100 ? value.toFixed(2)+'%' : '—'; }
+function renderProductRows(products) {
+    const body=byId('prod-rows'); body.replaceChildren();
+    for (const product of products.slice(0,10)) {
+        if (!product || typeof product!=='object') continue;
+        const row=document.createElement('tr');
+        const result=resultLabel(product.result);
+        const values=[timeLabel(product.timestamp),product.product_id,result,product.defect_type,
+            ['OK','NG','UNKNOWN'].includes(product.sorted_to) ? product.sorted_to : null,inspectionTime(product)];
+        values.forEach((value,index)=>{
+            const cell=document.createElement('td'); cell.textContent=value==null ? '—' : String(value);
+            if (index===2) cell.className=result==='OK' ? 'ok' : result==='UNKNOWN' ? '' : 'ng';
+            row.appendChild(cell);
+        });
+        body.appendChild(row);
+    }
+}
+function renderDetailPages(forcedQuality) {
+    const data=snapshotData, m=data?.current_machine;
+    const quality=forcedQuality ?? (data?.run ? machineQuality(m) : 'NO_DATA');
+    const live=quality==='FRESH';
+    const source=sourceLabel(data?.run?.source);
+    for (const id of ['ov-source','prod-source','vis-source']) badge(id,source,source==='UNKNOWN' ? 'unknown' : 'info');
+    badge('ov-machine',live && typeof m?.running==='boolean' ? (m.running ? 'RUN' : 'STOP') : 'UNKNOWN',
+        live && typeof m?.running==='boolean' ? (m.running ? 'run' : 'stop') : 'unknown');
+    text('ov-speed',live && Number.isFinite(m?.sample?.speed) && m.sample.speed>=0 ? m.sample.speed : null);
+    text('ov-servo',live && typeof m?.servo_ready==='boolean' ? (m.servo_ready ? 'READY' : 'NOT READY') : 'UNKNOWN');
+    text('ov-quality',quality);
+    const current=live && m?.running===true && activeMachineRun?.collection_run_id===data?.run?.id;
+    text('ov-run',current ? activeMachineRun.id : 'UNKNOWN / NO ACTIVE RUN');
+    text('ov-note',quality+' • Trạng thái từng block: NOT AVAILABLE vì API chưa cung cấp telemetry riêng.');
+    const product=Array.isArray(data?.products) ? data.products[0] : null;
+    text('ov-product',product?.product_id); resultBadge('ov-result',product?.result);
+    text('ov-time',product ? 'Kết quả đã lưu • '+timeLabel(product.timestamp) : 'Chưa có kết quả');
+
+    const scoped=productionData;
+    const usable=current && scoped?.run?.id===data.run.id && scoped.product_scope?.machine_run_id===activeMachineRun.id &&
+        machineQuality(scoped.current_machine, productionRequestedAt)==='FRESH' && scoped.current_machine.running===true;
+    const v=usable && summaryValid(scoped.vision_status) ? scoped.vision_status : null;
+    text('prod-run',current ? activeMachineRun.id : 'UNKNOWN / NO ACTIVE RUN');
+    text('prod-scope',usable ? 'Phiên máy hiện tại • AS OF '+timeLabel(scoped.as_of) :
+        quality+' • Không có dữ liệu phiên máy hiện tại được xác nhận. Không hiển thị số live.');
+    for (const [id,key] of [['total','total_checked'],['ok','OK'],['ng','NG'],['error','ERROR'],['timeout','TIMEOUT']]) text('prod-'+id,v?.[key]);
+    text('prod-ok-rate',v ? percent(v.OK_rate_percent) : null); text('prod-ng-rate',v ? percent(v.NG_rate_percent) : null);
+    text('prod-sorted',v && validCount(v.sorted_count) && v.sorted_count<=v.total_checked ? v.sorted_count : null);
+    text('prod-mismatch',v && validCount(v.sort_mismatch) && validCount(v.sorted_count) && v.sort_mismatch<=v.sorted_count ? v.sort_mismatch : null);
+    const products=usable && Array.isArray(scoped.products) ? scoped.products : [];
+    renderProductRows(products);
+    text('prod-table-note',!usable ? 'Chưa có phiên hiện tại để hiển thị.' : products.length ? 'Kết quả đã lưu của phiên đang chạy • Tối đa 10 dòng.' : 'Phiên hiện tại chưa có kết quả kiểm tra.');
+
+    text('vis-status','NOT AVAILABLE — chưa có heartbeat Vision');
+    text('vis-scope',quality+' • Latest inspection đã lưu, không phải trạng thái camera realtime.');
+    text('vis-product',product?.product_id); resultBadge('vis-result',product?.result);
+    text('vis-defect',product?.defect_type); text('vis-time',inspectionTime(product));
+    text('vis-sorted',['OK','NG','UNKNOWN'].includes(product?.sorted_to) ? product.sorted_to : null);
+    text('vis-recorded',product ? timeLabel(product.inspection_timestamp ?? product.timestamp) : null);
+    text('vis-time-note',product?.source==='SIMULATION' ? 'Thời gian tổng hợp từ simulator, không phải benchmark performance máy thật.' : 'Đơn vị và hiệu năng chưa được thiết bị thật xác minh.');
+    const summary=data?.run && summaryValid(data.vision_status) ? data.vision_status : null;
+    for (const [id,key] of [['total','total_checked'],['ok','OK'],['ng','NG'],['error','ERROR'],['timeout','TIMEOUT']]) text('vis-'+id,summary?.[key]);
+    text('vis-ng-rate',summary ? percent(summary.NG_rate_percent) : null);
+    text('vis-summary-scope',data?.run ? 'Tổng collection đã lưu '+data.run.id+' • AS OF '+timeLabel(data.as_of)+' • '+(live ? 'Snapshot mới' : 'LỊCH SỬ / KHÔNG LIVE') : 'Chưa có collection.');
+    const defects=byId('vis-defects'); defects.replaceChildren();
+    const distribution=summary?.defects;
+    if (distribution && typeof distribution==='object' && !Array.isArray(distribution) && Object.values(distribution).every(validCount)) {
+        for (const [name,count] of Object.entries(distribution)) {
+            const row=document.createElement('div');row.className='defect-row';
+            const label=document.createElement('span');label.textContent=name;
+            const n=document.createElement('b');n.textContent=String(count);row.appendChild(label);row.appendChild(n);defects.appendChild(row);
+        }
+        if (!Object.keys(distribution).length) defects.textContent='Chưa ghi nhận phân bố lỗi trong collection.';
+    } else defects.textContent='Phân bố lỗi chưa khả dụng.';
+}
 async function loadDashboard() {
     if (!authUser || dashboardBusy) return;
     dashboardBusy = true;
@@ -116,6 +206,7 @@ async function loadDashboard() {
     try {
         const data=await requestJSON('/snapshot');
         if (!authUser || generation!==authGeneration) return;
+        if (snapshotData?.run?.id !== data.run?.id) { activeMachineRun=null; productionData=null; }
         snapshotData=data; requestedAt=start;
         text('machine-run','UNKNOWN');
         renderSnapshot(data);
@@ -124,10 +215,25 @@ async function loadDashboard() {
             try {
                 const runs=await requestJSON('/machine-runs?collection_run_id='+encodeURIComponent(data.run.id));
                 const active = Array.isArray(runs) ? runs.filter(r=>r.status==='ACTIVE' && r.collection_run_id===data.run.id) : [];
+                activeMachineRun = active.length===1 ? active[0] : null;
                 if (authUser && generation===authGeneration && snapshotData===data && machineQuality(data.current_machine)==='FRESH') {
                     text('machine-run',active.length===1 ? active[0].id : active.length===0 && data.current_machine.running===false ? 'NONE — STOP' : 'UNKNOWN');
                 }
-            } catch (error) { if (authUser && generation===authGeneration) text('machine-run','UNKNOWN'); }
+                if (activeMachineRun && machineQuality(data.current_machine)==='FRESH' && data.current_machine.running===true) {
+                    const mid=activeMachineRun.id;
+                    const scopedStartedAt=performance.now();
+                    const scoped=await requestJSON('/snapshot?run_id='+encodeURIComponent(data.run.id)+'&machine_run_id='+encodeURIComponent(mid));
+                    if (scoped.run?.id!==data.run.id || scoped.product_scope?.machine_run_id!==mid ||
+                        scoped.product_scope?.collection_run_id!==data.run.id) throw new Error('Phạm vi production không khớp.');
+                    productionData=scoped; productionRequestedAt=scopedStartedAt;
+                } else productionData=null;
+                renderDetailPages();
+            } catch (error) {
+                if (authUser && generation===authGeneration) {
+                    text('machine-run','UNKNOWN'); activeMachineRun=null; productionData=null; renderDetailPages();
+                    text('prod-scope','Không xác nhận được phiên/snapshot: '+error.message);
+                }
+            }
         }
     } catch (error) {
         if (generation!==authGeneration) return;

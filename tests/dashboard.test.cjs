@@ -8,7 +8,7 @@ function snapshot() {
  return {run:{id:'collection-1',source:'SIMULATION'},as_of:'2026-09-10T09:00:00Z',
  current_machine:{status:'FRESH',age_seconds:1,stale_after_seconds:5,running:true,servo_ready:true,
  sample:{connected:true,speed:1401,timestamp:'2026-09-10T09:00:00Z'},alarm_assessment:{status:'ASSESSED'}},
- vision_status:{total_checked:4,OK:1,NG:1,ERROR:1,TIMEOUT:1,OK_rate_percent:50,NG_rate_percent:50},
+ vision_status:{total_checked:4,OK:1,NG:1,ERROR:1,TIMEOUT:1,OK_rate_percent:50,NG_rate_percent:50,sorted_count:2,sort_mismatch:0,defects:{'Missing tablet':1}},
  products:[{product_id:'product-1',result:'NG',source:'SIMULATION',sorted_to:'NG',defect_type:'Missing tablet',inspection_time:0,timestamp:'2026-09-10T09:00:00Z'}],
  active_alarms:[]};
 }
@@ -40,7 +40,8 @@ function harness(initial={}) {
   if(url==='/auth/me')return response(200,session);
   if(url==='/auth/logout'){h.authenticated=false;return response(200,{});}
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
-  if(url.startsWith('/machine-runs'))return response(200,[{id:'machine-1',collection_run_id:'collection-1',status:'ACTIVE'}]);
+  if(url.startsWith('/snapshot?'))return h.pendingScoped ? await h.pendingScoped : response(200,h.scoped ?? {...h.data,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}});
+  if(url.startsWith('/machine-runs'))return response(200,h.runs ?? [{id:'machine-1',collection_run_id:'collection-1',status:'ACTIVE'}]);
   if(url==='/ai-chat'){
    if(h.aiError)throw new Error('AI unavailable');
    return h.pendingAI ? await h.pendingAI : response(200,{answer:h.answer || 'Hello'});
@@ -148,9 +149,9 @@ test('403 is visible and never presented as success',async()=>{
  assert.match(h.e['page-message'].textContent,/không có quyền/);assert.equal(h.e.total.textContent,'—');
 });
 test('navigation placeholders keep fixed shell and no invented data',async()=>{
- const h=harness();await settle();h.e['nav-vision'].click();
+ const h=harness();await settle();h.e['nav-events'].click();
  assert.equal(h.e['home-page'].hidden,true);assert.equal(h.e['placeholder-page'].hidden,false);
- assert.equal(h.e['placeholder-title'].textContent,'VISION');assert.equal(h.e['nav-vision'].attributes['aria-current'],'page');
+ assert.equal(h.e['placeholder-title'].textContent,'EVENTS');assert.equal(h.e['nav-events'].attributes['aria-current'],'page');
  h.e['back-home'].click();assert.equal(h.e['home-page'].hidden,false);
 });
 test('AI literal rendering, pinned collection and concurrent send guard',async()=>{
@@ -194,7 +195,98 @@ test('in-flight snapshot cannot restore data after logout',async()=>{
 });
 test('HTML uses unique IDs, no charts/remote scripts; AI has dedicated scroll area',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
- for(const m of source.matchAll(/(?:byId|text|badge)\('([^']+)'/g)){if(m[1]!=='nav-')assert.ok(ids.includes(m[1]),m[1]);}
+ for(const m of source.matchAll(/(?:byId|text|badge)\('([^']+)'/g)){if(!['nav-','prod-','vis-'].includes(m[1]))assert.ok(ids.includes(m[1]),m[1]);}
  assert.doesNotMatch(html,/<script[^>]+https:|canvas|onclick=/);
  const css=fs.readFileSync('dashboard/style.css','utf8');assert.match(css,/#ai-chat-window\{[^}]*overflow-y:auto/);
+});
+
+test('three detail pages navigate for both roles while Home remains intact',async()=>{
+ for(const role of ['OBSERVER','MANAGER']){
+  const h=harness({role});await settle();
+  for(const page of ['overview','production','vision']){
+   h.e['nav-'+page].click();assert.equal(h.e[page+'-page'].hidden,false);
+   assert.equal(h.e['placeholder-page'].hidden,true);assert.equal(h.e['home-page'].hidden,true);
+  }
+  h.e['nav-home'].click();assert.equal(h.e['home-page'].hidden,false);
+ }
+});
+test('Overview global telemetry never fabricates subsystem states',async()=>{
+ const h=harness();await settle();assert.equal(h.e['ov-machine'].textContent,'RUN');
+ assert.equal(h.e['ov-source'].textContent,'SIMULATION');
+ assert.equal(h.e['ov-run'].textContent,'machine-1');
+ assert.match(html,/CLASSIFICATION/);assert.match(html,/OK OUTPUT/);assert.match(html,/NG REJECT/);
+ assert.equal((html.match(/Chưa có telemetry riêng/g)||[]).length,6);
+ h.state.data.current_machine.status='DISCONNECTED';await h.c.loadDashboard();
+ assert.equal(h.e['ov-machine'].textContent,'UNKNOWN');assert.equal(h.e['ov-speed'].textContent,'—');
+ assert.equal(h.e['ov-quality'].textContent,'DISCONNECTED');
+ h.state.fail=true;await h.c.loadDashboard();assert.equal(h.e['ov-quality'].textContent,'API OFFLINE');
+});
+test('Production requests machine-scoped snapshot and never uses collection totals',async()=>{
+ const h=harness();await settle();
+ h.state.scoped={...snapshot(),product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'},
+ vision_status:{total_checked:1,OK:1,NG:0,ERROR:0,TIMEOUT:0,OK_rate_percent:100,NG_rate_percent:0,sorted_count:1,sort_mismatch:0}};
+ await h.c.loadDashboard();
+ assert.equal(h.e.total.textContent,'4');assert.equal(h.e['prod-total'].textContent,'1');
+ assert.equal(h.e['prod-sorted'].textContent,'1');assert.equal(h.e['prod-mismatch'].textContent,'0');
+ assert.ok(h.state.calls.some(c=>c.url==='/snapshot?run_id=collection-1&machine_run_id=machine-1'));
+});
+test('Production no active run or stale telemetry removes live numbers/table',async()=>{
+ const h=harness();await settle();assert.equal(h.e['prod-total'].textContent,'4');
+ h.state.runs=[];await h.c.loadDashboard();assert.equal(h.e['prod-total'].textContent,'—');
+ assert.equal(h.e['prod-rows'].children.length,0);
+ h.state.runs=undefined;await h.c.loadDashboard();h.state.now+=5000;h.c.refreshMachineAge();
+ assert.equal(h.e['prod-total'].textContent,'—');assert.equal(h.e['prod-rows'].children.length,0);
+ assert.match(h.e['vis-summary-scope'].textContent,/LỊCH SỬ/);assert.equal(h.e['vis-total'].textContent,'4');
+});
+test('Production rows are bounded to ten and preserve all result types safely',async()=>{
+ const h=harness();await settle();
+ h.state.data.products=Array.from({length:12},(_,i)=>({...snapshot().products[0],result:['OK','NG','ERROR','TIMEOUT'][i%4],product_id:'<svg onload=alert(1)>',defect_type:'<b>defect</b>'}));
+ await h.c.loadDashboard();const rows=h.e['prod-rows'].children;assert.equal(rows.length,10);
+ assert.deepEqual(rows.slice(0,4).map(r=>r.children[2].textContent),['OK','NG','ERROR','TIMEOUT']);
+ assert.equal(rows[0].children[1].textContent,'<svg onload=alert(1)>');
+ assert.equal(rows[0].children[3].textContent,'<b>defect</b>');
+ assert.match(rows[0].children[5].textContent,/mô phỏng/);
+});
+test('Vision latest result defects summary and simulation time are evidence labeled',async()=>{
+ const h=harness();await settle();
+ for(const result of ['OK','NG','ERROR','TIMEOUT']) {
+  h.state.data.products[0].result=result;await h.c.loadDashboard();assert.equal(h.e['vis-result'].textContent,result);
+ }
+ assert.equal(h.e['vis-defect'].textContent,'Missing tablet');
+ assert.equal(h.e['vis-defects'].children[0].children[1].textContent,'1');
+ assert.match(h.e['vis-status'].textContent,/NOT AVAILABLE/);
+ assert.match(h.e['vis-time-note'].textContent,/không phải benchmark/);
+ assert.match(h.e['vis-summary-scope'].textContent,/collection-1/);
+});
+test('missing fields and invalid scoped identity fail closed',async()=>{
+ const h=harness();await settle();
+ h.state.scoped={...snapshot(),product_scope:{collection_run_id:'other',machine_run_id:'other'}};
+ h.state.data.products=[{}];h.state.data.vision_status.defects=null;await h.c.loadDashboard();
+ assert.equal(h.e['prod-total'].textContent,'—');assert.equal(h.e['vis-result'].textContent,'UNKNOWN');
+ assert.equal(h.e['vis-time'].textContent,'—');assert.match(h.e['vis-defects'].textContent,/chưa khả dụng/);
+});
+test('Vision defect labels render literal XSS text and logout clears detail pages',async()=>{
+ const h=harness();await settle();const attack='<img src=x onerror=alert(1)>';
+ h.state.data.vision_status.defects={[attack]:1};h.state.data.products[0].defect_type=attack;
+ await h.c.loadDashboard();assert.equal(h.e['vis-defects'].children[0].children[0].textContent,attack);
+ assert.equal(h.e['vis-defect'].textContent,attack);
+ await h.c.logoutUser();assert.equal(h.e['vis-defect'].textContent,'—');
+ assert.equal(h.e['prod-rows'].children.length,0);assert.equal(h.e['ov-product'].textContent,'—');
+});
+test('late scoped response after logout cannot restore production',async()=>{
+ const h=harness();await settle();let finish;
+ h.state.pendingScoped=new Promise(resolve=>finish=resolve);const pending=h.c.loadDashboard();await settle();
+ await h.c.logoutUser();
+ finish({ok:true,status:200,json:async()=>({...snapshot(),product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}})});
+ await pending;assert.equal(h.e['prod-total'].textContent,'—');assert.equal(h.e['scada-shell'].hidden,true);
+});
+
+test('fresh collection poll cannot renew cached production freshness during a slow scoped request',async()=>{
+ const h=harness();await settle();assert.equal(h.e['prod-total'].textContent,'4');
+ h.state.now+=5000;let finish;
+ h.state.pendingScoped=new Promise(resolve=>finish=resolve);const pending=h.c.loadDashboard();await settle();
+ h.c.refreshMachineAge();
+ assert.equal(h.e['prod-total'].textContent,'—');
+ finish({ok:true,status:200,json:async()=>({...snapshot(),product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}})});
+ await pending;
 });
