@@ -1,25 +1,140 @@
-// Separate latest telemetry (/machine-status) from historical analytics.
-const API_BASE = ''; // Same-origin cookies; open the dashboard through the backend.
+// Same-origin SCADA monitoring; source and quality remain independent.
+const API_BASE = '';
 const byId = id => document.getElementById(id);
 const text = (id, value) => { byId(id).textContent = value == null ? '—' : String(value); };
-let authUser = null;
-let csrfToken = null;
-let authGeneration = 0;
-let loginBusy = false;
-let ackBusy = false;
-let ackLoading = false;
-let dashboardBusy = false;
-let machineBusy = false;
-let currentMachine = null;
-let machineRequestedAt = 0;
-let lastPlottedSample = null;
-let alarmBusy = false;
-let chatBusy = false;
-let speedChart = null;
-let qualityChart = null;
-const speedData = [];
-const timeLabels = [];
-
+let authUser = null, csrfToken = null, authGeneration = 0;
+let loginBusy = false, chatBusy = false, dashboardBusy = false, sessionBusy = false;
+let snapshotData = null, requestedAt = 0;
+const pages = ['home','overview','production','vision','events','alarms','history'];
+function badge(id, value, tone = 'unknown') { text(id, value); byId(id).className = 'badge ' + tone; }
+function timeLabel(v) { return v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString('vi-VN') : 'UNKNOWN TIME'; }
+function validCount(v) { return Number.isSafeInteger(v) && v >= 0; }
+function sourceLabel(v) { return ['SIMULATION','REAL'].includes(v) ? v : 'UNKNOWN'; }
+function navigate(page) {
+    if (!pages.includes(page)) return;
+    byId('home-page').hidden = page !== 'home';
+    byId('placeholder-page').hidden = page === 'home';
+    text('placeholder-title', page.toUpperCase());
+    for (const p of pages) {
+        if (p === page) byId('nav-' + p).setAttribute('aria-current', 'page');
+        else byId('nav-' + p).removeAttribute('aria-current');
+    }
+}
+function clearHome(label = 'UNKNOWN') {
+    for (const id of ['latest-speed','sample-age','sample-timestamp','total','ok','ng','error-count','timeout-count',
+        'ok-rate','ng-rate','product-id','vision-result','vision-defect','vision-time','vision-sort','alarm-count','alarm-code','machine-run']) text(id, null);
+    for (const id of ['header-source','machine-source','vision-source']) text(id, 'UNKNOWN');
+    badge('header-source', 'UNKNOWN');
+    badge('connection-status', label);
+    text('machine-state', 'UNKNOWN'); byId('machine-state').className = 'machine-state unknown';
+    text('servo-state', 'UNKNOWN'); text('machine-freshness', label);
+    badge('alarm-level','UNKNOWN');
+    text('alarm-quality','Chưa xác định điều kiện hiện tại');
+    text('alarm-message','Dữ liệu chưa khả dụng.');
+    text('production-scope','Chưa đọc được thống kê'); text('vision-scope','Chưa đọc được kết quả');
+    text('snapshot-scope','Chưa có dữ liệu'); text('as-of','AS OF —');
+}
+function machineQuality(m) {
+    if (!m || !['FRESH','STALE','DISCONNECTED','NO_DATA','ENDED','INVALID_TIMESTAMP','INVALID_DATA','UNKNOWN'].includes(m.status)) return 'UNKNOWN';
+    if (m.status !== 'FRESH') return m.status;
+    if (!m.sample || m.sample.connected !== true || !Number.isFinite(m.age_seconds) || m.age_seconds < 0 ||
+        !Number.isFinite(m.stale_after_seconds) || m.stale_after_seconds <= 0 ||
+        !Number.isFinite(Date.parse(m.sample.timestamp))) return 'UNKNOWN';
+    return m.age_seconds + Math.max(0, performance.now() - requestedAt)/1000 > m.stale_after_seconds ? 'STALE' : 'FRESH';
+}
+function renderAlarms(quality) {
+    const alarms = snapshotData?.active_alarms;
+    if (!Array.isArray(alarms) || alarms.some(a => !a || typeof a.code !== 'string' || typeof a.description !== 'string' || a.cleared_at != null)) {
+        text('alarm-count', null); badge('alarm-level','UNKNOWN'); text('alarm-code',null);
+        text('alarm-quality','Chưa xác định điều kiện hiện tại');
+        text('alarm-message','Không xác nhận được danh sách active alarm.'); return;
+    }
+    const known = quality === 'FRESH' && snapshotData.current_machine?.alarm_assessment?.status === 'ASSESSED' &&
+        alarms.every(a => a.condition_quality === 'KNOWN' && ['CRITICAL','WARNING'].includes(a.severity));
+    text('alarm-count', snapshotData.run ? alarms.length : null);
+    text('alarm-quality', known ? 'Điều kiện hiện tại đã được đánh giá' : 'Đã lưu • Điều kiện hiện tại UNKNOWN');
+    const rank = {CRITICAL:0, WARNING:1};
+    const top = [...alarms].sort((a,b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2))[0];
+    if (!top) {
+        badge('alarm-level', known ? 'NORMAL' : 'UNKNOWN', known ? 'normal' : 'unknown');
+        text('alarm-code',null); text('alarm-message', snapshotData.run ? 'Không có active alarm được lưu trong phạm vi này.' : 'Chưa có dữ liệu alarm.');
+    } else {
+        const severity = ['CRITICAL','WARNING'].includes(top.severity) ? top.severity : 'UNKNOWN';
+        badge('alarm-level',severity,severity.toLowerCase());
+        text('alarm-code',top.code); text('alarm-message',top.description);
+    }
+}
+function refreshMachineAge() {
+    if (!snapshotData || !authUser) return;
+    const m = snapshotData.current_machine;
+    const quality = snapshotData.run ? machineQuality(m) : 'NO_DATA';
+    badge('connection-status',quality,quality === 'FRESH' ? 'info' : 'unknown');
+    text('machine-freshness',quality);
+    const age = Number.isFinite(m?.age_seconds) && m.age_seconds >= 0 ? m.age_seconds + Math.max(0,performance.now()-requestedAt)/1000 : null;
+    text('sample-age',age === null ? null : age.toFixed(1)+' s');
+    text('sample-timestamp',timeLabel(m?.sample?.timestamp));
+    const live = quality === 'FRESH';
+    const state = live && typeof m.running === 'boolean' ? (m.running ? 'RUN' : 'STOP') : 'UNKNOWN';
+    text('machine-state',state); byId('machine-state').className = 'machine-state '+state.toLowerCase();
+    text('latest-speed',live && Number.isFinite(m.sample?.speed) && m.sample.speed >= 0 ? m.sample.speed : null);
+    text('servo-state',live && typeof m.servo_ready === 'boolean' ? (m.servo_ready ? 'READY' : 'NOT READY') : 'UNKNOWN');
+    if (!live) text('machine-run','UNKNOWN — '+quality);
+    text('production-scope','Tổng collection • '+(live ? 'Theo snapshot mới' : 'LỊCH SỬ / KHÔNG LIVE'));
+    text('vision-scope',snapshotData.products?.length ? 'Kết quả đã lưu • '+timeLabel(snapshotData.products[0].timestamp) : 'Chưa có kết quả đã lưu');
+    renderAlarms(quality);
+}
+function renderSnapshot(data) {
+    const v = data.vision_status;
+    const counts = [v?.total_checked,v?.OK,v?.NG,v?.ERROR,v?.TIMEOUT];
+    if (data.run && counts.every(validCount) && counts.slice(1).reduce((a,b)=>a+b,0) === v.total_checked) {
+        ['total','ok','ng','error-count','timeout-count'].forEach((id,i)=>text(id,counts[i]));
+        for (const [id,key] of [['ok-rate','OK_rate_percent'],['ng-rate','NG_rate_percent']]) {
+            const n=v[key]; text(id,Number.isFinite(n) && n>=0 && n<=100 ? n.toFixed(2)+'%' : null);
+        }
+    } else {
+        for (const id of ['total','ok','ng','error-count','timeout-count','ok-rate','ng-rate']) text(id,null);
+    }
+    const p = Array.isArray(data.products) ? data.products[0] : null;
+    text('product-id',p?.product_id);
+    text('vision-result',['OK','NG','ERROR','TIMEOUT'].includes(p?.result) ? p.result : '—');
+    byId('vision-result').className = p?.result === 'OK' ? 'ok' : ['NG','ERROR','TIMEOUT'].includes(p?.result) ? 'ng' : '';
+    text('vision-defect',p?.defect_type);
+    text('vision-time',Number.isFinite(p?.inspection_time) && p.inspection_time >= 0 ?
+        p.inspection_time + ' (đơn vị chưa xác minh)' : null);
+    text('vision-sort',['OK','NG','UNKNOWN'].includes(p?.sorted_to) ? p.sorted_to : null);
+    text('vision-source',sourceLabel(p?.source));
+    const source=sourceLabel(data.run?.source);
+    badge('header-source',source,source === 'UNKNOWN' ? 'unknown' : 'info'); text('machine-source',source);
+    text('snapshot-scope',data.run ? 'COLLECTION '+data.run.id : 'Chưa có collection');
+    text('as-of','AS OF '+timeLabel(data.as_of));
+    refreshMachineAge();
+}
+async function loadDashboard() {
+    if (!authUser || dashboardBusy) return;
+    dashboardBusy = true;
+    const generation=authGeneration, start=performance.now();
+    try {
+        const data=await requestJSON('/snapshot');
+        if (!authUser || generation!==authGeneration) return;
+        snapshotData=data; requestedAt=start;
+        text('machine-run','UNKNOWN');
+        renderSnapshot(data);
+        text('page-message','Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.');
+        if (data.run?.id) {
+            try {
+                const runs=await requestJSON('/machine-runs?collection_run_id='+encodeURIComponent(data.run.id));
+                const active = Array.isArray(runs) ? runs.filter(r=>r.status==='ACTIVE' && r.collection_run_id===data.run.id) : [];
+                if (authUser && generation===authGeneration && snapshotData===data && machineQuality(data.current_machine)==='FRESH') {
+                    text('machine-run',active.length===1 ? active[0].id : active.length===0 && data.current_machine.running===false ? 'NONE — STOP' : 'UNKNOWN');
+                }
+            } catch (error) { if (authUser && generation===authGeneration) text('machine-run','UNKNOWN'); }
+        }
+    } catch (error) {
+        if (generation!==authGeneration) return;
+        snapshotData=null; clearHome('API OFFLINE');
+        text('page-message',error.message);
+    } finally { dashboardBusy=false; }
+}
 async function requestJSON(path, options = {}, timeoutMs = 10000) {
     const generation = authGeneration;
     const controller = new AbortController();
@@ -30,188 +145,14 @@ async function requestJSON(path, options = {}, timeoutMs = 10000) {
         const response = await fetch(API_BASE + path, {...options, headers, credentials: 'same-origin', signal: controller.signal});
         const data = await response.json();
         if (generation !== authGeneration) throw new Error('Phiên đăng nhập đã thay đổi.');
-        if (response.status === 401) showLogin('Vui lòng đăng nhập lại.');
+        if (response.status === 401) showLogin(authUser ? 'Vui lòng đăng nhập lại.' : 'Vui lòng đăng nhập.');
         if (!response.ok) throw new Error(response.status === 401 ? 'Tên đăng nhập/mật khẩu không hợp lệ hoặc phiên đã hết hạn.' :
             response.status === 403 ? 'Bạn không có quyền hoặc request không hợp lệ.' :
             data?.error?.message || 'Dịch vụ chưa sẵn sàng.');
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Dữ liệu không hợp lệ.');
+        if (!data || typeof data !== 'object') throw new Error('Dữ liệu không hợp lệ.');
         return data;
     } finally {
         clearTimeout(timer);
-    }
-}
-
-function initCharts() {
-    if (typeof Chart === 'undefined') {
-        text('chart-status', 'Không tải được biểu đồ. Các số liệu và chat vẫn hoạt động.');
-        return;
-    }
-    try {
-        speedChart = new Chart(byId('speedChart'), {
-            type: 'line',
-            data: {labels: timeLabels, datasets: [{label: 'Mẫu tốc độ (đơn vị chưa xác minh)', data: speedData, borderWidth: 2}]},
-            options: {responsive: true, animation: false}
-        });
-        qualityChart = new Chart(byId('qualityChart'), {
-            type: 'bar',
-            data: {labels: ['OK', 'NG', 'ERROR', 'TIMEOUT'], datasets: [{label: 'Lượt kiểm tra', data: [0, 0, 0, 0], borderWidth: 1}]},
-            options: {responsive: true, animation: false}
-        });
-    } catch (error) {
-        text('chart-status', 'Biểu đồ chưa sẵn sàng.');
-        speedChart = null;
-        qualityChart = null;
-    }
-}
-
-function validCount(value) {
-    return Number.isSafeInteger(value) && value >= 0;
-}
-
-async function loadDashboard() {
-    if (!authUser) return;
-    if (dashboardBusy) return;
-    dashboardBusy = true;
-    try {
-        const data = await requestJSON('/analytics/all');
-        const m = data.machine_status, v = data.vision_status;
-        const errors = v?.ERROR === undefined ? 0 : v.ERROR;
-        const timeouts = v?.TIMEOUT === undefined ? 0 : v.TIMEOUT;
-        if (!m || !v || ![m.samples, m.alarm_count, v.total_checked, v.OK, v.NG, errors, timeouts].every(validCount)
-            || v.OK + v.NG + errors + timeouts !== v.total_checked || !v.defects || typeof v.defects !== 'object'
-            || Array.isArray(v.defects) || !Object.values(v.defects).every(validCount)
-            || (m.average_speed !== null && !Number.isFinite(m.average_speed))) {
-            throw new Error('Thống kê không hợp lệ.');
-        }
-        text('connection-status', 'Đã đọc thống kê — chưa xác định trạng thái máy');
-        text('speed', m.average_speed === null ? '—' : Math.round(m.average_speed));
-        text('samples', m.samples);
-        text('alarm', m.alarm_count);
-        text('total', v.total_checked);
-        text('ok', v.OK);
-        text('ng', v.NG);
-        byId('total').title = 'ERROR: ' + errors + ' | TIMEOUT: ' + timeouts + ' | Pending: ' + (v.pending_count ?? 0);
-        byId('defects').replaceChildren();
-        for (const [name, count] of Object.entries(v.defects)) {
-            const row = document.createElement('p');
-            row.textContent = name + ': ' + count;
-            byId('defects').appendChild(row);
-        }
-        if (qualityChart) {
-            qualityChart.data.datasets[0].data = [v.OK, v.NG, errors, timeouts];
-            qualityChart.update();
-        }
-    } catch (error) {
-        text('connection-status', 'Không đọc được thống kê');
-        for (const id of ['speed', 'samples', 'alarm', 'total', 'ok', 'ng']) text(id, null);
-        byId('total').title = '';
-        text('defects', 'Dữ liệu chưa khả dụng.');
-        if (qualityChart) { qualityChart.data.datasets[0].data = []; qualityChart.update(); }
-    } finally {
-        dashboardBusy = false;
-    }
-}
-
-
-function clearCurrentMachine(label) {
-    text('machine-freshness', label);
-    text('latest-speed', null);
-    text('current-alarms', 'Chưa xác định');
-    byId('current-alarms').style.color = 'gray';
-}
-
-function refreshMachineAge() {
-    if (!currentMachine || currentMachine.status !== 'FRESH') return;
-    // Include request transit time conservatively; a slow response must not look new.
-    const age = currentMachine.age_seconds + Math.max(0, performance.now() - machineRequestedAt) / 1000;
-    text('sample-age', age.toFixed(1) + ' giây');
-    if (age > currentMachine.stale_after_seconds) {
-        clearCurrentMachine('DỮ LIỆU CŨ — chưa xác định trạng thái máy');
-        return;
-    }
-    text('machine-freshness', 'Mẫu dữ liệu còn mới (không xác nhận kết nối PLC)');
-    text('latest-speed', currentMachine.sample.speed);
-    const alarms = currentMachine.alarm_assessment.alarms;
-    text('current-alarms', alarms.length ? alarms.map(a => a.alarm_code).join(', ') : 'Không thấy lỗi theo các luật đang kiểm tra');
-    byId('current-alarms').style.color = alarms.some(a => a.severity === 'CRITICAL') ? 'red' : alarms.length ? 'orange' : 'inherit';
-}
-
-async function loadMachineStatus() {
-    if (!authUser) return;
-    if (machineBusy) return;
-    machineBusy = true;
-    const requestedAt = performance.now();
-    try {
-        const data = await requestJSON('/machine-status');
-        if (!['FRESH', 'STALE', 'NO_DATA', 'INVALID_TIMESTAMP', 'INVALID_DATA'].includes(data.status)) throw new Error('Invalid state');
-        if (data.status === 'FRESH' && (!data.sample || !Number.isFinite(data.sample.speed)
-            || !Number.isFinite(data.age_seconds) || data.age_seconds < 0
-            || !Number.isFinite(data.stale_after_seconds) || data.stale_after_seconds <= 0
-            || !Number.isFinite(Date.parse(data.sample.timestamp))
-            || data.alarm_assessment?.status !== 'ASSESSED' || !Array.isArray(data.alarm_assessment?.alarms)
-            || !data.alarm_assessment.alarms.every(a => a && typeof a.alarm_code === 'string' && ['CRITICAL', 'WARNING'].includes(a.severity)))) {
-            throw new Error('Invalid latest sample');
-        }
-        currentMachine = data;
-        machineRequestedAt = requestedAt;
-        text('sample-timestamp', data.sample?.timestamp ?? 'Chưa có');
-        text('sample-age', Number.isFinite(data.age_seconds) ? data.age_seconds.toFixed(1) + ' giây' : 'Chưa xác định');
-        const labels = {STALE: 'DỮ LIỆU CŨ — chưa xác định trạng thái máy', NO_DATA: 'CHƯA CÓ MẪU MÁY',
-            INVALID_TIMESTAMP: 'THỜI GIAN MẪU KHÔNG HỢP LỆ', INVALID_DATA: 'DỮ LIỆU MẪU KHÔNG HỢP LỆ'};
-        if (data.status !== 'FRESH') { clearCurrentMachine(labels[data.status]); return; }
-        refreshMachineAge();
-        const sampleKey = String(data.sample.id) + ':' + data.sample.timestamp;
-        const age = data.age_seconds + Math.max(0, performance.now() - requestedAt) / 1000;
-        if (speedChart && sampleKey !== lastPlottedSample && age <= data.stale_after_seconds) {
-            lastPlottedSample = sampleKey;
-            speedData.push(data.sample.speed);
-            timeLabels.push(new Date(data.sample.timestamp).toLocaleTimeString());
-            if (speedData.length > 20) { speedData.shift(); timeLabels.shift(); }
-            speedChart.update();
-        }
-    } catch (error) {
-        currentMachine = null;
-        clearCurrentMachine('KHÔNG ĐỌC ĐƯỢC MẪU MÁY');
-        text('sample-age', 'Chưa xác định');
-        text('sample-timestamp', 'Chưa xác định');
-    } finally {
-        machineBusy = false;
-    }
-}
-
-async function loadAlarm() {
-    if (!authUser) return;
-    if (alarmBusy) return;
-    alarmBusy = true;
-    try {
-        const alarm = await requestJSON('/latest-alarm');
-        if (alarm.status === 'NO_ALARM') {
-            text('alarm-status', 'Chưa có bản ghi — trạng thái máy chưa xác định');
-            for (const id of ['alarm-code', 'alarm-level']) text(id, null);
-            text('alarm-message', 'Chưa có cảnh báo trong lịch sử.');
-            text('alarm-history', 'Chưa có bản ghi.');
-            byId('alarm-box').style.border = '2px solid gray';
-            return;
-        }
-        if (!['severity', 'alarm_code', 'description', 'timestamp'].every(key => typeof alarm[key] === 'string' && alarm[key].trim())) {
-            throw new Error('Dữ liệu cảnh báo không hợp lệ.');
-        }
-        const severity = alarm.severity === 'HIGH' ? 'CRITICAL' : alarm.severity;
-        text('alarm-status', 'Lịch sử — chưa xác định active/cleared');
-        text('alarm-code', alarm.alarm_code);
-        text('alarm-message', alarm.description);
-        text('alarm-level', ['CRITICAL', 'WARNING'].includes(severity) ? severity : 'UNKNOWN (' + severity + ')');
-        byId('alarm-box').style.border = '2px solid ' + (severity === 'CRITICAL' ? 'red' : severity === 'WARNING' ? 'orange' : 'gray');
-        text('alarm-history', alarm.timestamp + '\n' + alarm.alarm_code + '\n' + alarm.description);
-    } catch (error) {
-        text('alarm-status', 'Không đọc được cảnh báo');
-        text('alarm-code', null);
-        text('alarm-level', 'UNKNOWN');
-        text('alarm-message', 'Không thể xác nhận tình trạng cảnh báo.');
-        text('alarm-history', 'Dữ liệu chưa khả dụng.');
-        byId('alarm-box').style.border = '2px solid gray';
-    } finally {
-        alarmBusy = false;
     }
 }
 
@@ -242,7 +183,7 @@ async function askAI() {
     const answer = appendMessage('AI', 'Đang lấy dữ liệu và phân tích…');
     try {
         const data = await requestJSON('/ai-chat', {
-            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question})
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question, run_id: snapshotData?.run?.id ?? null})
         }, 120000);
         if (typeof data.answer !== 'string' || !data.answer.trim()) throw new Error('AI chưa có câu trả lời hợp lệ.');
         answer.textContent = data.answer;
@@ -256,134 +197,55 @@ async function askAI() {
 }
 
 function showLogin(message) {
-    authGeneration++;
-    authUser = null;
-    csrfToken = null;
-    currentMachine = null;
-    lastPlottedSample = null;
-    byId('scada-shell').hidden = true;
-    byId('login-panel').hidden = false;
-    byId('manager-controls').hidden = true;
-    byId('ack-button').disabled = true;
-    byId('ack-alarm').replaceChildren();
-    byId('ai-chat-window').replaceChildren();
-    byId('aiQuestion').value = '';
-    byId('login-password').value = '';
-    clearCurrentMachine('CHƯA ĐĂNG NHẬP');
-    for (const id of ['speed', 'samples', 'alarm', 'total', 'ok', 'ng', 'sample-age', 'sample-timestamp']) text(id, null);
-    byId('defects').replaceChildren();
-    text('alarm-history', null);
-    text('alarm-message', null);
-    text('alarm-code', null);
-    text('alarm-level', 'UNKNOWN');
-    speedData.length = 0;
-    timeLabels.length = 0;
-    if (speedChart) speedChart.update();
-    if (qualityChart) { qualityChart.data.datasets[0].data = []; qualityChart.update(); }
-    text('login-message', message);
+    authGeneration++; authUser=null; csrfToken=null; snapshotData=null;
+    byId('scada-shell').hidden=true; byId('login-panel').hidden=false;
+    byId('ai-chat-window').replaceChildren(); byId('aiQuestion').value='';
+    byId('login-password').value=''; text('auth-user',''); text('auth-role','');
+    clearHome('UNKNOWN'); text('login-message',message); navigate('home');
 }
-
 function acceptSession(data) {
-    if (!data?.user || !['OBSERVER', 'MANAGER'].includes(data.user.role)
-        || typeof data.user.username !== 'string' || typeof data.csrf_token !== 'string'
-        || !/^[a-f0-9]{64}$/.test(data.csrf_token)) throw new Error('Phiên đăng nhập không hợp lệ.');
-    authUser = data.user;
-    csrfToken = data.csrf_token;
-    byId('login-panel').hidden = true;
-    byId('scada-shell').hidden = false;
-    byId('manager-controls').hidden = authUser.role !== 'MANAGER';
-    text('auth-user', authUser.username + ' — ' + authUser.role);
+    if (!data?.user || !['OBSERVER','MANAGER'].includes(data.user.role) ||
+        typeof data.user.username!=='string' || !/^[a-f0-9]{64}$/.test(data.csrf_token ?? '')) throw new Error('Phiên đăng nhập không hợp lệ.');
+    authUser=data.user; csrfToken=data.csrf_token;
+    byId('login-panel').hidden=true; byId('scada-shell').hidden=false;
+    text('auth-user',authUser.username); badge('auth-role',authUser.role,'info');
 }
-
-function loadAuthenticatedData() {
-    loadDashboard();
-    loadAlarm();
-    loadMachineStatus();
-    loadAckAlarms();
-}
-
 async function restoreSession() {
-    try {
-        acceptSession(await requestJSON('/auth/me'));
-        loadAuthenticatedData();
-    } catch (error) { showLogin(error.message); }
+    if (sessionBusy || loginBusy) return;
+    sessionBusy=true; const generation=authGeneration;
+    try { acceptSession(await requestJSON('/auth/me')); loadDashboard(); }
+    catch (error) { if (generation===authGeneration) showLogin(error.message); }
+    finally { sessionBusy=false; }
 }
-
 async function submitLogin(event) {
     event.preventDefault();
-    if (loginBusy) return;
-    loginBusy = true;
-    byId('login-button').disabled = true;
+    if (loginBusy || sessionBusy) return;
+    loginBusy=true; byId('login-button').disabled=true; text('login-message','Đang đăng nhập…');
     try {
-        const data = await requestJSON('/auth/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({username: byId('login-username').value, password: byId('login-password').value})});
-        acceptSession(data);
-        loadAuthenticatedData();
-    } catch (error) { text('login-message', error.message); }
-    finally { byId('login-password').value = ''; byId('login-button').disabled = false; loginBusy = false; }
+        await requestJSON('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({username:byId('login-username').value,password:byId('login-password').value})});
+        acceptSession(await requestJSON('/auth/me'));
+        navigate('home'); loadDashboard();
+    } catch (error) { text('login-message',error.message); }
+    finally { byId('login-password').value=''; byId('login-button').disabled=false; loginBusy=false; }
 }
-
 async function logoutUser() {
     if (!authUser) return;
-    byId('logout-button').disabled = true;
-    try {
-        await requestJSON('/auth/logout', {method: 'POST'});
-        showLogin('Đã đăng xuất.');
-    } catch (error) { text('auth-user', 'Chưa xác nhận đăng xuất: ' + error.message); }
-    finally { byId('logout-button').disabled = false; }
+    byId('logout-button').disabled=true;
+    try { await requestJSON('/auth/logout',{method:'POST'}); showLogin('Đã đăng xuất.'); }
+    catch (error) { text('page-message','Chưa xác nhận đăng xuất: '+error.message); }
+    finally { byId('logout-button').disabled=false; }
 }
-
-async function loadAckAlarms() {
-    if (authUser?.role !== 'MANAGER' || ackBusy || ackLoading) return;
-    ackLoading = true;
-    try {
-        const data = await requestJSON('/alarms/active');
-        if (!Array.isArray(data.items)) throw new Error('Không đọc được danh sách alarm.');
-        const select = byId('ack-alarm');
-        const previous = select.value;
-        select.replaceChildren();
-        for (const alarm of data.items) {
-            if (alarm.acknowledged_at || !alarm.alarm_instance_id) continue;
-            const option = document.createElement('option');
-            option.value = alarm.alarm_instance_id;
-            option.textContent = alarm.code + ' | ' + alarm.source + ' | ' + alarm.condition_quality;
-            select.appendChild(option);
-        }
-        if (Array.from(select.children).some(o => o.value === previous)) select.value = previous;
-        byId('ack-button').disabled = select.children.length === 0;
-    } catch (error) {
-        byId('ack-alarm').replaceChildren();
-        byId('ack-button').disabled = true;
-        text('ack-message', error.message);
-    } finally { ackLoading = false; }
-}
-
-async function acknowledgeSelectedAlarm() {
-    const id = byId('ack-alarm').value;
-    if (authUser?.role !== 'MANAGER' || ackBusy || !id) return;
-    ackBusy = true;
-    byId('ack-button').disabled = true;
-    try {
-        await requestJSON('/alarms/' + encodeURIComponent(id) + '/ack', {method: 'POST'});
-        text('ack-message', 'Đã ACK. Chỉ điều kiện lỗi thực sự hết mới CLEAR alarm.');
-    } catch (error) { text('ack-message', error.message); }
-    finally { ackBusy = false; loadAckAlarms(); }
-}
-
-initCharts();
-restoreSession();
-byId('login-form').addEventListener('submit', submitLogin);
-byId('logout-button').addEventListener('click', logoutUser);
-byId('ack-button').addEventListener('click', acknowledgeSelectedAlarm);
-setInterval(() => { if (authUser) restoreSession(); }, 30000);
-setInterval(loadAckAlarms, 10000);
-setInterval(loadDashboard, 5000);
-setInterval(loadAlarm, 10000);
-setInterval(loadMachineStatus, 2000);
-setInterval(refreshMachineAge, 500);
-byId('aiQuestion').addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        askAI();
-    }
+for (const page of pages) byId('nav-'+page).addEventListener('click',()=>navigate(page));
+byId('open-alarms').addEventListener('click',()=>navigate('alarms'));
+byId('back-home').addEventListener('click',()=>navigate('home'));
+byId('login-form').addEventListener('submit',submitLogin);
+byId('logout-button').addEventListener('click',logoutUser);
+byId('ask-button').addEventListener('click',askAI);
+byId('aiQuestion').addEventListener('keydown',event=>{
+    if (event.key==='Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); askAI(); }
 });
+restoreSession();
+setInterval(loadDashboard,2000);
+setInterval(refreshMachineAge,500);
+setInterval(()=>{ if(authUser) restoreSession(); },30000);

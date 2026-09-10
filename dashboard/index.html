@@ -1,460 +1,68 @@
-<!DOCTYPE html>
-
+<!doctype html>
 <html lang="vi">
-
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-
-<title>
-Blister AI Monitoring System
-</title>
-
-
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blister Pack Inspection &amp; Sorting SCADA System</title>
 <link rel="stylesheet" href="style.css">
-
-
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-
+<script src="dashboard.js" defer></script>
 </head>
-
-
 <body>
-<section id="login-panel" aria-labelledby="login-title">
-<h2 id="login-title">Đăng nhập Web SCADA</h2>
+<section id="login-panel" class="login-screen" aria-labelledby="login-title">
+<div class="login-brand"><span class="eyebrow">SUPERVISORY MONITORING</span>
+<h1>BLISTER PACK<br>INSPECTION &amp; SORTING<br>SCADA SYSTEM</h1>
+<p>Design and Control of a High-Speed Blister Pack Sorting System Using Machine Vision</p>
+<p class="login-note">Giám sát vận hành • Machine vision • Hỗ trợ phân tích</p></div>
+<div class="login-card"><span class="eyebrow">OPERATOR ACCESS</span><h2 id="login-title">Đăng nhập hệ thống</h2>
 <form id="login-form">
-<label>Tên đăng nhập <input id="login-username" autocomplete="username" maxlength="64" required></label>
-<label>Mật khẩu <input id="login-password" type="password" autocomplete="current-password" maxlength="128" required></label>
+<label for="login-username">Tên đăng nhập</label><input id="login-username" autocomplete="username" maxlength="64" required>
+<label for="login-password">Mật khẩu</label><input id="login-password" type="password" autocomplete="current-password" maxlength="128" required>
 <button id="login-button" type="submit">Đăng nhập</button>
-</form>
-<p id="login-message" role="status">Đang kiểm tra phiên đăng nhập…</p>
+</form><p id="login-message" role="status" aria-live="polite">Đang kiểm tra phiên đăng nhập…</p>
+<p class="muted">Quyền truy cập được xác nhận bởi hệ thống.</p></div>
 </section>
 <div id="scada-shell" hidden>
-
-
-
-<!-- ================= HEADER ================= -->
-
-<div class="header">
-
-
-<div>
-
-<h1>
-BLISTER AI MONITORING SYSTEM
-</h1>
-
-
-<p>
-Automatic Pharmaceutical Inspection Line
-</p>
-
-
+<header class="header"><div class="brand"><h1>BLISTER PACK INSPECTION &amp; SORTING SCADA SYSTEM</h1>
+<p>Design and Control of a High-Speed Blister Pack Sorting System Using Machine Vision</p></div>
+<div class="header-status"><span id="header-source" class="badge unknown">UNKNOWN</span><span id="connection-status" class="badge unknown">UNKNOWN</span>
+<span id="auth-user"></span><span id="auth-role" class="badge info"></span><button id="logout-button" type="button">Đăng xuất</button></div></header>
+<nav class="navigation" aria-label="SCADA navigation">
+<button id="nav-home" type="button" aria-current="page">HOME</button><button id="nav-overview" type="button">OVERVIEW</button>
+<button id="nav-production" type="button">PRODUCTION</button><button id="nav-vision" type="button">VISION</button>
+<button id="nav-events" type="button">EVENTS</button><button id="nav-alarms" type="button">ALARMS</button><button id="nav-history" type="button">HISTORY</button>
+<span>SUPERVISORY • READ / ANALYZE</span></nav>
+<main>
+<section id="home-page" class="home">
+<div class="page-heading"><h2>HOME <span>/ Tổng quan vận hành</span></h2><p id="snapshot-scope">Chưa có dữ liệu</p></div>
+<div class="home-grid">
+<section class="panel machine-panel"><h3>MACHINE STATUS <span>01</span></h3>
+<div id="machine-state" class="machine-state unknown">UNKNOWN</div>
+<dl><div><dt>Current speed</dt><dd id="latest-speed">—</dd></div><div><dt>Đơn vị</dt><dd>Chưa xác minh</dd></div>
+<div><dt>Servo ready</dt><dd id="servo-state">UNKNOWN</dd></div><div><dt>Freshness</dt><dd id="machine-freshness">UNKNOWN</dd></div>
+<div><dt>Data age</dt><dd id="sample-age">—</dd></div><div><dt>Source</dt><dd id="machine-source">UNKNOWN</dd></div></dl>
+<p class="muted">Thời điểm mẫu</p><p id="sample-timestamp" class="mono">—</p></section>
+<section class="panel production-panel"><h3>PRODUCTION <span>02</span></h3>
+<p id="production-scope" class="scope">Chưa có dữ liệu</p>
+<div class="counts"><div><span>Total</span><strong id="total">—</strong></div><div class="ok"><span>OK</span><strong id="ok">—</strong></div><div class="ng"><span>NG</span><strong id="ng">—</strong></div>
+<div><span>ERROR</span><strong id="error-count">—</strong></div><div><span>TIMEOUT</span><strong id="timeout-count">—</strong></div></div>
+<div class="rates"><span>OK rate <b id="ok-rate">—</b></span><span>NG rate <b id="ng-rate">—</b></span><small>Tỷ lệ trên OK + NG</small></div>
+<div class="run-line"><span>Current machine run</span><b id="machine-run">UNKNOWN</b></div></section>
+<section class="panel process-panel"><h3>MACHINE PROCESS AREA <span>03</span></h3>
+<div class="process-title"><h2>Blister Inspection &amp; Sorting Machine</h2><p>Sơ đồ chức năng • Chưa thể hiện trạng thái từng thiết bị</p></div>
+<div class="process-flow" aria-label="Feeder to conveyor to sensor to vision to sorting to OK or NG">
+<div>FEEDER</div><span>→</span><div>CONVEYOR</div><span>→</span><div>SENSOR</div><span>→</span><div>VISION</div><span>→</span><div>SORTING</div><span>→</span><div>OK / NG</div></div>
+<p class="process-note">Vùng dành cho hình máy thật ở giai đoạn tiếp theo</p></section>
+<section class="panel vision-panel"><h3>VISION <span>04</span></h3><p id="vision-scope" class="scope">Chưa có kết quả</p>
+<dl><div><dt>Latest product ID</dt><dd id="product-id" class="mono">—</dd></div><div><dt>Result</dt><dd id="vision-result">—</dd></div><div><dt>Defect type</dt><dd id="vision-defect">—</dd></div>
+<div><dt>Inspection time</dt><dd id="vision-time">—</dd></div><div><dt>Sorted to</dt><dd id="vision-sort">—</dd></div><div><dt>Source</dt><dd id="vision-source">UNKNOWN</dd></div></dl></section>
+<section class="panel alarm-panel"><h3>ACTIVE ALARM <span>05</span></h3><div class="alarm-summary"><strong id="alarm-count">—</strong><span id="alarm-level" class="badge unknown">UNKNOWN</span></div>
+<p id="alarm-quality" class="scope">Chưa xác định điều kiện hiện tại</p><b id="alarm-code">—</b><p id="alarm-message">Chưa có dữ liệu</p>
+<button id="open-alarms" type="button">Mở ALARMS →</button></section>
+<aside class="panel ai-panel"><h3>AI ASSISTANT <span>06</span></h3><p class="scope">Hỗ trợ phân tích • Không điều khiển máy</p>
+<div id="ai-chat-window" role="log" aria-label="Lịch sử trao đổi AI" aria-live="polite"></div>
+<div class="input-area"><label for="aiQuestion">Câu hỏi kỹ thuật</label><textarea id="aiQuestion" maxlength="2000" placeholder="Nhập câu hỏi…"></textarea>
+<div><small>Enter gửi · Shift+Enter xuống dòng</small><button id="ask-button" type="button">Gửi</button></div></div></aside>
+</div></section>
+<section id="placeholder-page" class="placeholder" hidden><span class="eyebrow">SCADA WORKSPACE</span><h2 id="placeholder-title"></h2><p>Trang chưa được triển khai trong phase này.</p><p>Không có dữ liệu mô phỏng hiển thị thay thế chức năng.</p><button id="back-home" type="button">← HOME</button></section>
+</main><footer><span id="page-message" role="status">Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.</span><span id="as-of">AS OF —</span></footer>
 </div>
-
-
-
-<div class="system-status">
-<p id="auth-user"></p>
-<button id="logout-button" type="button">Đăng xuất</button>
-
-<p>
-KẾT NỐI DỮ LIỆU
-</p>
-
-
-<span id="connection-status">
-ĐANG KIỂM TRA
-</span>
-
-
-</div>
-
-
-</div>
-
-
-
-
-
-<!-- ================= DASHBOARD ================= -->
-
-
-<div class="dashboard">
-
-
-
-<!-- MACHINE PANEL -->
-
-<div class="panel machine-panel">
-
-
-<h2>
-⚙ MACHINE STATUS
-</h2>
-
-
-
-<div class="value-box">
-
-<p id="latest-speed">
---
-</p>
-
-Tốc độ mẫu mới nhất
-
-</div>
-
-
-
-<div class="value-box">
-
-<p id="samples">
---
-</p>
-
-Samples
-
-</div>
-
-
-
-<div class="value-box">
-
-<p id="alarm">
---
-</p>
-
-Mẫu PLC có alarm (lịch sử)
-
-</div>
-
-
-
-<div class="sub-status">
-<p id="machine-freshness">CHƯA ĐỌC MẪU MÁY</p>
-<p>Thời gian mẫu: <span id="sample-timestamp">—</span></p>
-<p>Tuổi mẫu: <span id="sample-age">—</span></p>
-<p>Luật cảnh báo trên mẫu: <span id="current-alarms">Chưa xác định</span></p>
-<p>Tốc độ TB lịch sử: <span id="speed">—</span></p>
-<p>Nguồn / RUN / servo: chưa được lưu trong dữ liệu hiện có</p>
-</div>
-
-
-</div>
-
-
-
-
-
-<!-- VISION PANEL -->
-
-
-<div class="panel vision-panel">
-
-
-<h2>
-📷 VISION INSPECTION
-</h2>
-
-
-<div class="vision-number">
-
-
-<div class="ok">
-
-<strong id="ok">
---
-</strong>
-
-<br>
-
-OK
-
-</div>
-
-
-
-<div class="ng">
-
-<strong id="ng">
---
-</strong>
-
-<br>
-
-NG
-
-</div>
-
-
-</div>
-
-
-
-<h3>
-Total Checked:
-<span id="total">
---
-</span>
-
-</h3>
-
-
-
-
-<div class="defect-list">
-
-
-<div id="defects">
-
-</div>
-
-
-</div>
-
-
-
-</div>
-
-
-
-
-
-
-<!-- ALARM PANEL -->
-
-
-<div class="panel alarm-panel">
-
-
-<h2>
-🚨 CẢNH BÁO GHI NHẬN CUỐI
-</h2>
-
-
-
-<div id="alarm-box">
-
-
-Status:
-
-<b id="alarm-status">
-CHƯA XÁC ĐỊNH
-</b>
-
-
-<br><br>
-
-
-Code:
-
-<b id="alarm-code">
---
-</b>
-
-
-
-<br><br>
-
-
-Message:
-
-<p id="alarm-message">
---
-</p>
-
-
-
-<br>
-
-
-Severity:
-
-<b id="alarm-level">
---
-</b>
-
-
-</div>
-
-
-
-<section id="manager-controls" hidden>
-<label for="ack-alarm">Alarm chưa ACK</label>
-<select id="ack-alarm" aria-label="Chọn alarm để xác nhận"></select>
-<button id="ack-button" type="button" disabled>ACK — xác nhận đã thấy</button>
-<p id="ack-message" role="status">ACK không có nghĩa lỗi đã hết.</p>
-</section>
-
-<h3>
-Bản ghi cuối (chưa xác định active/cleared)
-</h3>
-
-
-<div id="alarm-history">
-
-Waiting...
-
-</div>
-
-
-</div>
-
-
-
-
-
-
-
-<!-- CHART PANEL -->
-
-
-<div class="panel chart-panel">
-
-
-<h2>
-📈 PRODUCTION ANALYTICS
-</h2>
-
-
-
-<p id="chart-status" role="status"></p>
-<div class="chart-area">
-
-
-<div>
-
-<h3>
-Tốc độ theo thời gian mẫu
-</h3>
-
-
-<canvas id="speedChart">
-
-</canvas>
-
-
-</div>
-
-
-
-
-
-<div>
-
-
-<h3>
-Quality Result
-</h3>
-
-
-<canvas id="qualityChart">
-
-</canvas>
-
-
-</div>
-
-
-</div>
-
-
-</div>
-
-
-
-
-
-
-
-<!-- AI PANEL -->
-
-
-<div class="panel ai-panel">
-
-
-<h2>
-🤖 AI ASSISTANT
-</h2>
-
-
-
-<!-- CHAT HISTORY -->
-
-<div id="ai-chat-window">
-
-
-
-<div class="ai-message">
-
-<b>AI SYSTEM:</b>
-
-<br>
-
-Tôi hỗ trợ phân tích dữ liệu Blister. Dữ liệu hiện có là thống kê lịch sử; chưa xác định trạng thái máy hiện tại.
-
-</div>
-
-
-
-</div>
-
-
-
-
-
-<!-- CHAT INPUT -->
-
-
-<div class="input-area">
-
-
-<textarea
-
-id="aiQuestion" maxlength="2000" aria-label="Câu hỏi kỹ thuật"
-
-placeholder="Nhập câu hỏi kỹ thuật..."
-
-></textarea>
-
-
-
-
-<button id="ask-button" onclick="askAI()">
-
-ASK
-
-</button>
-
-
-</div>
-
-
-
-</div>
-
-</div>
-
-
-<footer>
-
-
-Blister AI Monitoring System | PLC + Vision + AI Agent
-
-
-</footer>
-
-
-
-
-</div>
-<script src="dashboard.js"></script>
-
-
-
-</body>
-
-
-</html>
+</body></html>

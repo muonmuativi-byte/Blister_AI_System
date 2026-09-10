@@ -219,3 +219,12 @@ Chỉ discover trong `tests`: các file test cũ trong vision/ai_agent vẫn có
 ## Chốt MAIN Auth / promotion
 
 Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Observer403 và unauthenticated401 PASS. Manager ACK NOT_RUN vì không active alarm phù hợp, được người dùng chấp nhận. Chốt database phase; chỉ commit tài liệu, không credential/backup/runtime.
+
+## SCADA Frontend 1 — 2026-09-10, chưa commit
+
+- Commit docs database d8d808e trước frontend, working tree clean; không commit secret/runtime/backup.
+- Trước: dashboard cũ nhiều endpoint/biểu đồ, lịch sử alarm và ACK trên HOME. Sau: Login/shell/HOME công nghiệp, snapshot thống nhất, active alarm thật, history/chart/ACK UI để phase sau; không thay API backend.
+- UI source/freshness/run/servo/vision/production, placeholders và AI scroll/Enter/loading/XSS-safe. Stale timer xóa số live, lịch sử gắn nhãn rõ; logout401 chặn response cũ.
+- Tests frontend cập nhật coverage phù hợp scope, giữ backend Auth/ACK regression. Python88 PASS, JS21 PASS, syntax/pip/diff PASS.
+- Browser Edge thật: Login/401 API trên MAIN PASS; HOME dùng fixture session browser và MAIN snapshot read-only. 1366/1920 không overflow sau chỉnh spacing; chat dài scroll riêng, không pageerror. Không xác nhận login browser thật/AI model/TLS/máy thật.
+- Chỉ frontend/tests/docs thay đổi; không migration/DB write/account/config/dependency. Đã lưu SCADA_FRONTEND_1.md/context/design note; frontend chưa commit, dừng review.

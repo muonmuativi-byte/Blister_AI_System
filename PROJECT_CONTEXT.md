@@ -2,7 +2,17 @@
 
 Cập nhật: 2026-09-10 (Asia/Saigon).
 
-## Trạng thái mới nhất — Promote MAIN database (2026-09-10)
+## Trạng thái mới nhất — SCADA Frontend 1 (2026-09-10), chưa commit
+
+- Database phase đã chốt/commit docs d8d808e; MAIN blister_ai và Auth hai role PASS, Manager ACK chưa có eligible alarm được chấp nhận không blocker.
+- Đã triển khai Login + shell cố định + HOME bằng HTML/CSS/JS. Navigation 7 mục theo yêu cầu phase mới; 6 trang ngoài HOME placeholder. AI panel riêng; chưa ACK/history/chart/control UI.
+- HOME chính dùng /snapshot cho Machine/Production/Vision/Active Alarm; /machine-runs cùng collection bổ sung current machine run. AI gửi run_id của snapshot. Auth reuse login→me/logout.
+- STALE/OFFLINE/UNKNOWN không giữ số live: speed —, RUN/servo UNKNOWN; production và vision giữ dưới nhãn lịch sử có thời điểm. Alarm đã lưu không bị tự clear. Source SIMULATION độc lập freshness.
+- Python 88 PASS; JS 21 PASS; syntax/pip/diff PASS. Browser Login thật + API401 PASS; HOME fixture session + snapshot MAIN read-only, không Auth bypass trên server. Layout 1366x768 và 1920x1080 không overflow với dữ liệu kiểm tra, chat scroll riêng, 0 pageerror.
+- Chưa browser login với account thật/UI mới hoặc Ollama/TLS/thiết bị thật. Không DB write/migration/config/dependency/runtime backend đổi. Backend local 127.0.0.1:8000 đang phục vụ để review; PID/log ignored trong .runtime.
+- Bàn giao Documentation/SCADA_FRONTEND_1.md, ảnh .runtime/scada-home-1366.png và scada-home-1920.png (LAYOUT REVIEW fixture). Dừng chưa commit frontend, không Phase 2.
+
+## Mốc Promote MAIN database (2026-09-10)
 
 - MAIN blister_ai đã migration 001→006 bằng framework chuẩn; ledger checksum PASS. Trước đó backup custom format đã xác minh: Database_Backup/blister_ai_pre_scada_20260910_084135+0700.dump, 246830 bytes; ngoài Git.
 - Legacy public giữ nguyên fingerprint/dữ liệu/schema: alarm_history 565, machine_data 8515, production_data 101, vision_result 103. Không xóa/reset/backfill lịch sử giả.

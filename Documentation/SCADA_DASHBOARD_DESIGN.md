@@ -577,3 +577,7 @@ Các phần phụ thuộc phải làm cùng nhau: alarm UI đầy đủ phụ th
 - Observer được xuất dữ liệu mình có quyền đọc là đề xuất mặc định; cần thống nhất nếu muốn chỉ Manager xuất.
 - Độ phân giải màn hình vận hành, thời hạn session/retention, SMTP/người nhận, đơn vị tag và ngưỡng thiết bị thật chưa được xác minh. Các giá trị này không cản việc duyệt kiến trúc nhưng phải chốt trước triển khai chức năng tương ứng.
 - Thiết kế này không chứng minh hệ thống đã sẵn sàng vận hành máy thật. Trước hết cần hoàn tất nền code đang dở, sau đó nghiệm thu mô phỏng và tích hợp thiết bị theo từng bước.
+
+## Cập nhật triển khai Frontend 1 — 2026-09-10
+
+Theo yêu cầu phase mới đã được người dùng xác định: chỉ Login + shell + HOME; navigation HOME/OVERVIEW/PRODUCTION/VISION/EVENTS/ALARMS/HISTORY, AI panel trong HOME. Không gộp Production/Vision; chưa trang AI riêng, chưa chart hoặc ACK UI. Nguồn dữ liệu HOME và kiểm chứng thực tế xem SCADA_FRONTEND_1.md; các API /api/v1 và chức năng tương lai trong thiết kế phía trên vẫn là đề xuất, không được coi đã triển khai.
