@@ -13,9 +13,10 @@ function validCount(v) { return Number.isSafeInteger(v) && v >= 0; }
 function sourceLabel(v) { return ['SIMULATION','REAL'].includes(v) ? v : 'UNKNOWN'; }
 function navigate(page) {
     if (!pages.includes(page)) return;
-    for (const name of ['home','overview','production','vision']) byId(name+'-page').hidden = page !== name;
-    byId('placeholder-page').hidden = ['home','overview','production','vision'].includes(page);
+    for (const name of ['home','overview','production','vision','events','alarms']) byId(name+'-page').hidden = page !== name;
+    byId('placeholder-page').hidden = ['home','overview','production','vision','events','alarms'].includes(page);
     text('placeholder-title', page.toUpperCase());
+    historyNavigate(page);
     for (const p of pages) {
         if (p === page) byId('nav-' + p).setAttribute('aria-current', 'page');
         else byId('nav-' + p).removeAttribute('aria-current');
@@ -304,6 +305,7 @@ async function askAI() {
 
 function showLogin(message) {
     authGeneration++; authUser=null; csrfToken=null; snapshotData=null;
+    resetHistoryUI();
     byId('scada-shell').hidden=true; byId('login-panel').hidden=false;
     byId('ai-chat-window').replaceChildren(); byId('aiQuestion').value='';
     byId('login-password').value=''; text('auth-user',''); text('auth-role','');
@@ -312,7 +314,11 @@ function showLogin(message) {
 function acceptSession(data) {
     if (!data?.user || !['OBSERVER','MANAGER'].includes(data.user.role) ||
         typeof data.user.username!=='string' || !/^[a-f0-9]{64}$/.test(data.csrf_token ?? '')) throw new Error('Phiên đăng nhập không hợp lệ.');
+    const changed=authUser && (authUser.id!==data.user.id || authUser.role!==data.user.role);
+    if(changed)resetHistoryUI();
     authUser=data.user; csrfToken=data.csrf_token;
+    syncHistoryRole();
+    if(changed)historyNavigate(historyPage);
     byId('login-panel').hidden=true; byId('scada-shell').hidden=false;
     text('auth-user',authUser.username); badge('auth-role',authUser.role,'info');
 }
@@ -351,6 +357,7 @@ byId('ask-button').addEventListener('click',askAI);
 byId('aiQuestion').addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); askAI(); }
 });
+initHistoryUI();
 restoreSession();
 setInterval(loadDashboard,2000);
 setInterval(refreshMachineAge,500);

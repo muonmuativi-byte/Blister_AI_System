@@ -1,8 +1,18 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-10 (Asia/Saigon).
+Cập nhật: 2026-09-11 (Asia/Saigon).
 
-## Trạng thái mới nhất — SCADA Frontend 2 (2026-09-10), chưa commit
+## Trạng thái mới nhất — SCADA Frontend 3 (2026-09-11), chưa commit
+
+- Repo thực tế D:/Blister_AI_System; baseline Frontend 2 đã commit 4331a097ec21634bd2352fc9dd5291a2b5648d97 và clean trước phase này. Các ghi chú chưa commit ở mốc cũ bên dưới là lịch sử.
+- EVENTS: bộ lọc API, cursor opaque 50 dòng/request, tối đa 500 dòng trên trang; refresh/reset, actor null —, immutable và safe DOM. Observer không chọn AUTH; backend giữ quyền lọc.
+- ALARMS: Active/History riêng, ACK không CLEAR, condition hết freshness thành UNKNOWN. History chỉ các instance đã CLEAR trong 100 instance gần nhất API, không giả pagination.
+- Manager ACK dùng POST có CSRF, không body/actor client, busy/error/refresh; Observer không có ACK. Logout/401/đổi role xóa dữ liệu và vô hiệu response cũ.
+- Python 88 PASS; JS 42 PASS; syntax cả hai JS, pip check và diff check PASS. Browser Events/Alarms 1366x768 và 1920x1080 PASS, không overflow/pageerror; browser session/ACK là fixture cô lập.
+- MAIN blister_ai chỉ đọc: event gateway/machine/connection/AUTH và cursor thật. Không có ACK event trong kết quả truy vấn; không active alarm tại lần đọc. Runtime Manager ACK trên MAIN NOT TESTED: chưa có phiên Manager xác thực trong lượt này. Không lấy fixture làm bằng chứng server Auth/ACK thật.
+- Không ghi MAIN/migration/account/backend/SQL/dependency; không Phase 4. Chi tiết Documentation/SCADA_FRONTEND_3.md; helper/ảnh .runtime ignored. Dừng chưa commit để review.
+
+## Mốc SCADA Frontend 2 (2026-09-10), đã commit 4331a09
 
 - Baseline Frontend 1 đã commit 4d65ed34d4a90e07c9a0a579688869754ec769a9; các ghi chú chưa commit ở mốc cũ là lịch sử.
 - OVERVIEW/PRODUCTION/VISION đã triển khai trong shell/Auth cũ. Overview không fabricate subsystem state: block NOT AVAILABLE, machine tổng/source/freshness và latest result riêng.

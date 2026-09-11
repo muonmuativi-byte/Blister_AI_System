@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blister Pack Inspection &amp; Sorting SCADA System</title>
 <link rel="stylesheet" href="style.css">
+<script src="history-ui.js" defer></script>
 <script src="dashboard.js" defer></script>
 </head>
 <body>
@@ -77,6 +78,23 @@
 <dl><div><dt>Vision status</dt><dd id="vis-status">UNKNOWN</dd></div><div><dt>Product ID</dt><dd id="vis-product" class="mono">—</dd></div><div><dt>Result</dt><dd><span id="vis-result" class="badge unknown">UNKNOWN</span></dd></div><div><dt>Defect type</dt><dd id="vis-defect">—</dd></div><div><dt>Inspection time</dt><dd id="vis-time">—</dd></div><div><dt>Sorted to</dt><dd id="vis-sorted">—</dd></div><div><dt>Recorded at</dt><dd id="vis-recorded">—</dd></div></dl>
 <p class="scope">Không có heartbeat Vision riêng; kết quả kiểm tra không chứng minh camera đang online.</p><p id="vis-time-note" class="scope"></p></section>
 <section class="panel"><h3>INSPECTION SUMMARY</h3><p id="vis-summary-scope" class="scope">Tổng collection đã lưu</p><div class="metric-grid"><div><span>Inspected</span><strong id="vis-total">—</strong></div><div><span>OK</span><strong id="vis-ok">—</strong></div><div><span>NG</span><strong id="vis-ng">—</strong></div><div><span>ERROR</span><strong id="vis-error">—</strong></div><div><span>TIMEOUT</span><strong id="vis-timeout">—</strong></div><div><span>NG rate</span><strong id="vis-ng-rate">—</strong></div></div><h3>DEFECT DISTRIBUTION <span>Số NG theo loại lỗi</span></h3><div id="vis-defects" class="defect-distribution"></div></section></div></section>
+<section id="events-page" class="detail-page" hidden>
+<div class="page-heading"><h2>EVENTS <span>/ Immutable audit history</span></h2><button id="events-refresh" type="button">Refresh</button></div>
+<form id="events-filter" class="panel filter-bar">
+<label>Từ (giờ local)<input id="event-start" type="datetime-local"></label><label>Đến (giờ local)<input id="event-end" type="datetime-local"></label>
+<label>Category<select id="event-category"><option value="">Tất cả</option><option>SYSTEM</option><option>MACHINE</option><option>VISION</option><option>ALARM</option><option id="event-auth-option">AUTH</option><option>REPORT</option></select></label>
+<label>Event type<input id="event-type" maxlength="80" placeholder="VD: MACHINE_RUN_STARTED"></label>
+<label>Source<select id="event-source"><option value="">Tất cả</option><option>SIMULATION</option><option>REAL</option><option>SYSTEM</option></select></label>
+<label>Machine run UUID<input id="event-run" maxlength="36" placeholder="Tất cả phiên"></label>
+<div class="filter-actions"><button id="events-apply" type="submit">Apply</button><button id="events-reset" type="button">Reset</button></div></form>
+<section class="panel table-panel"><h3>EVENT LOG <span>Newest first • 50 dòng / request</span></h3><p id="events-status" class="scope" role="status"></p>
+<div class="table-scroll"><table class="event-table"><thead><tr><th>Time</th><th>Category / Type</th><th>Message</th><th>Source</th><th>User / Actor</th><th>Machine Run</th><th>Collection</th></tr></thead><tbody id="event-rows"></tbody></table></div>
+<div class="table-actions"><span id="event-count" class="scope">0 dòng</span><button id="events-more" type="button" disabled>Load more</button></div></section></section>
+<section id="alarms-page" class="detail-page" hidden><div class="page-heading"><h2>ALARMS <span>/ Condition lifecycle</span></h2><button id="alarms-refresh" type="button">Refresh</button></div>
+<div class="alarm-toolbar"><p id="alarms-scope" class="scope">Chưa có phạm vi alarm</p><p class="scope">ACK = đã thấy • CLEAR = điều kiện hết • ACK không xóa lỗi</p></div>
+<p id="ack-status" role="status"></p><p id="alarms-status" class="scope" role="status"></p>
+<div class="alarm-tables"><section class="panel table-panel"><h3>ACTIVE ALARMS <span id="active-count">—</span></h3><p id="active-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>ACK</th></tr></thead><tbody id="active-rows"></tbody></table></div></section>
+<section class="panel table-panel"><h3>ALARM HISTORY <span>Cleared instances</span></h3><p id="history-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>Cleared At</th></tr></thead><tbody id="history-rows"></tbody></table></div></section></div></section>
 <section id="placeholder-page" class="placeholder" hidden><span class="eyebrow">SCADA WORKSPACE</span><h2 id="placeholder-title"></h2><p>Trang chưa được triển khai trong phase này.</p><p>Không có dữ liệu mô phỏng hiển thị thay thế chức năng.</p><button id="back-home" type="button">← HOME</button></section>
 </main><footer><span id="page-message" role="status">Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.</span><span id="as-of">AS OF —</span></footer>
 </div>

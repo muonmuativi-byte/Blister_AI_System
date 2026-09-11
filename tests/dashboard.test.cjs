@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('dashboard/dashboard.js','utf8');
+const source=fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
 const html=fs.readFileSync('dashboard/index.html','utf8');
 function snapshot() {
  return {run:{id:'collection-1',source:'SIMULATION'},as_of:'2026-09-10T09:00:00Z',
@@ -24,7 +24,7 @@ function harness(initial={}) {
  }
  const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
  const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],now:1000,...initial};
- const context={AbortController,console,setInterval(){},setTimeout(){return 1;},clearTimeout(){},performance:{now:()=>h.now},
+ const context={URLSearchParams,AbortController,console,setInterval(){},setTimeout(){return 1;},clearTimeout(){},performance:{now:()=>h.now},
  document:{getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();}},
  fetch:async(url,options)=>{
   h.calls.push({url,options});
@@ -42,6 +42,19 @@ function harness(initial={}) {
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
   if(url.startsWith('/snapshot?'))return h.pendingScoped ? await h.pendingScoped : response(200,h.scoped ?? {...h.data,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}});
   if(url.startsWith('/machine-runs'))return response(200,h.runs ?? [{id:'machine-1',collection_run_id:'collection-1',status:'ACTIVE'}]);
+  if(url.startsWith('/events?')){
+   if(h.eventPending)return await h.eventPending;
+   const params=new URLSearchParams(url.split('?')[1]);
+   return response(200,params.get('cursor') ? (h.eventNext ?? {items:[],next_cursor:null}) : (h.eventPage ?? {items:[],next_cursor:null}));
+  }
+  if(url.startsWith('/alarms/active'))return response(200,{items:h.activeAlarms ?? [],alarm_scope:{source:'SIMULATION',flow_id:'main'},as_of:'2026-09-10T09:00:00Z'});
+  if(url.startsWith('/alarms/history'))return response(200,{items:h.alarmHistory ?? [],alarm_scope:{source:'SIMULATION',flow_id:'main'},as_of:'2026-09-10T09:00:00Z'});
+  if(url.endsWith('/ack')){
+   if(h.ackPending)return await h.ackPending;
+   if(h.ackForbidden)return response(403,{});
+   for(const a of h.activeAlarms ?? []){a.acknowledged_at='2026-09-10T09:00:01Z';a.acknowledged_by='user-1';a.state='ACTIVE_ACKNOWLEDGED';}
+   return response(200,{state:'ACTIVE_ACKNOWLEDGED'});
+  }
   if(url==='/ai-chat'){
    if(h.aiError)throw new Error('AI unavailable');
    return h.pendingAI ? await h.pendingAI : response(200,{answer:h.answer || 'Hello'});
@@ -149,9 +162,9 @@ test('403 is visible and never presented as success',async()=>{
  assert.match(h.e['page-message'].textContent,/không có quyền/);assert.equal(h.e.total.textContent,'—');
 });
 test('navigation placeholders keep fixed shell and no invented data',async()=>{
- const h=harness();await settle();h.e['nav-events'].click();
+ const h=harness();await settle();h.e['nav-history'].click();
  assert.equal(h.e['home-page'].hidden,true);assert.equal(h.e['placeholder-page'].hidden,false);
- assert.equal(h.e['placeholder-title'].textContent,'EVENTS');assert.equal(h.e['nav-events'].attributes['aria-current'],'page');
+ assert.equal(h.e['placeholder-title'].textContent,'HISTORY');assert.equal(h.e['nav-history'].attributes['aria-current'],'page');
  h.e['back-home'].click();assert.equal(h.e['home-page'].hidden,false);
 });
 test('AI literal rendering, pinned collection and concurrent send guard',async()=>{
@@ -289,4 +302,106 @@ test('fresh collection poll cannot renew cached production freshness during a sl
  assert.equal(h.e['prod-total'].textContent,'—');
  finish({ok:true,status:200,json:async()=>({...snapshot(),product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}})});
  await pending;
+});
+
+function eventItem(id='event-1') {
+ return {event_id:id,timestamp:'2026-09-10T09:00:00Z',category:'SYSTEM',event_type:'GATEWAY_STARTED',source:'SIMULATION',message:'Gateway started',actor_name:null,actor_id:null,machine_run_id:null,collection_run_id:'collection-1'};
+}
+function alarmItem(extra={}) {
+ return {alarm_instance_id:'alarm-1',code:'PLC_ALARM',description:'Alarm condition',source:'SIMULATION',severity:'CRITICAL',
+ state:'ACTIVE_UNACKNOWLEDGED',condition_quality:'KNOWN',last_observed_at:'2026-09-10T09:00:00Z',raised_at:'2026-09-10T09:00:00Z',
+ acknowledged_at:null,acknowledged_by:null,cleared_at:null,...extra};
+}
+test('Events render newest API order, null actor and literal XSS messages',async()=>{
+ const e=eventItem();e.message='<img src=x onerror=alert(1)>';
+ const h=harness({eventPage:{items:[e],next_cursor:null}});await settle();await h.c.loadEvents();
+ const row=h.e['event-rows'].children[0];assert.equal(row.children[2].textContent,e.message);
+ assert.equal(row.children[4].textContent,'—');assert.equal(row.children[3].children[0].textContent,'SIMULATION');
+});
+test('Events filters use API time/category/type/source/run and opaque cursor',async()=>{
+ const h=harness({eventPage:{items:[eventItem()],next_cursor:'opaque+/='},eventNext:{items:[eventItem('event-2')],next_cursor:null}});await settle();
+ h.e['event-category'].value='MACHINE';h.e['event-type'].value='MACHINE_RUN_STARTED';h.e['event-source'].value='SIMULATION';
+ h.e['event-run'].value='12345678-1234-1234-1234-123456789abc';
+ h.e['event-start'].value='2026-09-10T08:00';await h.c.applyEvents({preventDefault(){}});
+ await h.c.loadEvents(true);
+ const req=h.state.calls.filter(c=>c.url.startsWith('/events?')).at(-1);const params=new URLSearchParams(req.url.split('?')[1]);
+ assert.equal(params.get('cursor'),'opaque+/=');assert.equal(params.get('limit'),'50');assert.equal(params.get('category'),'MACHINE');
+ assert.equal(params.get('start'),new Date('2026-09-10T08:00').toISOString());
+ assert.equal(params.get('machine_run_id'),h.e['event-run'].value);assert.equal(h.e['event-rows'].children.length,2);
+ assert.equal(h.e['events-more'].disabled,true);
+ h.e['events-reset'].click();await settle();assert.equal(h.e['event-category'].value,'');
+ assert.equal(h.state.calls.filter(c=>c.url.startsWith('/events?')).at(-1).url,'/events?limit=50');
+});
+test('Events empty/error and invalid ranges are explicit',async()=>{
+ const h=harness();await settle();await h.c.loadEvents();assert.match(h.e['events-status'].textContent,/Không có event/);
+ h.e['event-start'].value='2026-09-11T00:00';h.e['event-end'].value='2026-09-10T00:00';
+ const before=h.state.calls.length;await h.c.applyEvents({preventDefault(){}});assert.equal(h.state.calls.length,before);
+ h.state.fail=true;await h.c.loadEvents();assert.match(h.e['events-status'].textContent,/Không tải được/);
+ assert.equal(h.e['event-rows'].children.length,0);
+});
+test('Events stale filter response cannot overwrite new results',async()=>{
+ const h=harness();await settle();let finish;
+ h.state.eventPending=new Promise(resolve=>finish=resolve);const pending=h.c.loadEvents();
+ h.state.eventPending=null;h.state.eventPage={items:[eventItem('new')],next_cursor:null};await h.c.loadEvents();
+ finish({ok:true,status:200,json:async()=>({items:[eventItem('old')],next_cursor:'old'})});await pending;
+ assert.equal(h.e['event-rows'].children.length,1);assert.equal(h.e['events-more'].disabled,true);
+});
+test('Alarms active acknowledged stays active, cleared only in history',async()=>{
+ const acked=alarmItem({state:'ACTIVE_ACKNOWLEDGED',acknowledged_at:'2026-09-10T09:01:00Z',acknowledged_by:'manager-id'});
+ const cleared=alarmItem({alarm_instance_id:'cleared',state:'CLOSED',cleared_at:'2026-09-10T09:02:00Z',acknowledged_at:'2026-09-10T09:01:00Z'});
+ const h=harness({activeAlarms:[acked],alarmHistory:[acked,cleared]});await settle();await h.c.loadAlarms();
+ assert.equal(h.e['active-rows'].children.length,1);assert.equal(h.e['history-rows'].children.length,1);
+ assert.equal(h.e['active-rows'].children[0].children[1].children[0].textContent,'ACTIVE_ACKNOWLEDGED');
+ assert.match(h.e['active-rows'].children[0].children[1].children[1].textContent,/ACK ≠ CLEAR/);
+ assert.equal(h.e['history-rows'].children[0].children[1].children[0].textContent,'CLOSED');
+});
+test('Manager ACK uses session CSRF no actor body, refreshes and preserves active',async()=>{
+ const h=harness({role:'MANAGER',activeAlarms:[alarmItem()],alarmHistory:[alarmItem()]});await settle();await h.c.loadAlarms();
+ assert.equal(h.e['active-rows'].children[0].children[7].children.length,1);
+ await h.c.acknowledgeAlarm('alarm-1');
+ const req=h.state.calls.find(c=>c.url==='/alarms/alarm-1/ack');
+ assert.equal(req.options.method,'POST');assert.equal(req.options.body,undefined);assert.equal(req.options.headers['X-CSRF-Token'],'a'.repeat(64));
+ assert.equal(h.e['active-rows'].children.length,1);assert.equal(h.e['active-rows'].children[0].children[7].textContent,'Đã ACK');
+ assert.ok(h.state.calls.filter(c=>c.url.startsWith('/alarms/history')).length>=2);
+ await h.c.acknowledgeAlarm('alarm-1');assert.equal(h.state.calls.filter(c=>c.url.endsWith('/ack')).length,1);
+});
+test('Observer has no ACK action or request; backend403 is visible for Manager',async()=>{
+ const h=harness({activeAlarms:[alarmItem()]});await settle();await h.c.loadAlarms();
+ assert.equal(h.e['active-rows'].children[0].children[7].children.length,0);
+ await h.c.acknowledgeAlarm('alarm-1');assert.ok(!h.state.calls.some(c=>c.url.endsWith('/ack')));
+ h.state.role='MANAGER';await h.c.restoreSession();await settle();await h.c.loadAlarms();h.state.ackForbidden=true;
+ await h.c.acknowledgeAlarm('alarm-1');assert.match(h.e['ack-status'].textContent,/không có quyền/);
+ assert.equal(h.e['active-rows'].children[0].children[7].children[0].disabled,false);
+});
+test('ACK loading disables repeat send and error permits safe retry',async()=>{
+ const h=harness({role:'MANAGER',activeAlarms:[alarmItem()]});await settle();await h.c.loadAlarms();let finish;
+ h.state.ackPending=new Promise(resolve=>finish=resolve);const pending=h.c.acknowledgeAlarm('alarm-1');
+ assert.equal(h.e['active-rows'].children[0].children[7].children[0].disabled,true);
+ await h.c.acknowledgeAlarm('alarm-1');assert.equal(h.state.calls.filter(c=>c.url.endsWith('/ack')).length,1);
+ finish({ok:false,status:503,json:async()=>({})});await pending;
+ assert.match(h.e['ack-status'].textContent,/chưa được xác nhận/);assert.equal(h.e['active-rows'].children[0].children[7].children[0].disabled,false);
+});
+test('Alarm severity unknown/empty/error and XSS safe fields',async()=>{
+ const h=harness();await settle();await h.c.loadAlarms();assert.match(h.e['active-empty'].textContent,/Không có active/);
+ const attack='<svg onload=alert(1)>';
+ h.state.activeAlarms=[alarmItem({description:attack,severity:'WARNING',acknowledged_by:attack})];await h.c.loadAlarms();
+ assert.equal(h.e['active-rows'].children[0].children[0].children[0].className,'badge warning');
+ assert.equal(h.e['active-rows'].children[0].children[2].children[0].textContent,attack);
+ h.state.activeAlarms=[alarmItem({severity:'NORMAL'})];await h.c.loadAlarms();
+ assert.equal(h.e['active-rows'].children[0].children[0].children[0].textContent,'UNKNOWN');
+ h.state.fail=true;await h.c.loadAlarms();assert.equal(h.e['active-count'].textContent,'—');
+ assert.equal(h.e['active-rows'].children.length,0);assert.match(h.e['active-empty'].textContent,/Không đọc được/);
+});
+test('role downgrade clears AUTH history, cursor and ACK controls',async()=>{
+ const h=harness({role:'MANAGER',eventPage:{items:[{...eventItem(),category:'AUTH'}],next_cursor:'manager-cursor'},activeAlarms:[alarmItem()]});
+ await settle();await h.c.loadEvents();await h.c.loadAlarms();
+ h.state.role='OBSERVER';await h.c.restoreSession();await settle();
+ assert.equal(h.e['event-rows'].children.length,0);assert.equal(h.e['events-more'].disabled,true);
+ assert.equal(h.e['event-auth-option'].disabled,true);
+});
+test('event response after logout does not restore history',async()=>{
+ const h=harness();await settle();let finish;
+ h.state.eventPending=new Promise(resolve=>finish=resolve);const pending=h.c.loadEvents();await h.c.logoutUser();
+ finish({ok:true,status:200,json:async()=>({items:[eventItem()],next_cursor:'old'})});await pending;
+ assert.equal(h.e['event-rows'].children.length,0);
 });

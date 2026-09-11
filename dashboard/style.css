@@ -48,3 +48,21 @@ th{position:sticky;top:0;background:#eaf0f5;color:#37536b}th:nth-child(2){width:
 .defect-distribution{overflow:auto;max-height:35vh}.defect-row{display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid #e1e7ed;padding:10px 0;font-size:13px;overflow-wrap:anywhere}
 @media(max-width:1400px){.overview-flow{gap:4px}.process-block{padding:12px 4px}.process-block h4{font-size:10px}.metric-grid{gap:10px;margin:12px 0}.metric-grid strong{font-size:22px}.detail-page{gap:10px}.telemetry-strip{gap:10px}}
 @media(max-width:1100px){.overview-flow{flex-wrap:wrap}.process-block{flex-basis:20%}.vision-detail-grid{grid-template-columns:1fr}.telemetry-strip{grid-template-columns:repeat(3,1fr)}.detail-page{height:auto;min-height:100%}.table-scroll{max-height:400px}}
+
+/* Event history and condition lifecycle stay separate. */
+.filter-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 16px}
+.filter-bar label{font-size:11px;color:#52697b}.filter-bar input,.filter-bar select{margin-top:5px;font-size:12px;padding:7px;height:33px}
+select{font:inherit;border:1px solid #a6b4c2;background:white;color:#203044;width:100%;border-radius:2px}
+.filter-actions{display:flex;gap:8px;grid-column:1/-1;justify-content:flex-end}
+.table-actions{display:flex;justify-content:space-between;align-items:center;padding-top:10px}
+.event-table{min-width:1150px}.event-table th:nth-child(2){width:17%}.event-table th:nth-child(3){width:25%}
+.event-table th:nth-child(1){width:12%}.event-table th:nth-child(4){width:9%}
+.event-table td:nth-child(2),.alarm-table td:nth-child(2){font-family:Arial,sans-serif}
+.cell-secondary{display:block;font-size:10px;color:#647586;margin-top:5px;overflow-wrap:anywhere}
+.alarm-toolbar{display:flex;justify-content:space-between;gap:20px}
+.alarm-tables{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:12px;min-height:0;flex:1}
+.alarm-tables .panel{min-height:0}.alarm-table{min-width:1200px;font-size:11px}
+.alarm-table th:nth-child(1){width:8%}.alarm-table th:nth-child(2){width:16%}.alarm-table th:nth-child(3){width:22%}
+.alarm-table th:nth-child(4){width:9%}.alarm-table td{padding:9px}.alarm-table button{font-size:11px;padding:6px 10px}
+#ack-status{font-size:12px;color:#225c87;min-height:16px}
+@media(max-width:1100px){.filter-bar{grid-template-columns:repeat(2,1fr)}.alarm-tables{grid-template-rows:350px 350px}}

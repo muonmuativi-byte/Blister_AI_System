@@ -236,3 +236,13 @@ Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Obs
 - No-active/stale/offline không fake số live, Production không lẫn collection totals; scoped timer không bị poll mới gia hạn sai. DOM an toàn cả product/defect.
 - Python88/JS31 PASS, syntax/pip/diff PASS. Browser 1366/1920 cả ba trang PASS, không pageerror, table bounded; MAIN read-only và fixture browser rõ ràng, không login user thật trong lượt này.
 - Không DB write/migration/credential/control/thiết bị thật, không Phase3. Lưu SCADA_FRONTEND_2/context; chưa commit để review.
+
+
+## SCADA Frontend 3 — 2026-09-11, chưa commit
+
+- Baseline Frontend2 4331a09 đã commit, working tree clean. Thay Events/Alarms placeholder bằng hai trang dùng API hiện có, không backend/schema đổi.
+- Events: filter đúng API, cursor opaque 50/request, cap 500; safe DOM, actor null, AUTH theo role. Alarms: Active/History riêng theo flow, history cleared trong 100 instance API, condition UNKNOWN khi stale, ACK không CLEAR.
+- Manager ACK không gửi actor, có CSRF/busy/retry/error/refresh; Observer không request ACK. Logout/401/role change loại bỏ response và dữ liệu cũ.
+- Python88/JS42 PASS, syntax hai JS/pip/diff PASS. Browser Events/Alarms 1366/1920 PASS; MAIN read-only event/cursor thật, browser session/ACK fixture riêng; unauthenticated HTTP401 thật PASS.
+- Runtime Manager ACK MAIN NOT TESTED vì chưa có authenticated Manager session, active=0 lúc đọc; không SQL demo/đổi domain. Không ghi MAIN blister_ai, migration, account, dependency hoặc thiết bị thật.
+- Bàn giao SCADA_FRONTEND_3.md/context, helpers/ảnh ignored .runtime; dừng chưa commit, không Phase4.
