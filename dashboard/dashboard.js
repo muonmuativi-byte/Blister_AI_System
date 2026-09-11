@@ -359,6 +359,7 @@ byId('aiQuestion').addEventListener('keydown',event=>{
 });
 initHistoryUI();
 initRunHistory();
+initExports();
 restoreSession();
 setInterval(loadDashboard,2000);
 setInterval(refreshMachineAge,500);

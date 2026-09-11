@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="history-ui.js" defer></script>
 <script src="run-history.js" defer></script>
+<script src="exports.js" defer></script>
 <script src="dashboard.js" defer></script>
 </head>
 <body>
@@ -80,7 +81,7 @@
 <p class="scope">Không có heartbeat Vision riêng; kết quả kiểm tra không chứng minh camera đang online.</p><p id="vis-time-note" class="scope"></p></section>
 <section class="panel"><h3>INSPECTION SUMMARY</h3><p id="vis-summary-scope" class="scope">Tổng collection đã lưu</p><div class="metric-grid"><div><span>Inspected</span><strong id="vis-total">—</strong></div><div><span>OK</span><strong id="vis-ok">—</strong></div><div><span>NG</span><strong id="vis-ng">—</strong></div><div><span>ERROR</span><strong id="vis-error">—</strong></div><div><span>TIMEOUT</span><strong id="vis-timeout">—</strong></div><div><span>NG rate</span><strong id="vis-ng-rate">—</strong></div></div><h3>DEFECT DISTRIBUTION <span>Số NG theo loại lỗi</span></h3><div id="vis-defects" class="defect-distribution"></div></section></div></section>
 <section id="events-page" class="detail-page" hidden>
-<div class="page-heading"><h2>EVENTS <span>/ Immutable audit history</span></h2><button id="events-refresh" type="button">Refresh</button></div>
+<div class="page-heading"><h2>EVENTS <span>/ Immutable audit history</span></h2><div class="export-actions"><span id="events-export-status" class="scope" role="status"></span><button id="events-export" type="button" disabled>Export Excel</button><button id="events-refresh" type="button">Refresh</button></div></div>
 <form id="events-filter" class="panel filter-bar">
 <label>Từ (giờ local)<input id="event-start" type="datetime-local"></label><label>Đến (giờ local)<input id="event-end" type="datetime-local"></label>
 <label>Category<select id="event-category"><option value="">Tất cả</option><option>SYSTEM</option><option>MACHINE</option><option>VISION</option><option>ALARM</option><option id="event-auth-option">AUTH</option><option>REPORT</option></select></label>
@@ -88,16 +89,16 @@
 <label>Source<select id="event-source"><option value="">Tất cả</option><option>SIMULATION</option><option>REAL</option><option>SYSTEM</option></select></label>
 <label>Machine run UUID<input id="event-run" maxlength="36" placeholder="Tất cả phiên"></label>
 <div class="filter-actions"><button id="events-apply" type="submit">Apply</button><button id="events-reset" type="button">Reset</button></div></form>
-<section class="panel table-panel"><h3>EVENT LOG <span>Newest first • 50 dòng / request</span></h3><p id="events-status" class="scope" role="status"></p>
+<section class="panel table-panel"><h3>EVENT LOG <span>Newest first • 50 dòng / request • Export theo bộ lọc đã Apply</span></h3><p id="events-status" class="scope" role="status"></p>
 <div class="table-scroll"><table class="event-table"><thead><tr><th>Time</th><th>Category / Type</th><th>Message</th><th>Source</th><th>User / Actor</th><th>Machine Run</th><th>Collection</th></tr></thead><tbody id="event-rows"></tbody></table></div>
 <div class="table-actions"><span id="event-count" class="scope">0 dòng</span><button id="events-more" type="button" disabled>Load more</button></div></section></section>
-<section id="alarms-page" class="detail-page" hidden><div class="page-heading"><h2>ALARMS <span>/ Condition lifecycle</span></h2><button id="alarms-refresh" type="button">Refresh</button></div>
+<section id="alarms-page" class="detail-page" hidden><div class="page-heading"><h2>ALARMS <span>/ Condition lifecycle</span></h2><div class="export-actions"><span id="alarms-export-status" class="scope" role="status"></span><button id="alarms-export" type="button" disabled>Export Excel</button><button id="alarms-refresh" type="button">Refresh</button></div></div>
 <div class="alarm-toolbar"><p id="alarms-scope" class="scope">Chưa có phạm vi alarm</p><p class="scope">ACK = đã thấy • CLEAR = điều kiện hết • ACK không xóa lỗi</p></div>
 <p id="ack-status" role="status"></p><p id="alarms-status" class="scope" role="status"></p>
 <div class="alarm-tables"><section class="panel table-panel"><h3>ACTIVE ALARMS <span id="active-count">—</span></h3><p id="active-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>ACK</th></tr></thead><tbody id="active-rows"></tbody></table></div></section>
 <section class="panel table-panel"><h3>ALARM HISTORY <span>Cleared instances</span></h3><p id="history-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>Cleared At</th></tr></thead><tbody id="history-rows"></tbody></table></div></section></div></section>
 <section id="history-page" class="detail-page" hidden>
-<div class="page-heading"><h2>HISTORY <span>/ Recorded machine runs • Không phải LIVE</span></h2><button id="runs-refresh" type="button">Refresh</button></div>
+<div class="page-heading"><h2>HISTORY <span>/ Recorded machine runs • Export selected run • Không phải LIVE</span></h2><div class="export-actions"><span id="history-export-status" class="scope" role="status"></span><button id="history-export" type="button" disabled>Export Excel</button><button id="runs-refresh" type="button">Refresh</button></div></div>
 <form id="runs-filter" class="panel run-filter"><label>From — Start time (giờ local)<input id="runs-start" type="datetime-local"></label><label>To — Start time (giờ local)<input id="runs-end" type="datetime-local"></label><button type="submit">Apply</button><button id="runs-reset" type="button">Reset</button></form>
 <p id="runs-status" class="scope" role="status">Chưa tải machine run.</p>
 <div class="run-workspace"><section class="panel table-panel run-list"><h3>MACHINE RUNS <span>Newest first • Tối đa 100</span></h3><div class="table-scroll"><table class="run-table"><thead><tr><th>Chọn / Start</th><th>End</th><th>Status / Duration</th><th>Source</th><th>End Reason / Collection</th></tr></thead><tbody id="run-rows"></tbody></table></div></section>

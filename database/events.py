@@ -1,4 +1,5 @@
 """Append-only events, transactional producers and bounded history reads. No network I/O."""
+from contextlib import nullcontext
 import base64
 import hashlib
 import json
@@ -93,7 +94,7 @@ def filter_digest(query):
     return hashlib.sha256(json.dumps(values,sort_keys=True).encode('utf-8')).hexdigest()
 
 
-def list_events(*, include_auth=True, **filters):
+def list_events(*, include_auth=True, _cursor=None, **filters):
     query = EventQuery(**filters)  # Also validate internal callers, before opening a DB connection.
     boundary = None
     digest = filter_digest(query) + (':all' if include_auth else ':operational')
@@ -116,7 +117,7 @@ def list_events(*, include_auth=True, **filters):
         clauses.append('(timestamp,event_id)<(%s,%s::uuid)')
         params.extend((boundary.timestamp,str(boundary.event_id)))
     where = ' WHERE '+' AND '.join(clauses) if clauses else ''
-    with transaction(readonly=True) as cur:
+    with (nullcontext(_cursor) if _cursor is not None else transaction(readonly=True)) as cur:
         cur.execute('SELECT '+SELECT_COLUMNS+' FROM blister.events'+where+
                     ' ORDER BY timestamp DESC,event_id DESC LIMIT %s',(*params,query.limit+1))
         rows = cur.fetchall()

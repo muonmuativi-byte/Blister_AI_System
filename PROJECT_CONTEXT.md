@@ -2,7 +2,16 @@
 
 Cập nhật: 2026-09-11 (Asia/Saigon).
 
-## Trạng thái mới nhất — SCADA Frontend 4 (2026-09-11), MAIN smoke PASS
+## Trạng thái mới nhất — Phase 5 Excel export (2026-09-11), chưa commit
+
+- Frontend4 đã commit a16c388, bắt đầu Phase5 clean. Ba GET /exports/history.xlsx, /exports/events.xlsx, /exports/alarms.xlsx authenticated; bytes backend tạo trong memory bằng openpyxl==3.1.5 (dependency mới), không workbook từ DOM.
+- History selected run: Summary/Products/Telemetry, aggregate reuse snapshot, full products/normalized samples cùng transaction readonly. Events: bộ lọc đã Apply, cursor backend và role policy; Alarms: pinned collection/flow, Active và cleared History limit100 như UI.
+- Cap10000 products/samples/events; vượt cap trả413, không truncate. Datetime UTC, percentages numeric, unknown —; text cells chống formula injection, không metadata/raw payload/credential. Không schema/migration/Email/chart mới.
+- MAIN export PASS: History SIMULATION ENDED có1 product/2 samples khớp SQL, Events75/AlarmHistory72. MAIN chỉ đọc; auth fixture trong test process, không session/account DB write.
+- Python100/JS53 PASS, syntax/pip/diff PASS. Render/view6 sheets PASS. Browser download3 trang 1366x768 PASS, filename/bytes khớp workbook MAIN; session/API fixture cô lập, không login end-to-end thật.
+- .runtime chứa XLSX/helper/ảnh/log ignored. Backend local được mở lại phục vụ UI. Chi tiết Documentation/EXCEL_REPORT_EXPORT.md. Dừng chưa commit, không Email phase.
+
+## Mốc SCADA Frontend 4 (2026-09-11), đã commit a16c388
 
 - Repo D:/Blister_AI_System; Frontend 3 đã commit d101b26, working tree clean trước phase này. Các ghi chú chưa commit ở mốc cũ là lịch sử.
 - HISTORY: danh sách tối đa 100 machine runs newest first, From/To lọc started_at ở backend, chọn run để đọc snapshot scoped. Summary toàn run, products tối đa 10 gần nhất; không pagination giả.

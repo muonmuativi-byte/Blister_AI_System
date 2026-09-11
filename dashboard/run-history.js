@@ -1,5 +1,5 @@
 // Bounded historical reads, independent from live telemetry and its freshness timer.
-let runList = [], runFilters = {}, selectedRun = null;
+let runList = [], runFilters = {}, selectedRun = null, runExportReady = false;
 let runListRevision = 0, runDetailRevision = 0;
 const historyMetrics = ['total','ok','ng','error','timeout','ok-rate','ng-rate','pending','sorted','mismatch'];
 function runState(run) { return ['ACTIVE','ENDED','INTERRUPTED'].includes(run?.status) ? run.status : 'UNKNOWN'; }
@@ -7,7 +7,7 @@ function runDuration(run) {
     return runState(run)==='ENDED' && Number.isFinite(run.duration_seconds) && run.duration_seconds>=0 ? run.duration_seconds+' s' : '—';
 }
 function clearRunDetail(message='Chọn một machine run.') {
-    runDetailRevision++; selectedRun=null;
+    runDetailRevision++; selectedRun=null;runExportReady=false;refreshExportButtons();
     text('hist-status',message);text('hist-id',null);text('hist-times',null);badge('hist-source','UNKNOWN');
     for(const key of historyMetrics)text('hist-'+key,null);
     byId('hist-products').replaceChildren();
@@ -152,7 +152,7 @@ async function selectHistoryRun(id) {
             cell(row,inspectionTime(p));cellBadge(row,sourceLabel(p.source),'info');body.appendChild(row);
         }
         text('hist-product-note',data.products.length ? data.products.length+' kết quả gần nhất • API giới hạn 10, chưa hỗ trợ pagination; không phải toàn bộ products.' : 'Run chưa có product đã hoàn tất.');
-        renderHistoryCharts(data,run);
+        renderHistoryCharts(data,run);runExportReady=true;refreshExportButtons();
     }catch(error) {
         if(revision!==runDetailRevision || generation!==authGeneration)return;
         clearRunDetail('Không tải được selected run: '+error.message);renderRunList();

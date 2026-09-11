@@ -263,3 +263,12 @@ Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Obs
 - PostgreSQL sẵn sàng, MAIN blister_ai xác nhận read-only. API ASGI thật + isolated auth fixture: 38 runs, 4 filter checks và summary/products đối chiếu SQL cả 38 PASS.
 - Browser MAIN payload 1366/1920 PASS; ENDED selection, ACTIVE/ENDED/INTERRUPTED, source SIMULATION, OK/NG distribution và 1 inspection point đúng; không JS error/overflow. MAIN không có empty-products run, offline regression đã PASS; không chèn dữ liệu demo.
 - Không sửa runtime source trong lượt chốt, không DB write/migration/FakePLC/login-session DB. Cập nhật tài liệu, diff check PASS; commit Phase4 theo phê duyệt, không Excel.
+
+
+## Phase 5 — Excel Report / Export, 2026-09-11, chưa commit
+
+- Thêm backend-generated XLSX History/Events/Alarms và ba download buttons; reuse snapshot/EventQuery/list_events/list_alarms, readonly repeatable transaction. Không workbook DOM, không aggregate/schema/Auth redesign.
+- Scope: selected run (full results/telemetry bounded10000), applied Events filters/role, alarm flow + cleared limit100. Workbook typed UTC/rates, headers/freeze/filter, text-only runtime strings; metadata/raw payload secret omitted. openpyxl3.1.5 mới.
+- MAIN readonly export PASS: History1 product/2 telemetry khớp SQL; Events75, AlarmHistory72. Không data/session DB write. Đã xem6 sheet render; browser3 downloads1366 PASS, filename và bytes khớp workbook MAIN, error/retry đúng, no pageerror.
+- Python100/JS53 PASS; syntax/pip/diff PASS. Runtime/test browser dùng isolated auth fixtures, chưa Microsoft Excel desktop hoặc session thật end-to-end. Giữ cap rõ ràng, không silently truncate.
+- Cập nhật EXCEL_REPORT_EXPORT.md/context; artifacts .runtime ignored. Dừng chưa commit, không Email/schedule/PDF/control.

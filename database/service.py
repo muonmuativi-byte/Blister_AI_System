@@ -1,5 +1,6 @@
 """One repeatable-read snapshot for dashboard, API and AI."""
 from datetime import datetime, timezone
+from contextlib import nullcontext
 from database.connection import transaction
 from core.settings import STALE_SECONDS
 from database.alarms import read_instances
@@ -24,18 +25,21 @@ def list_machine_runs(collection_run_id=None, *, start=None, end=None):
               AND (%s::timestamptz IS NULL OR started_at <= %s::timestamptz)
             ORDER BY started_at DESC,id DESC LIMIT 100""",
             (str(collection_run_id) if collection_run_id else None,) * 2 + (start,start,end,end))
-        result = []
-        for row in cur.fetchall():
-            item = dict(zip(('id','collection_run_id','source','flow_id','started_at','ended_at',
-                             'status','end_reason','last_seen_at'), (str(row[0]),str(row[1]),*row[2:])))
-            # Never extrapolate live duration or report an interruption as an observed STOP.
-            item['duration_seconds'] = ((row[5]-row[4]).total_seconds() if row[6]=='ENDED' else None)
-            result.append(item)
-        return result
+        return [machine_run_record(row) for row in cur.fetchall()]
 
 
-def snapshot(run_id=None, machine_run_id=None):
-    with transaction(readonly=True) as cur:
+def machine_run_record(row):
+    item = dict(zip(('id','collection_run_id','source','flow_id','started_at','ended_at',
+                     'status','end_reason','last_seen_at'), (str(row[0]),str(row[1]),*row[2:])))
+    # Interrupted/active duration must never be presented as an observed STOP interval.
+    item['duration_seconds'] = ((row[5]-row[4]).total_seconds() if row[6]=='ENDED' else None)
+    return item
+
+
+def snapshot(run_id=None, machine_run_id=None, *, _cursor=None, _product_limit=10):
+    if type(_product_limit) is not int or not 1 <= _product_limit <= 10001:
+        raise ValueError('Invalid internal product read limit')
+    with (nullcontext(_cursor) if _cursor is not None else transaction(readonly=True)) as cur:
         if machine_run_id is not None:
             cur.execute('SELECT collection_run_id FROM blister.machine_runs WHERE id=%s', (str(machine_run_id),))
             parent = cur.fetchone()
@@ -92,10 +96,10 @@ def snapshot(run_id=None, machine_run_id=None):
         cur.execute('SELECT id,timestamp,code,description,severity,event FROM blister.alarm_events WHERE run_id=%s ORDER BY id DESC LIMIT 20',(rid,))
         events = [{**dict(zip(('id','timestamp','alarm_code','description','severity','event'),r)),
                    'source':run['source']} for r in cur.fetchall()]
-        cur.execute("""SELECT p.id,p.timestamp,p.result,p.sorted_to,p.payload,p.sample_id,s.machine_run_id
+        cur.execute(f"""SELECT p.id,p.timestamp,p.result,p.sorted_to,p.payload,p.sample_id,s.machine_run_id
             FROM blister.products p JOIN blister.samples s ON s.id=p.sample_id
             WHERE p.run_id=%s AND (%s::uuid IS NULL OR s.machine_run_id=%s::uuid)
-            ORDER BY p.timestamp DESC,p.id DESC LIMIT 10""", (rid,product_scope[1],product_scope[1]))
+            ORDER BY p.timestamp DESC,p.id DESC LIMIT {_product_limit}""", (rid,product_scope[1],product_scope[1]))
         products = [{**r[4], 'product_id':r[0], 'timestamp':r[1], 'result':r[2], 'sorted_to':r[3],
                      'inspection_timestamp':r[4].get('timestamp'), 'source':run['source'],
                      'sample_id':str(r[5]), 'machine_run_id':str(r[6]) if r[6] else None,
@@ -126,9 +130,9 @@ def empty_snapshot():
             'vision_status':{'total_checked':0,'pending_count':0,'OK':0,'NG':0,'ERROR':0,'TIMEOUT':0,'defects':{},'sorted_count':0,'sort_mismatch':0,'OK_rate_percent':None,'NG_rate_percent':None}}
 
 
-def list_alarms(run_id=None, active_only=True):
+def list_alarms(run_id=None, active_only=True, *, _cursor=None):
     """Flow-scoped instances; collection selects the flow, not the lifetime of an alarm."""
-    with transaction(readonly=True) as cur:
+    with (nullcontext(_cursor) if _cursor is not None else transaction(readonly=True)) as cur:
         if run_id is None:
             cur.execute('SELECT id,name,source,started_at,ended_at,flow_id FROM blister.runs ORDER BY started_at DESC LIMIT 1')
         else:

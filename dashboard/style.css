@@ -78,3 +78,5 @@ select{font:inherit;border:1px solid #a6b4c2;background:white;color:#203044;widt
 .history-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.history-chart{min-height:210px;font-size:12px}.history-chart svg{display:block;width:100%;height:220px}.history-chart svg text{font:12px Arial,sans-serif;fill:#304b61}
 .history-chart [tabindex]:focus{outline:2px solid #286d9a}.chart-note{font-size:11px;line-height:1.6;margin-top:6px;overflow-wrap:anywhere}
 @media(max-width:1400px){.run-workspace{grid-template-columns:minmax(340px,0.8fr) minmax(0,1.6fr)}}
+
+.export-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}.export-actions [role=status]{max-width:300px;overflow-wrap:anywhere;text-align:right;font-size:11px}

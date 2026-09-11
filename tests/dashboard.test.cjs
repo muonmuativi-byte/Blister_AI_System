@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('dashboard/run-history.js','utf8')+'\n'+fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
+const source=fs.readFileSync('dashboard/exports.js','utf8')+'\n'+fs.readFileSync('dashboard/run-history.js','utf8')+'\n'+fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
 const html=fs.readFileSync('dashboard/index.html','utf8');
 function snapshot() {
  return {run:{id:'collection-1',source:'SIMULATION'},as_of:'2026-09-10T09:00:00Z',
@@ -21,11 +21,13 @@ function harness(initial={}) {
   addEventListener(type,handler){this[type]=handler;}
   setAttribute(k,v){this.attributes[k]=v;}
   removeAttribute(k){delete this.attributes[k];}
+  click(){if(this.download)h.downloads.push(this.download);}
+  remove(){}
  }
  const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
- const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],now:1000,...initial};
- const context={URLSearchParams,AbortController,console,setInterval(){},setTimeout(){return 1;},clearTimeout(){},performance:{now:()=>h.now},
- document:{getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();},createElementNS(){return new Element();}},
+ const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],downloads:[],now:1000,...initial};
+ const context={URL:{createObjectURL(){return 'blob:test';},revokeObjectURL(){}},URLSearchParams,AbortController,console,setInterval(){},setTimeout(){return 1;},clearTimeout(){},performance:{now:()=>h.now},
+ document:{body:new Element(),getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();},createElementNS(){return new Element();}},
  fetch:async(url,options)=>{
   h.calls.push({url,options});
   if(h.fail)throw new Error('Offline');
@@ -37,6 +39,11 @@ function harness(initial={}) {
   }
   if(!h.authenticated)return response(401,{detail:'Login required'});
   if(h.forbidden===url)return response(403,{});
+  if(url.startsWith('/exports/')) {
+   if(h.exportPending)return await h.exportPending;
+   if(h.exportStatus)return response(h.exportStatus,{detail:'Export failed'});
+   return {ok:true,status:200,headers:{get(key){return key==='content-type' ? (h.exportType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') : 'attachment; filename="Blister_backend_name.xlsx"';}},blob:async()=>({size:123})};
+  }
   if(url==='/auth/me')return response(200,session);
   if(url==='/auth/logout'){h.authenticated=false;return response(200,{});}
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
@@ -494,5 +501,45 @@ test('History pending selection is invalidated by reset and logout',async()=>{
   if(action==='reset')await h.c.loadRunHistory();else h.c.showLogin('Logged out');
   resolve({ok:true,status:200,json:async()=>historicalSnapshot()});await pending;
   assert.equal(h.e['hist-total'].textContent,'—');assert.equal(h.e['hist-products'].children.length,0);
+ }
+});
+
+
+test('Excel History downloads only selected run with response filename and no workbook data upload',async()=>{
+ const h=harness({runs:[historicalRun()],scoped:historicalSnapshot()});await settle();
+ assert.equal(h.e['history-export'].disabled,true);
+ await h.c.loadRunHistory();await h.c.selectHistoryRun('machine-1');await h.c.downloadReport('history');
+ assert.deepEqual(h.state.downloads,['Blister_backend_name.xlsx']);
+ const req=h.state.calls.find(c=>c.url.startsWith('/exports/'));
+ assert.equal(req.url,'/exports/history.xlsx?machine_run_id=machine-1');assert.equal(req.options.body,undefined);
+ assert.equal(req.options.credentials,'same-origin');assert.match(h.e['history-export-status'].textContent,/Đã tải/);
+});
+test('Excel Events uses applied filters without cursor or draft inputs; Alarms pins displayed collection',async()=>{
+ const h=harness();await settle();h.e['event-category'].value='MACHINE';h.e['event-source'].value='SIMULATION';
+ await h.c.applyEvents({preventDefault(){}});h.e['event-category'].value='AUTH';await h.c.downloadReport('events');
+ const req=h.state.calls.find(c=>c.url.startsWith('/exports/events'));
+ const q=new URLSearchParams(req.url.split('?')[1]);assert.equal(q.get('category'),'MACHINE');assert.equal(q.get('source'),'SIMULATION');assert.equal(q.has('cursor'),false);
+ await h.c.loadAlarms();await h.c.downloadReport('alarms');assert.ok(h.state.calls.some(c=>c.url==='/exports/alarms.xlsx?run_id=collection-1'));
+});
+test('Excel loading prevents duplicate download, shows errors and validates content type',async()=>{
+ const h=harness();await settle();await h.c.loadEvents();
+ let resolve;h.state.exportPending=new Promise(r=>resolve=r);const work=h.c.downloadReport('events');
+ assert.equal(h.e['events-export'].disabled,true);await h.c.downloadReport('events');
+ assert.equal(h.state.calls.filter(c=>c.url.startsWith('/exports/')).length,1);
+ resolve({ok:false,status:413,json:async()=>({detail:'Too many rows'})});await work;
+ assert.match(h.e['events-export-status'].textContent,/Too many rows/);assert.equal(h.e['events-export'].disabled,false);
+ h.state.exportPending=null;h.state.exportType='text/html';await h.c.downloadReport('events');
+ assert.equal(h.state.downloads.length,0);assert.match(h.e['events-export-status'].textContent,/không phải workbook/);
+ h.state.exportStatus=403;await h.c.downloadReport('events');assert.match(h.e['events-export-status'].textContent,/không có quyền/);
+});
+test('Excel expired session returns Login; late download cannot survive logout or changed scope',async()=>{
+ const h=harness();await settle();await h.c.loadEvents();h.state.exportStatus=401;await h.c.downloadReport('events');
+ assert.equal(h.e['login-panel'].hidden,false);assert.equal(h.state.downloads.length,0);
+ for(const mode of ['logout','filter']) {
+  const h=harness();await settle();await h.c.loadEvents();let resolve;
+  h.state.exportPending=new Promise(r=>resolve=r);const pending=h.c.downloadReport('events');
+  if(mode==='logout')h.c.showLogin('logout');else {h.e['event-category'].value='SYSTEM';await h.c.applyEvents({preventDefault(){}});}
+  resolve({ok:true,status:200,headers:{get:()=> 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},blob:async()=>({})});await pending;
+  assert.equal(h.state.downloads.length,0);
  }
 });

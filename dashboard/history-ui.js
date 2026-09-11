@@ -3,6 +3,7 @@ let historyPage = 'home';
 let eventRevision = 0, eventBusy = false, eventRows = [], eventCursor = null, eventFilters = {};
 let alarmRevision = 0, alarmBusy = false, alarmActive = [], alarmHistory = [], alarmReadAt = 0, alarmAsOf = null;
 let ackBusy = false;
+let eventExportReady=false, alarmExportReady=false, alarmExportRun=null;
 function cell(row, value, secondary) {
     const td=document.createElement('td');
     td.textContent=value == null || value === '' ? '—' : String(value);
@@ -17,6 +18,7 @@ function cellBadge(row, value, tone='unknown') {
 }
 function historySource(source) { return ['REAL','SIMULATION','SYSTEM'].includes(source) ? source : 'UNKNOWN'; }
 function resetHistoryUI() {
+    resetExportUI();eventExportReady=false;alarmExportReady=false;alarmExportRun=null;
     resetRunHistory();
     eventRevision++; alarmRevision++; eventBusy=false; alarmBusy=false;
     eventRows=[]; eventCursor=null; eventFilters={}; alarmActive=[]; alarmHistory=[];
@@ -69,14 +71,14 @@ function renderEvents() {
         body.appendChild(row);
     }
     text('event-count',eventRows.length+' dòng');
-    byId('events-more').disabled=eventBusy || !eventCursor || eventRows.length>=500;
+    byId('events-more').disabled=eventBusy || !eventCursor || eventRows.length>=500;refreshExportButtons();
 }
 async function loadEvents(more=false) {
     if(!authUser || (more && (eventBusy || !eventCursor || eventRows.length>=500)))return;
     const revision=++eventRevision, generation=authGeneration;
     const params=new URLSearchParams({...eventFilters,limit:'50'});
     if(more)params.set('cursor',eventCursor);
-    else {eventRows=[];eventCursor=null;renderEvents();}
+    else {eventRows=[];eventCursor=null;eventExportReady=false;renderEvents();}
     eventBusy=true;byId('events-more').disabled=true;text('events-status','Đang tải event…');
     try{
         const data=await requestJSON('/events?'+params.toString());
@@ -85,7 +87,7 @@ async function loadEvents(more=false) {
             data.items.some(e=>!e || typeof e.event_id!=='string' || typeof e.message!=='string'))throw new Error('Event response không hợp lệ.');
         const seen=new Set(eventRows.map(e=>e.event_id));
         eventRows=(more ? [...eventRows,...data.items.filter(e=>!seen.has(e.event_id))] : data.items).slice(0,500);
-        eventCursor=data.next_cursor ?? null;
+        eventCursor=data.next_cursor ?? null;eventExportReady=true;
         text('events-status',!eventRows.length ? 'Không có event phù hợp.' : eventRows.length>=500 ?
             'Đã hiển thị 500 dòng. Thu hẹp bộ lọc hoặc Refresh để đọc lại.' : 'Lịch sử immutable • Newest first • Không tự cập nhật khi đang đọc trang.');
         renderEvents();
@@ -137,7 +139,7 @@ async function loadAlarms() {
     const revision=++alarmRevision,generation=authGeneration;
     const rid=snapshotData?.run?.id;
     const suffix=rid ? '?run_id='+encodeURIComponent(rid) : '';
-    alarmBusy=true;byId('alarms-refresh').disabled=true;text('alarms-status','Đang tải active/history…');renderAlarmRows();
+    alarmExportReady=false;refreshExportButtons();alarmBusy=true;byId('alarms-refresh').disabled=true;text('alarms-status','Đang tải active/history…');renderAlarmRows();
     const start=performance.now();
     try{
         const [active,history]=await Promise.all([requestJSON('/alarms/active'+suffix),requestJSON('/alarms/history'+suffix)]);
@@ -147,7 +149,7 @@ async function loadAlarms() {
         alarmActive=active.items;
         // History API returns the latest 100 instances, including active ones.
         alarmHistory=history.items.filter(a=>a.cleared_at!=null);
-        alarmReadAt=start; alarmAsOf=active.as_of;
+        alarmReadAt=start; alarmAsOf=active.as_of;alarmExportRun=rid ?? null;alarmExportReady=!!rid;
         text('active-count',alarmActive.length+' active');
         text('active-empty',alarmActive.length ? '' : 'Không có active alarm được lưu trong phạm vi này; không xác nhận máy NORMAL.');
         text('history-empty',(alarmHistory.length ? '' : 'Chưa có cleared alarm trong kết quả. ')+'Chỉ các instance đã CLEAR trong tối đa 100 instance gần nhất của API.');
@@ -160,7 +162,7 @@ async function loadAlarms() {
         text('active-empty','Không đọc được active alarms.');text('history-empty','Không đọc được history.');
         text('alarms-status',error.message);renderAlarmRows();
     }finally{
-        if(revision===alarmRevision){alarmBusy=false;byId('alarms-refresh').disabled=false;renderAlarmRows();}
+        if(revision===alarmRevision){alarmBusy=false;byId('alarms-refresh').disabled=false;renderAlarmRows();refreshExportButtons();}
     }
 }
 async function acknowledgeAlarm(id) {
