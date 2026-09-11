@@ -2,7 +2,16 @@
 
 Cập nhật: 2026-09-11 (Asia/Saigon).
 
-## Trạng thái mới nhất — Phase 5 Excel export (2026-09-11), chưa commit
+## Trạng thái mới nhất — Phase 6 Email Notification (2026-09-11), chưa commit
+
+- Bắt đầu clean tại 6ba0f46 (Excel export). Thêm notifications/ worker riêng, đọc RAISED từ alarm_events/instances; mặc định CRITICAL, WARNING opt-in. Không hook SMTP vào Gateway/FastAPI, không đổi schema/API/frontend/dependency.
+- Chống gửi lặp bằng transition unique + cursor; một lần thử SMTP/instance, không retry. Startup/restart bỏ backlog/old active alarms. Advisory lock riêng giới hạn một worker/DB. Không ACK/CLEAR/generic event email.
+- Config environment, opt-in, TLS và timeout; .env.example placeholders, .env không đổi. Message ghi SIMULATION/REAL/UNKNOWN; không raw payload/credential. --check chỉ trạng thái config, chưa có frontend worker heartbeat.
+- Python113/JS53 PASS; syntax/pip/diff PASS. Email mock tests xác nhận dedup/error/timeout và alarm ACK vẫn hoạt động khi SMTP chờ/lỗi. Không gửi email thật; local --check DISABLED.
+- MAIN read-only query/lock smoke BLOCKED ở connect (OperationalError, SQLSTATE null); chưa xác minh SQL/advisory lock trên PostgreSQL thật. Không DB write/migration/data/session/FakePLC.
+- Giới hạn: không delivery ledger, không gửi bù downtime/failure, SMTP_ACCEPTED không bảo đảm inbox; cursor chưa bảo đảm không bỏ sót khi nhiều producer commit lệch thứ tự. Chi tiết cấu hình/lệnh worker và smoke: Documentation/EMAIL_NOTIFICATION.md. Dừng chưa commit, không Final AI/E2E.
+
+## Mốc Phase 5 Excel export (2026-09-11), đã commit 6ba0f46
 
 - Frontend4 đã commit a16c388, bắt đầu Phase5 clean. Ba GET /exports/history.xlsx, /exports/events.xlsx, /exports/alarms.xlsx authenticated; bytes backend tạo trong memory bằng openpyxl==3.1.5 (dependency mới), không workbook từ DOM.
 - History selected run: Summary/Products/Telemetry, aggregate reuse snapshot, full products/normalized samples cùng transaction readonly. Events: bộ lọc đã Apply, cursor backend và role policy; Alarms: pinned collection/flow, Active và cleared History limit100 như UI.

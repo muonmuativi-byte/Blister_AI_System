@@ -272,3 +272,12 @@ Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Obs
 - MAIN readonly export PASS: History1 product/2 telemetry khớp SQL; Events75, AlarmHistory72. Không data/session DB write. Đã xem6 sheet render; browser3 downloads1366 PASS, filename và bytes khớp workbook MAIN, error/retry đúng, no pageerror.
 - Python100/JS53 PASS; syntax/pip/diff PASS. Runtime/test browser dùng isolated auth fixtures, chưa Microsoft Excel desktop hoặc session thật end-to-end. Giữ cap rõ ràng, không silently truncate.
 - Cập nhật EXCEL_REPORT_EXPORT.md/context; artifacts .runtime ignored. Dừng chưa commit, không Email/schedule/PDF/control.
+
+## Phase 6 — Email Notification, 2026-09-11, chưa commit
+
+- Bắt đầu clean tại Phase5 6ba0f46. Thêm worker notifications riêng, chỉ đọc RAISED committed, mặc định CRITICAL; WARNING opt-in. Không SMTP trong Gateway/FastAPI, không lifecycle/API/frontend/schema/dependency thay đổi.
+- Một lần thử/instance, cursor consume trước SMTP, skip backlog khi restart; notification-only advisory lock chống worker trùng. Lỗi SMTP log mã an toàn, không retry/rollback alarm; ACK/CLEAR và generic events không email.
+- Environment opt-in/TLS/socket timeout; .env.example placeholders, không .env/credential thay đổi. CLI --check, --test một SIMULATION/TEST message, worker terminal riêng. Không thêm trạng thái UI vì chưa heartbeat.
+- Python113/JS53 PASS; syntax/pip/diff PASS. 13 tests mới mock SMTP/DB, gồm concurrent ACK khi SMTP chờ, timeout không rollback. Local config DISABLED; chưa email thật.
+- MAIN read-only smoke query/lock BLOCKED ngay connect (OperationalError, SQLSTATE null), chưa SQL runtime PASS. Không migration/write/reset/history/account/session/FakePLC.
+- Policy best-effort: không replay downtime, không delivery ledger/retry; cursor có thể bỏ sót khi concurrent producers commit lệch ID. Không tuyên bố exactly-once delivery. Bàn giao EMAIL_NOTIFICATION.md/context; dừng chưa commit, không Final AI/E2E.
