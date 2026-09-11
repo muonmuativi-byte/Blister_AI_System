@@ -17,6 +17,7 @@ function cellBadge(row, value, tone='unknown') {
 }
 function historySource(source) { return ['REAL','SIMULATION','SYSTEM'].includes(source) ? source : 'UNKNOWN'; }
 function resetHistoryUI() {
+    resetRunHistory();
     eventRevision++; alarmRevision++; eventBusy=false; alarmBusy=false;
     eventRows=[]; eventCursor=null; eventFilters={}; alarmActive=[]; alarmHistory=[];
     for (const id of ['event-rows','active-rows','history-rows']) byId(id).replaceChildren();
@@ -37,6 +38,7 @@ function historyNavigate(page) {
     if (!authUser) return;
     if (page==='events') loadEvents(false);
     if (page==='alarms') loadAlarms();
+    if (page==='history') loadRunHistory();
 }
 function readEventFilters() {
     const params={};

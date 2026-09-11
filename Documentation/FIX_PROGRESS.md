@@ -246,3 +246,20 @@ Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Obs
 - Python88/JS42 PASS, syntax hai JS/pip/diff PASS. Browser Events/Alarms 1366/1920 PASS; MAIN read-only event/cursor thật, browser session/ACK fixture riêng; unauthenticated HTTP401 thật PASS.
 - Runtime Manager ACK MAIN NOT TESTED vì chưa có authenticated Manager session, active=0 lúc đọc; không SQL demo/đổi domain. Không ghi MAIN blister_ai, migration, account, dependency hoặc thiết bị thật.
 - Bàn giao SCADA_FRONTEND_3.md/context, helpers/ảnh ignored .runtime; dừng chưa commit, không Phase4.
+
+
+## SCADA Frontend 4 — 2026-09-11, chưa commit; MAIN runtime còn chờ
+
+- Frontend3 d101b26 đã commit, bắt đầu clean. HISTORY từ placeholder thành danh sách/select/filter, summary theo machine_run scoped, 10 products, charts OK/NG và inspection time SVG.
+- Thêm start/end read-only cho /machine-runs, filter timezone-aware/inclusive started_at trước limit100; không duplicate aggregate/schema/migration. Không fabricate telemetry/cumulative chưa có API.
+- Historical values độc lập freshness; ACTIVE chưa final, INTERRUPTED không giả STOP/duration. Hai role, safe DOM, empty/error và pending-response guard.
+- Python92/JS49 PASS; syntax/pip/diff PASS. Browser fixture History 1366/1920 PASS, không overflow/pageerror; unauthenticated401 thật PASS.
+- MAIN read-only inspection chưa chạy thành công: port5432 refused, Docker engine chưa sẵn sàng. Đã mở Desktop và backend local; chưa xác minh current_database/history runtime. Không ghi MAIN/reset/migration/account/credential.
+- Bàn giao SCADA_FRONTEND_4.md/context, helpers/ảnh .runtime ignored. Chờ MAIN read-only smoke, dừng chưa commit; không Excel/email phase.
+
+
+## Chốt Frontend 4 MAIN smoke — 2026-09-11
+
+- PostgreSQL sẵn sàng, MAIN blister_ai xác nhận read-only. API ASGI thật + isolated auth fixture: 38 runs, 4 filter checks và summary/products đối chiếu SQL cả 38 PASS.
+- Browser MAIN payload 1366/1920 PASS; ENDED selection, ACTIVE/ENDED/INTERRUPTED, source SIMULATION, OK/NG distribution và 1 inspection point đúng; không JS error/overflow. MAIN không có empty-products run, offline regression đã PASS; không chèn dữ liệu demo.
+- Không sửa runtime source trong lượt chốt, không DB write/migration/FakePLC/login-session DB. Cập nhật tài liệu, diff check PASS; commit Phase4 theo phê duyệt, không Excel.

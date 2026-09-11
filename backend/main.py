@@ -72,8 +72,11 @@ def runs():
     return list_runs()
 
 @monitoring.get('/machine-runs')
-def machine_runs(collection_run_id: UUID | None=None):
-    return list_machine_runs(collection_run_id)
+def machine_runs(collection_run_id: UUID | None=None, start: datetime | None=None, end: datetime | None=None):
+    try:
+        return list_machine_runs(collection_run_id, start=start, end=end)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail='Invalid machine run time range') from exc
 
 @monitoring.get('/snapshot')
 def get_snapshot(run_id: UUID | None=None, machine_run_id: UUID | None=None):

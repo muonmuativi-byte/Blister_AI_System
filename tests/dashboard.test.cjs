@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
+const source=fs.readFileSync('dashboard/run-history.js','utf8')+'\n'+fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
 const html=fs.readFileSync('dashboard/index.html','utf8');
 function snapshot() {
  return {run:{id:'collection-1',source:'SIMULATION'},as_of:'2026-09-10T09:00:00Z',
@@ -25,7 +25,7 @@ function harness(initial={}) {
  const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
  const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],now:1000,...initial};
  const context={URLSearchParams,AbortController,console,setInterval(){},setTimeout(){return 1;},clearTimeout(){},performance:{now:()=>h.now},
- document:{getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();}},
+ document:{getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();},createElementNS(){return new Element();}},
  fetch:async(url,options)=>{
   h.calls.push({url,options});
   if(h.fail)throw new Error('Offline');
@@ -161,9 +161,9 @@ test('403 is visible and never presented as success',async()=>{
  const h=harness();await settle();h.state.forbidden='/snapshot';await h.c.loadDashboard();
  assert.match(h.e['page-message'].textContent,/không có quyền/);assert.equal(h.e.total.textContent,'—');
 });
-test('navigation placeholders keep fixed shell and no invented data',async()=>{
+test('History navigation keeps fixed shell and no invented data',async()=>{
  const h=harness();await settle();h.e['nav-history'].click();
- assert.equal(h.e['home-page'].hidden,true);assert.equal(h.e['placeholder-page'].hidden,false);
+ assert.equal(h.e['home-page'].hidden,true);assert.equal(h.e['placeholder-page'].hidden,true);assert.equal(h.e['history-page'].hidden,false);
  assert.equal(h.e['placeholder-title'].textContent,'HISTORY');assert.equal(h.e['nav-history'].attributes['aria-current'],'page');
  h.e['back-home'].click();assert.equal(h.e['home-page'].hidden,false);
 });
@@ -206,9 +206,9 @@ test('in-flight snapshot cannot restore data after logout',async()=>{
  await h.c.logoutUser();finish({ok:true,status:200,json:async()=>snapshot()});await pending;
  assert.equal(h.e['scada-shell'].hidden,true);assert.equal(h.e.total.textContent,'—');
 });
-test('HTML uses unique IDs, no charts/remote scripts; AI has dedicated scroll area',()=>{
+test('HTML uses unique IDs and local scripts; AI has dedicated scroll area',()=>{
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
- for(const m of source.matchAll(/(?:byId|text|badge)\('([^']+)'/g)){if(!['nav-','prod-','vis-'].includes(m[1]))assert.ok(ids.includes(m[1]),m[1]);}
+ for(const m of source.matchAll(/(?:byId|text|badge)\('([^']+)'/g)){if(!['nav-','prod-','vis-','hist-'].includes(m[1]))assert.ok(ids.includes(m[1]),m[1]);}
  assert.doesNotMatch(html,/<script[^>]+https:|canvas|onclick=/);
  const css=fs.readFileSync('dashboard/style.css','utf8');assert.match(css,/#ai-chat-window\{[^}]*overflow-y:auto/);
 });
@@ -404,4 +404,95 @@ test('event response after logout does not restore history',async()=>{
  h.state.eventPending=new Promise(resolve=>finish=resolve);const pending=h.c.loadEvents();await h.c.logoutUser();
  finish({ok:true,status:200,json:async()=>({items:[eventItem()],next_cursor:'old'})});await pending;
  assert.equal(h.e['event-rows'].children.length,0);
+});
+
+function historicalRun(status='ENDED') {
+ return {id:'machine-1',collection_run_id:'collection-1',source:'SIMULATION',status,
+ started_at:'2026-09-10T09:00:00Z',ended_at:status==='ACTIVE'?null:'2026-09-10T09:01:00Z',
+ duration_seconds:status==='ENDED'?60:null,end_reason:status==='ENDED'?'STOP':null};
+}
+function historicalSnapshot() {
+ const data=snapshot();data.current_machine.status='STALE';
+ data.product_scope={collection_run_id:'collection-1',machine_run_id:'machine-1'};
+ data.vision_status.pending_count=2;
+ data.products=['OK','NG','ERROR','TIMEOUT'].map((result,i)=>({product_id:'id-'+i,result,source:'SIMULATION',
+ collection_run_id:'collection-1',machine_run_id:'machine-1',defect_type:'<img src=x onerror=alert(1)>',
+ sorted_to:'UNKNOWN',inspection_time:i===3?null:i,inspection_timestamp:'2026-09-10T09:00:0'+i+'Z',timestamp:'2026-09-10T09:00:0'+i+'Z'}));
+ return data;
+}
+test('History list and selection work for both roles, retaining historical values despite stale live data',async()=>{
+ for(const role of ['MANAGER','OBSERVER']) {
+  const h=harness({role,runs:[historicalRun()],scoped:historicalSnapshot()});await settle();
+  h.c.navigate('history');await settle();assert.equal(h.e['run-rows'].children.length,1);
+  await h.c.selectHistoryRun('machine-1');assert.equal(h.e['hist-total'].textContent,'4');
+  assert.equal(h.e['hist-pending'].textContent,'2');assert.equal(h.e['hist-ok-rate'].textContent,'50.00%');
+  for(const id of ['ok','ng','error','timeout'])assert.equal(h.e['hist-'+id].textContent,'1');
+  assert.match(h.e['hist-status'].textContent,/HISTORICAL \/ ENDED/);assert.match(h.e['hist-times'].textContent,/60 s/);
+  assert.equal(h.e['hist-source'].textContent,'SIMULATION');
+  h.state.now+=999999;h.c.refreshMachineAge();assert.equal(h.e['hist-total'].textContent,'4');
+  assert.ok(h.state.calls.some(c=>c.url.includes('run_id=collection-1&machine_run_id=machine-1')));
+ }
+});
+test('History ACTIVE and INTERRUPTED never invent final duration or observed STOP',async()=>{
+ for(const status of ['ACTIVE','INTERRUPTED']) {
+  const h=harness({runs:[historicalRun(status)],scoped:historicalSnapshot()});await settle();
+  await h.c.loadRunHistory();await h.c.selectHistoryRun('machine-1');
+  assert.match(h.e['hist-status'].textContent,new RegExp(status));assert.match(h.e['hist-times'].textContent,/Duration: —/);
+  if(status==='ACTIVE')assert.match(h.e['hist-times'].textContent,/End: —/);
+  else assert.match(h.e['hist-times'].textContent,/không phải STOP/);
+ }
+});
+test('History time filters are sent to backend and reset restores bounded default',async()=>{
+ const h=harness({runs:[]});await settle();
+ h.e['runs-start'].value='2026-09-01T00:00';h.e['runs-end'].value='2026-09-11T00:00';
+ h.e['runs-filter'].submit({preventDefault(){}});await settle();
+ const url=h.state.calls.at(-1).url,q=new URLSearchParams(url.split('?')[1]);
+ assert.equal(q.get('start'),new Date('2026-09-01T00:00').toISOString());
+ assert.equal(q.get('end'),new Date('2026-09-11T00:00').toISOString());
+ assert.match(h.e['runs-status'].textContent,/Không có machine run/);
+ const count=h.state.calls.length;h.e['runs-start'].value='2026-09-12T00:00';h.e['runs-filter'].submit({preventDefault(){}});
+ assert.equal(h.state.calls.length,count);assert.match(h.e['runs-status'].textContent,/From phải/);
+ h.e['runs-reset'].click();await settle();assert.equal(h.state.calls.at(-1).url,'/machine-runs?');
+});
+test('History products and charts map real result values without cumulative or speed inference',async()=>{
+ const data=historicalSnapshot(),h=harness({runs:[historicalRun()],scoped:data});await settle();
+ await h.c.loadRunHistory();await h.c.selectHistoryRun('machine-1');
+ assert.equal(h.e['hist-products'].children.length,4);
+ for(let i=0;i<4;i++) {
+  assert.equal(h.e['hist-products'].children[i].children[2].children[0].textContent,['OK','NG','ERROR','TIMEOUT'][i]);
+  assert.equal(h.e['hist-products'].children[i].children[3].textContent,'<img src=x onerror=alert(1)>');
+ }
+ const mapping=h.c.historyChartData(data);
+ assert.equal(JSON.stringify(mapping.distribution),JSON.stringify([{label:'OK',value:1},{label:'NG',value:1}]));
+ assert.equal(mapping.inspections.length,3);assert.equal(mapping.inspections[0].value,0);
+ assert.ok(mapping.inspections[0].time<mapping.inspections[2].time);
+ assert.equal(h.e['hist-distribution'].children[0].attributes.role,'img');
+ assert.match(h.e['hist-chart-note'].textContent,/không phải benchmark/);
+ assert.match(html,/Speed \/ Production cumulative: NOT AVAILABLE/);
+});
+test('History missing summary and empty products show unknown and empty charts, not invented zero',async()=>{
+ const data=historicalSnapshot();data.vision_status={};data.products=[];
+ const h=harness({runs:[historicalRun()],scoped:data});await settle();await h.c.loadRunHistory();await h.c.selectHistoryRun('machine-1');
+ assert.equal(h.e['hist-total'].textContent,'—');assert.equal(h.e['hist-pending'].textContent,'—');
+ assert.match(h.e['hist-distribution'].textContent,/Chưa có/);assert.match(h.e['hist-inspections'].textContent,/Không có/);
+ assert.match(h.e['hist-product-note'].textContent,/chưa có product/);
+ const mapped=h.c.historyChartData({...data,products:[{inspection_time:-1,timestamp:'invalid'},{inspection_time:null,timestamp:'2026-09-10T00:00:00Z'}]});
+ assert.equal(mapped.inspections.length,0);
+});
+test('History wrong scope fails closed and request errors cannot retain old selected values',async()=>{
+ const data=historicalSnapshot(),h=harness({runs:[historicalRun()],scoped:data});await settle();
+ await h.c.loadRunHistory();await h.c.selectHistoryRun('machine-1');assert.equal(h.e['hist-total'].textContent,'4');
+ data.products[0].machine_run_id='other';await h.c.selectHistoryRun('machine-1');
+ assert.equal(h.e['hist-total'].textContent,'—');assert.match(h.e['hist-status'].textContent,/không khớp/);
+ h.state.fail=true;await h.c.loadRunHistory();assert.equal(h.e['run-rows'].children.length,0);assert.match(h.e['runs-status'].textContent,/Offline/);
+});
+test('History pending selection is invalidated by reset and logout',async()=>{
+ for(const action of ['reset','logout']) {
+  const h=harness({runs:[historicalRun()],scoped:historicalSnapshot()});await settle();await h.c.loadRunHistory();
+  let resolve;h.state.pendingScoped=new Promise(r=>resolve=r);
+  const pending=h.c.selectHistoryRun('machine-1');assert.match(h.e['hist-status'].textContent,/Đang tải/);
+  if(action==='reset')await h.c.loadRunHistory();else h.c.showLogin('Logged out');
+  resolve({ok:true,status:200,json:async()=>historicalSnapshot()});await pending;
+  assert.equal(h.e['hist-total'].textContent,'—');assert.equal(h.e['hist-products'].children.length,0);
+ }
 });

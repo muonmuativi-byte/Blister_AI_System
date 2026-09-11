@@ -66,3 +66,15 @@ select{font:inherit;border:1px solid #a6b4c2;background:white;color:#203044;widt
 .alarm-table th:nth-child(4){width:9%}.alarm-table td{padding:9px}.alarm-table button{font-size:11px;padding:6px 10px}
 #ack-status{font-size:12px;color:#225c87;min-height:16px}
 @media(max-width:1100px){.filter-bar{grid-template-columns:repeat(2,1fr)}.alarm-tables{grid-template-rows:350px 350px}}
+
+/* History has its own scrolling detail area; recorded values never use live freshness. */
+.run-filter{display:flex;align-items:end;gap:12px}.run-filter label{flex:1;font-size:11px}.run-filter input{margin-top:5px;padding:7px}
+.run-workspace{display:grid;grid-template-columns:minmax(340px,0.85fr) minmax(0,1.65fr);gap:12px;min-height:0;flex:1}
+.run-list{min-width:0}.run-table{min-width:650px;font-size:11px}.run-table th:nth-child(2){width:19%}.run-table button{font-size:11px;padding:6px;text-align:left}.run-table tr.selected{background:#dcecf8}
+.run-detail{overflow:auto;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px;padding-right:4px}.run-detail>.panel{flex-shrink:0}
+.run-detail .metric-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.run-detail .metric-grid strong{font-size:21px}
+#hist-id{overflow-wrap:anywhere;margin:9px 0;font-size:12px}#hist-times{line-height:1.7}#hist-ok{color:var(--green)}#hist-ng,#hist-error,#hist-timeout{color:var(--red)}
+.history-products{max-height:260px}.history-products table{min-width:760px}.history-products th:nth-child(2){width:18%}
+.history-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.history-chart{min-height:210px;font-size:12px}.history-chart svg{display:block;width:100%;height:220px}.history-chart svg text{font:12px Arial,sans-serif;fill:#304b61}
+.history-chart [tabindex]:focus{outline:2px solid #286d9a}.chart-note{font-size:11px;line-height:1.6;margin-top:6px;overflow-wrap:anywhere}
+@media(max-width:1400px){.run-workspace{grid-template-columns:minmax(340px,0.8fr) minmax(0,1.6fr)}}

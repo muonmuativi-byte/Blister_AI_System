@@ -5,6 +5,7 @@
 <title>Blister Pack Inspection &amp; Sorting SCADA System</title>
 <link rel="stylesheet" href="style.css">
 <script src="history-ui.js" defer></script>
+<script src="run-history.js" defer></script>
 <script src="dashboard.js" defer></script>
 </head>
 <body>
@@ -95,6 +96,17 @@
 <p id="ack-status" role="status"></p><p id="alarms-status" class="scope" role="status"></p>
 <div class="alarm-tables"><section class="panel table-panel"><h3>ACTIVE ALARMS <span id="active-count">—</span></h3><p id="active-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>ACK</th></tr></thead><tbody id="active-rows"></tbody></table></div></section>
 <section class="panel table-panel"><h3>ALARM HISTORY <span>Cleared instances</span></h3><p id="history-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>Cleared At</th></tr></thead><tbody id="history-rows"></tbody></table></div></section></div></section>
+<section id="history-page" class="detail-page" hidden>
+<div class="page-heading"><h2>HISTORY <span>/ Recorded machine runs • Không phải LIVE</span></h2><button id="runs-refresh" type="button">Refresh</button></div>
+<form id="runs-filter" class="panel run-filter"><label>From — Start time (giờ local)<input id="runs-start" type="datetime-local"></label><label>To — Start time (giờ local)<input id="runs-end" type="datetime-local"></label><button type="submit">Apply</button><button id="runs-reset" type="button">Reset</button></form>
+<p id="runs-status" class="scope" role="status">Chưa tải machine run.</p>
+<div class="run-workspace"><section class="panel table-panel run-list"><h3>MACHINE RUNS <span>Newest first • Tối đa 100</span></h3><div class="table-scroll"><table class="run-table"><thead><tr><th>Chọn / Start</th><th>End</th><th>Status / Duration</th><th>Source</th><th>End Reason / Collection</th></tr></thead><tbody id="run-rows"></tbody></table></div></section>
+<div id="run-detail" class="run-detail">
+<section class="panel"><h3>SELECTED RUN <span id="hist-source" class="badge unknown">UNKNOWN</span></h3><p id="hist-status" class="scope" role="status">Chọn một machine run.</p><p id="hist-id" class="mono">—</p><p id="hist-times" class="scope">—</p><div class="metric-grid"><div><span>Total</span><strong id="hist-total">—</strong></div><div><span>OK</span><strong id="hist-ok">—</strong></div><div><span>NG</span><strong id="hist-ng">—</strong></div><div><span>ERROR</span><strong id="hist-error">—</strong></div><div><span>TIMEOUT</span><strong id="hist-timeout">—</strong></div><div><span>OK rate</span><strong id="hist-ok-rate">—</strong></div><div><span>NG rate</span><strong id="hist-ng-rate">—</strong></div><div><span>Pending</span><strong id="hist-pending">—</strong></div><div><span>Sorted</span><strong id="hist-sorted">—</strong></div><div><span>Sort mismatch</span><strong id="hist-mismatch">—</strong></div></div><p class="scope">Tỷ lệ trên OK + NG • Tổng toàn run từ backend, không suy luận từ Product ID.</p></section>
+<section class="panel"><h3>PRODUCT HISTORY <span>Tối đa 10 kết quả gần nhất</span></h3><p id="hist-product-note" class="scope">Chưa có run được chọn.</p><div class="table-scroll history-products"><table><thead><tr><th>Time</th><th>Product ID</th><th>Result</th><th>Defect</th><th>Sorted To</th><th>Inspection Time</th><th>Source</th></tr></thead><tbody id="hist-products"></tbody></table></div></section>
+<div class="history-charts"><section class="panel"><h3>OK vs NG DISTRIBUTION</h3><div id="hist-distribution" class="history-chart"></div></section><section class="panel"><h3>INSPECTION TIME</h3><div id="hist-inspections" class="history-chart"></div></section></div>
+<p id="hist-chart-note" class="scope">Chọn run để xem biểu đồ.</p><p id="hist-telemetry" class="scope">Speed / Production cumulative: NOT AVAILABLE — API chưa có series theo machine run.</p>
+</div></div></section>
 <section id="placeholder-page" class="placeholder" hidden><span class="eyebrow">SCADA WORKSPACE</span><h2 id="placeholder-title"></h2><p>Trang chưa được triển khai trong phase này.</p><p>Không có dữ liệu mô phỏng hiển thị thay thế chức năng.</p><button id="back-home" type="button">← HOME</button></section>
 </main><footer><span id="page-message" role="status">Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.</span><span id="as-of">AS OF —</span></footer>
 </div>

@@ -9,13 +9,21 @@ def list_runs():
         cur.execute('SELECT id,name,source,started_at,ended_at FROM blister.runs ORDER BY started_at DESC LIMIT 100')
         return [dict(zip(('id','name','source','started_at','ended_at'), (str(r[0]),*r[1:]))) for r in cur.fetchall()]
 
-def list_machine_runs(collection_run_id=None):
+def list_machine_runs(collection_run_id=None, *, start=None, end=None):
+    """At most 100 runs whose start time is inside the inclusive requested range."""
+    for value in (start, end):
+        if value is not None and (not isinstance(value, datetime) or value.utcoffset() is None):
+            raise ValueError('Machine run filters require timezone-aware datetimes')
+    if start is not None and end is not None and start > end:
+        raise ValueError('Start must not be after end')
     with transaction(readonly=True) as cur:
         cur.execute("""SELECT id,collection_run_id,source,flow_id,started_at,ended_at,status,end_reason,last_seen_at
             FROM blister.machine_runs
             WHERE (%s::uuid IS NULL OR collection_run_id=%s::uuid)
+              AND (%s::timestamptz IS NULL OR started_at >= %s::timestamptz)
+              AND (%s::timestamptz IS NULL OR started_at <= %s::timestamptz)
             ORDER BY started_at DESC,id DESC LIMIT 100""",
-            (str(collection_run_id) if collection_run_id else None,) * 2)
+            (str(collection_run_id) if collection_run_id else None,) * 2 + (start,start,end,end))
         result = []
         for row in cur.fetchall():
             item = dict(zip(('id','collection_run_id','source','flow_id','started_at','ended_at',

@@ -2,7 +2,19 @@
 
 Cập nhật: 2026-09-11 (Asia/Saigon).
 
-## Trạng thái mới nhất — SCADA Frontend 3 (2026-09-11), chưa commit
+## Trạng thái mới nhất — SCADA Frontend 4 (2026-09-11), MAIN smoke PASS
+
+- Repo D:/Blister_AI_System; Frontend 3 đã commit d101b26, working tree clean trước phase này. Các ghi chú chưa commit ở mốc cũ là lịch sử.
+- HISTORY: danh sách tối đa 100 machine runs newest first, From/To lọc started_at ở backend, chọn run để đọc snapshot scoped. Summary toàn run, products tối đa 10 gần nhất; không pagination giả.
+- ACTIVE RUN ghi chưa final, INTERRUPTED không có duration suy diễn/STOP giả. Historical summary độc lập freshness live. Source SIMULATION/REAL/UNKNOWN theo backend, DOM an toàn, cả hai role xem được.
+- Charts SVG native, không thư viện mới: OK/NG toàn run từ aggregate; inspection time theo tối đa 10 products. Đơn vị inspection chưa xác minh, không benchmark; cumulative/speed NOT AVAILABLE vì chưa có API series theo machine run.
+- Backend chỉ mở rộng GET /machine-runs với start/end timezone-aware, inclusive theo started_at, validate trước DB. Không endpoint/migration/aggregate/domain mới; API cũ giữ default và shape.
+- Python92/JS49 PASS, syntax/pip/diff PASS. MAIN current_database()=blister_ai, read-only History smoke PASS: 38 runs, bốn filter checks, summary/products SQL đối chiếu đúng cả 38 runs.
+- Browser với MAIN payload + session fixture: completed run, ACTIVE/ENDED/INTERRUPTED, SIMULATION, OK/NG chart và 1 inspection point PASS tại 1366/1920; không JS error/overflow. Không run rỗng trên MAIN, empty-products giữ offline regression PASS; không tạo fixture DB.
+- Auth fixture chỉ trong process ASGI/browser kiểm thử; không session DB write, không login thật. Không MAIN write/migration/reset/FakePLC/credential đổi. Helpers/ảnh .runtime ignored.
+- Chi tiết Documentation/SCADA_FRONTEND_4.md. Phase 4 đã được phê duyệt commit feat: add SCADA history and run analytics; xem Git log để xác nhận hash. Không Excel/email phase.
+
+## Mốc SCADA Frontend 3 (2026-09-11), đã commit d101b26
 
 - Repo thực tế D:/Blister_AI_System; baseline Frontend 2 đã commit 4331a097ec21634bd2352fc9dd5291a2b5648d97 và clean trước phase này. Các ghi chú chưa commit ở mốc cũ bên dưới là lịch sử.
 - EVENTS: bộ lọc API, cursor opaque 50 dòng/request, tối đa 500 dòng trên trang; refresh/reset, actor null —, immutable và safe DOM. Observer không chọn AUTH; backend giữ quyền lọc.

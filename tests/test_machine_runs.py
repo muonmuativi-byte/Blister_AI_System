@@ -341,7 +341,43 @@ class MachineRunApiTests(unittest.TestCase):
         self.assertEqual(items[0]['source'], 'SIMULATION')
         with patch('backend.main.list_machine_runs', return_value=items) as read:
             self.assertIs(machine_runs(None), items)
-        read.assert_called_once_with(None)
+        read.assert_called_once_with(None, start=None, end=None)
         old = [{'id': 'collection', 'name': 'Simulation', 'source': 'SIMULATION', 'started_at': now, 'ended_at': None}]
         with patch('backend.main.list_runs', return_value=old):
             self.assertIs(runs(), old)
+
+
+class MachineRunTimeFilterTests(unittest.TestCase):
+    def test_time_filters_are_parameterized_before_limit_in_readonly_query(self):
+        from unittest.mock import MagicMock
+        start=datetime(2026,9,1,tzinfo=timezone.utc)
+        end=start+timedelta(days=1)
+        collection=uuid4()
+        cursor=MagicMock();cursor.fetchall.return_value=[]
+        with patch('database.service.transaction') as transaction:
+            transaction.return_value.__enter__.return_value=cursor
+            self.assertEqual(list_machine_runs(collection,start=start,end=end),[])
+        transaction.assert_called_once_with(readonly=True)
+        sql,params=cursor.execute.call_args.args
+        self.assertEqual(params,(str(collection),str(collection),start,start,end,end))
+        self.assertIn('started_at >= %s::timestamptz',sql)
+        self.assertIn('started_at <= %s::timestamptz',sql)
+        self.assertIn('ORDER BY started_at DESC,id DESC LIMIT 100',sql)
+
+    def test_invalid_time_range_rejected_before_database_access(self):
+        start=datetime(2026,9,1,tzinfo=timezone.utc)
+        with patch('database.service.transaction') as transaction:
+            for kwargs in ({'start':start.replace(tzinfo=None)}, {'end':start.replace(tzinfo=None)},
+                           {'start':start,'end':start-timedelta(seconds=1)}):
+                with self.assertRaises(ValueError):list_machine_runs(**kwargs)
+            transaction.assert_not_called()
+
+    def test_api_preserves_filters_and_returns_422_for_invalid_range(self):
+        from fastapi import HTTPException
+        start=datetime(2026,9,1,tzinfo=timezone.utc)
+        with patch('backend.main.list_machine_runs',return_value=[]) as read:
+            self.assertEqual(machine_runs(None,start,start),[])
+            read.assert_called_once_with(None,start=start,end=start)
+        with patch('backend.main.list_machine_runs',side_effect=ValueError('invalid')):
+            with self.assertRaises(HTTPException) as caught:machine_runs(None,start,start-timedelta(days=1))
+            self.assertEqual(caught.exception.status_code,422)

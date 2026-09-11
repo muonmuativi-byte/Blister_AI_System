@@ -13,8 +13,8 @@ function validCount(v) { return Number.isSafeInteger(v) && v >= 0; }
 function sourceLabel(v) { return ['SIMULATION','REAL'].includes(v) ? v : 'UNKNOWN'; }
 function navigate(page) {
     if (!pages.includes(page)) return;
-    for (const name of ['home','overview','production','vision','events','alarms']) byId(name+'-page').hidden = page !== name;
-    byId('placeholder-page').hidden = ['home','overview','production','vision','events','alarms'].includes(page);
+    for (const name of ['home','overview','production','vision','events','alarms','history']) byId(name+'-page').hidden = page !== name;
+    byId('placeholder-page').hidden = ['home','overview','production','vision','events','alarms','history'].includes(page);
     text('placeholder-title', page.toUpperCase());
     historyNavigate(page);
     for (const p of pages) {
@@ -358,6 +358,7 @@ byId('aiQuestion').addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); askAI(); }
 });
 initHistoryUI();
+initRunHistory();
 restoreSession();
 setInterval(loadDashboard,2000);
 setInterval(refreshMachineAge,500);

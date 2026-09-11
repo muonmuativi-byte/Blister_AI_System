@@ -119,6 +119,24 @@ class AuthTests(unittest.TestCase):
 
     def audit(self,type): return [e for e in self.db.audit_events.values() if e[2]==type]
 
+    def test_machine_history_time_filter_http_contract_for_both_roles(self):
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock
+        for name in ('observer-test','manager-test'):
+            cookie,_,_=self.sign_in(name)
+            cursor=MagicMock();cursor.fetchall.return_value=[]
+            with patch('database.service.transaction') as transaction:
+                transaction.return_value.__enter__.return_value=cursor
+                status,data,_=self.request('GET','/machine-runs?start=2026-09-01T00:00:00Z&end=2026-09-02T00:00:00Z',cookie=cookie)
+                self.assertEqual((status,data),(200,[]))
+                self.assertEqual(cursor.execute.call_args.args[1][2:],
+                    (datetime(2026,9,1,tzinfo=timezone.utc),)*2+(datetime(2026,9,2,tzinfo=timezone.utc),)*2)
+                transaction.assert_called_once_with(readonly=True)
+            for query in ('start=2026-09-01T00:00:00','start=2026-09-02T00:00:00Z&end=2026-09-01T00:00:00Z','start=invalid'):
+                with patch('database.service.transaction') as transaction:
+                    self.assertEqual(self.request('GET','/machine-runs?'+query,cookie=cookie)[0],422)
+                    transaction.assert_not_called()
+
     def test_hash_is_argon2id_salted_not_plaintext_and_roles_validated(self):
         hashes=[u['password_hash'] for u in self.db.users.values()]
         self.assertNotEqual(hashes[0],hashes[1])
