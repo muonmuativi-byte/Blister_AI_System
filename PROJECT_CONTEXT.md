@@ -1,8 +1,20 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-11 (Asia/Saigon).
+Cập nhật: 2026-09-13 (Asia/Saigon).
 
-## Trạng thái mới nhất — Phase 6 Email Notification (2026-09-11), chưa commit
+## Trạng thái mới nhất — SIMULATION SOFTWARE BASELINE FROZEN
+
+- Đóng gói tài liệu từ source clean `1db8a6c` (Phase 6 đã commit), không sửa source/dependency/.env, không migration/DB write, không chạy lại E2E hoặc regression trong lượt freeze. Git log/tag là căn cứ xác nhận commit đóng băng.
+- MAIN `blister_ai`; FakePLC + SimulatedVision source SIMULATION. Pipeline tới SCADA, Auth, các trang chính, Events/Alarms/History và stop/recovery đã PASS theo evidence. Regression gần nhất từ E2E 13/9: 113 Python / 53 JS PASS; syntax/pip/diff PASS.
+- Manager ACK runtime đã xác nhận đúng principal hieukay, không CLEAR; simulator tự clear rồi vào History. `acknowledged_by`/UI hiện UUID, audit actor_name là hieukay. Observer403/logout giữ bằng chứng Auth/API MAIN trước đó, không tuyên bố đã lặp lại ở final browser checkpoint.
+- Excel feature Phase 5 PASS; file mới final checkpoint **NOT RE-VERIFIED**, không phải feature failure. Email **DISABLED SAFE**, chưa real SMTP smoke. AI transport PASS nhưng nội dung mâu thuẫn/cắt câu là **KNOWN LIMITATION**; chỉ advisory, không machine control.
+- Mitsubishi PLC real và VisionPro/camera real **NOT INTEGRATED**. Không lấy simulation speed/inspection time làm benchmark hoặc địa chỉ/IP lịch sử làm mapping đã xác nhận.
+- Đọc `Documentation/FINAL_SOFTWARE_E2E.md` và `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` trước phiên tiếp. Handoff chỉ rõ runner còn hard-code simulator/source, product_event ngoài abstract interface và các field bắt buộc cần review trước REAL data.
+- Next major phase: **REAL HARDWARE INTEGRATION** — 1. Mitsubishi PLC; 2. VisionPro / camera; 3. Final hardware E2E. Chốt device map/handshake và safety ownership trước khi code; chưa bắt đầu phần cứng trong lượt này.
+
+Các mục dưới đây là lịch sử theo từng phase. Nhận xét “chưa commit”, test totals hoặc trạng thái dịch vụ cũ chỉ đúng tại thời điểm ghi; trạng thái ưu tiên hiện tại là mục freeze và hai tài liệu bàn giao trên.
+
+## Mốc Phase 6 Email Notification (2026-09-11), đã commit 1db8a6c
 
 - Bắt đầu clean tại 6ba0f46 (Excel export). Thêm notifications/ worker riêng, đọc RAISED từ alarm_events/instances; mặc định CRITICAL, WARNING opt-in. Không hook SMTP vào Gateway/FastAPI, không đổi schema/API/frontend/dependency.
 - Chống gửi lặp bằng transition unique + cursor; một lần thử SMTP/instance, không retry. Startup/restart bỏ backlog/old active alarms. Advisory lock riêng giới hạn một worker/DB. Không ACK/CLEAR/generic event email.

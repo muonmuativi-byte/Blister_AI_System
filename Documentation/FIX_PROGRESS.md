@@ -1,5 +1,14 @@
 # Tiến độ sửa — các đợt 1 và 2
 
+## 2026-09-13 — SIMULATION SOFTWARE BASELINE FROZEN
+
+- Đóng gói baseline từ source clean `1db8a6c` theo yêu cầu documentation/commit only. Tạo `FINAL_SOFTWARE_E2E.md`, `HARDWARE_INTEGRATION_HANDOFF.md`; cập nhật PROJECT_CONTEXT. Không sửa source, migration, dependency, .env; không E2E/browser/regression mới hoặc database write ở lượt freeze.
+- Giữ evidence: MAIN blister_ai, simulation pipeline và SCADA/Auth/Events/Alarms/History PASS. Manager ACK đúng principal hieukay, ACK không CLEAR; simulator tự clear. Stop sạch → UNKNOWN/speed ẩn/production historical; restart → collection mới/FRESH/RUN và readback không duplicate bất thường.
+- Regression gần nhất ở E2E 13/9: 113 Python PASS, 53 JS PASS, syntax/pip/diff PASS. Kiểm tra lại riêng Git/documentation diff trước commit; không đổi kết quả cũ thành lần test mới.
+- Excel feature Phase 5 PASS; file mới final checkpoint **NOT RE-VERIFIED**, không dùng workbook timestamp cũ thay bằng chứng. Email **DISABLED SAFE**, không SMTP thật. AI runtime path PASS nhưng nội dung mâu thuẫn/cắt câu là **KNOWN LIMITATION**, chưa sửa và không machine control.
+- Hardware thật **NOT INTEGRATED**; hiện FakePLC/SimulatedVision source SIMULATION. Handoff nêu contract/runner gaps, unknown mapping TBD, các thông tin PLC/handshake/camera cần xác nhận. Không tạo address M/D/X/Y hoặc benchmark máy thật.
+- Next: **REAL HARDWARE INTEGRATION** — Mitsubishi PLC → VisionPro/camera → final hardware E2E. Đây là bước sau, chưa triển khai trong checkpoint này. Commit/tag thực tế xem Git; các mục bên dưới giữ nguyên như lịch sử.
+
 > Bổ sung ràng buộc simulation-first: đã cập nhật AGENTS.md, PROJECT_CONTEXT.md và mục 2.1–2.3 của SCADA_DASHBOARD_DESIGN.md về adapter/normalized contracts, độc lập PLC addresses, source/quality và supervisory control. Đã đối chiếu PLCInterface, VisionInterface, Machine/Inspection: PLC return type và quality model còn cần hoàn thiện. Chỉ cập nhật tài liệu, chưa sửa code hoặc kiểm thử thiết bị.
 
 > Cập nhật sau refactor dở, 2026-09-07: kết quả test bên dưới là mốc lịch sử, không xác nhận phiên bản hiện tại. Backend/gateway đã chuyển một phần sang schema `blister`, nhưng dashboard/tests/migration runtime chưa đồng bộ. Xem phần trạng thái ưu tiên trong `PROJECT_CONTEXT.md`.
