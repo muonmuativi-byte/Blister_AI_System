@@ -1,6 +1,14 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-13 (Asia/Saigon).
+Cập nhật: 2026-09-22 (Asia/Saigon).
+
+## Trạng thái mới nhất — PHASE C1 CLOUDFLARE TUNNEL PREPARATION (chưa commit)
+
+- Baseline simulation đã đóng băng vẫn là commit `08f938223710f19123248ee92b5a33855412b2bc`, tag `simulation-baseline-v1`; working tree sạch trước C1. C1 là chuẩn bị truy cập Web SCADA từ xa sau mốc này, **chưa mở public tunnel hoặc làm C2**.
+- Thêm `deploy/cloudflare/compose.quick-tunnel.yml` dùng image chính thức `cloudflare/cloudflared:latest`, `restart: "no"`, chỉ forward tới `http://host.docker.internal:8000`; không publish port, token, Docker socket, PostgreSQL/Ollama/Gateway/PLC. FastAPI vẫn bind Windows `127.0.0.1:8000`. Tạo launcher `scripts/start_scada_backend.ps1` cho Local/Tunnel, origin process-scoped và proxy trust đúng peer loopback. Hướng dẫn chi tiết: `Documentation/CLOUDFLARE_TUNNEL.md`.
+- Docker Desktop container → FastAPI Windows **PASS**: `GET /` 307, peer thực 127.0.0.1; forwarded HTTPS redirect nội bộ và Host sai 400. Đây không phải Cloudflare public E2E. Compose config **PASS**; PowerShell parser **PASS**, origin validation **15/15 PASS**, môi trường/current directory không đổi trong validation-only.
+- Auth/settings/frontend không sửa: `BLISTER_WEB_ORIGIN` quyết định TrustedHost một hostname, Origin/CSRF chính xác và cookie Secure cho HTTPS; GET có thể hoạt động dù POST/login sai origin. Launcher chỉ tin forwarded headers từ `127.0.0.1`, không wildcard. `/ai-chat` là HTTP JSON request/response: **NO QUICK-TUNNEL SSE BLOCKER DETECTED**.
+- MAIN `blister_ai` không migration/ghi dữ liệu; probe chỉ dùng route `/` không truy vấn DB, backend tạm đã dừng. PUBLIC QUICK TUNNEL, remote HTTPS login/network và cookie thật qua Cloudflare **NOT TESTED — C2**. Không chạy lại E2E/regression lịch sử vì runtime Python/JS/SQL không đổi. Next: **C2 — REAL QUICK TUNNEL VERIFICATION** sau khi user review C1. Mitsubishi PLC và VisionPro/camera thật vẫn **NOT INTEGRATED**.
 
 ## Trạng thái mới nhất — SIMULATION SOFTWARE BASELINE FROZEN
 

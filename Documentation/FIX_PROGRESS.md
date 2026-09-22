@@ -1,5 +1,13 @@
 # Tiến độ sửa — các đợt 1 và 2
 
+## 2026-09-22 — Phase C1 Cloudflare Tunnel Preparation (chưa commit)
+
+- Giữ frozen baseline `08f9382` / tag `simulation-baseline-v1`; Git sạch trước khi bắt đầu. C1 chỉ thêm cấu hình deployment, launcher và tài liệu, không sửa Auth/frontend/backend runtime, SQL, .env, database hay PLC/Vision.
+- `deploy/cloudflare/compose.quick-tunnel.yml`: image chính thức cloudflare/cloudflared, origin `host.docker.internal:8000`, không port/token/socket, `restart: "no"`. `scripts/start_scada_backend.ps1`: Local/Tunnel origin hợp lệ, backend Windows 127.0.0.1:8000, chỉ trust forwarded peer loopback, foreground, không auto-start dịch vụ khác. `Documentation/CLOUDFLARE_TUNNEL.md` mô tả kiến trúc, lệnh tương lai C2 và troubleshooting.
+- Docker → FastAPI loopback **PASS** qua container cô lập (`GET /` 307, Host sai 400, forwarded HTTPS redirect nội bộ); không cần đổi 0.0.0.0/firewall. Compose config **PASS**; PowerShell parser **PASS**; origin validation **15/15 PASS**, validation-only không đổi environment/CWD. `git diff --check` ghi ở final C1 review.
+- `BLISTER_WEB_ORIGIN` xác định TrustedHost một hostname, Origin/CSRF và Secure cookie; runtime hiện hành không cần sửa. `/ai-chat` dùng HTTP JSON, **NO QUICK-TUNNEL SSE BLOCKER DETECTED**. MAIN `blister_ai` không migration/ghi dữ liệu; probe không gọi endpoint DB, backend tạm dừng sạch.
+- PUBLIC QUICK TUNNEL, remote HTTPS, remote login/cookie thật **NOT TESTED — C2**. Regression lịch sử không chạy lại do runtime source không đổi. Next: **C2 — REAL QUICK TUNNEL VERIFICATION** sau review; Mitsubishi PLC/VisionPro thật **NOT INTEGRATED**.
+
 ## 2026-09-13 — SIMULATION SOFTWARE BASELINE FROZEN
 
 - Đóng gói baseline từ source clean `1db8a6c` theo yêu cầu documentation/commit only. Tạo `FINAL_SOFTWARE_E2E.md`, `HARDWARE_INTEGRATION_HANDOFF.md`; cập nhật PROJECT_CONTEXT. Không sửa source, migration, dependency, .env; không E2E/browser/regression mới hoặc database write ở lượt freeze.
