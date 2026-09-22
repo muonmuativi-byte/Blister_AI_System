@@ -1,6 +1,12 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-23 — Phase C2 Real Quick Tunnel Verification (chưa commit)
+## 2026-09-23 — Phase C2.1 SCADA Identity Polish (chưa commit)
+
+- Thêm `dashboard/assets/favicon.svg` tối giản: nền xanh, chấm trắng và hình blister sáu viên; SVG tự co giãn, không dependency/build tool hoặc PNG fallback.
+- `dashboard/index.html` dùng favicon bằng relative static path và title thống nhất `Blister SCADA`; giữ nguyên tên đầy đủ trong UI, không đổi layout/header runtime.
+- Không sửa backend/database/Gateway/Auth/Cloudflare, không migration hoặc feature mới. Cập nhật context/tiến độ và dừng trước commit để review.
+
+## 2026-09-23 — Phase C2 Real Quick Tunnel Verification (đã commit `8007f9b`)
 
 - C1 commit `058e9985fc287dd4acb7bf1e385f0fd71c4e6cab`. Quick Tunnel thật khởi động bằng Compose C1, tạo hostname `*.trycloudflare.com` tạm thời và chỉ forward `host.docker.internal:8000`; FastAPI giữ `127.0.0.1:8000`. Public HTTPS dashboard/static/protected API **PASS**, không Invalid Host/502/mixed-content/console error nghiêm trọng.
 - Observer thật: login, `/auth/me=OBSERVER`, session qua navigation và refresh **PASS**; bảy trang HOME/OVERVIEW/PRODUCTION/VISION/EVENTS/ALARMS/HISTORY đều tải protected API và render SIMULATION. Observer read-only, không có ACK action. Manager thật: login, `/auth/me=MANAGER`, UI role và refresh session **PASS**.

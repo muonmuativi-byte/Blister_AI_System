@@ -2,7 +2,13 @@
 
 Cập nhật: 2026-09-23 (Asia/Saigon).
 
-## Trạng thái mới nhất — PHASE C2 REAL QUICK TUNNEL VERIFICATION (chưa commit)
+## Trạng thái mới nhất — PHASE C2.1 SCADA IDENTITY POLISH (chưa commit)
+
+- Thêm favicon vector `dashboard/assets/favicon.svg`: nền xanh, texture lưới chấm trắng nhẹ và blister sáu viên tương phản cao; không text nhỏ, không dependency/build tool hoặc PNG fallback.
+- Browser tab title đổi từ tên hệ thống dài thành `Blister SCADA`; tên đầy đủ trong login/header giữ nguyên. Không redesign header và không sửa CSS/JavaScript/backend/database/Gateway/Auth/Cloudflare.
+- Phạm vi kiểm chứng: asset SVG hợp lệ, static path/title/link HTML, browser favicon/title, JavaScript regression liên quan và `git diff --check`. Dừng trước commit để review.
+
+## Mốc — PHASE C2 REAL QUICK TUNNEL VERIFICATION (đã commit `8007f9b`)
 
 - C1 đã commit tại `058e9985fc287dd4acb7bf1e385f0fd71c4e6cab`. C2 tạo Quick Tunnel thật bằng container `blister-cloudflared`; chỉ forward Web/FastAPI tới `http://host.docker.internal:8000`. FastAPI vẫn bind `127.0.0.1:8000`; PostgreSQL, Ollama, Gateway và PLC protocol không đi qua tunnel. Hostname ngẫu nhiên `*.trycloudflare.com` là **ephemeral** và không được lưu làm cấu hình lâu dài.
 - Public HTTPS và đường Internet → Cloudflare → cloudflared Docker → FastAPI → SCADA **PASS**. Điện thoại Wi-Fi OFF, 4G/5G ON mở `/dashboard/` đầy đủ: **REMOTE DIFFERENT-NETWORK PASS**. Backend log cũng ghi request từ client IPv6 ngoài mạng, trả protected API 200.
