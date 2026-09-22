@@ -1,6 +1,16 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-22 — Phase C1 Cloudflare Tunnel Preparation (chưa commit)
+## 2026-09-23 — Phase C2 Real Quick Tunnel Verification (chưa commit)
+
+- C1 commit `058e9985fc287dd4acb7bf1e385f0fd71c4e6cab`. Quick Tunnel thật khởi động bằng Compose C1, tạo hostname `*.trycloudflare.com` tạm thời và chỉ forward `host.docker.internal:8000`; FastAPI giữ `127.0.0.1:8000`. Public HTTPS dashboard/static/protected API **PASS**, không Invalid Host/502/mixed-content/console error nghiêm trọng.
+- Observer thật: login, `/auth/me=OBSERVER`, session qua navigation và refresh **PASS**; bảy trang HOME/OVERVIEW/PRODUCTION/VISION/EVENTS/ALARMS/HISTORY đều tải protected API và render SIMULATION. Observer read-only, không có ACK action. Manager thật: login, `/auth/me=MANAGER`, UI role và refresh session **PASS**.
+- TrustedHost public hostname, exact HTTPS Origin/CSRF login và cookie `__Host-scada_session` với Secure/HttpOnly/SameSite=Strict/Path=/ **PASS** theo actual session + server branch; không wildcard/bypass. Có một lần cloudflared QUIC reconnect làm login UI nhận HTML thay JSON; refresh khôi phục nguyên session. Ghi **KNOWN LIMITATION** về độ bền thông báo lỗi khi Quick Tunnel chập chờn, không sửa source C2.
+- Remote điện thoại Wi-Fi OFF, 4G/5G ON mở đầy đủ `/dashboard/`: **DIFFERENT-NETWORK PASS**; backend log có request từ client IPv6 ngoài mạng trả 200.
+- AI qua public HTTPS **PASS transport**: response đơn, dùng context, không machine command. Nội dung suy diễn một số số liệu chưa đúng là known AI quality limitation, không sửa. Authenticated History/Events export qua public session HTTP 200, UI báo tải và filename hợp lệ: **EXCEL TRANSPORT PASS**. In-app Browser không đưa blob ra filesystem để openpyxl mở lại chính artifact C2; Phase 5 đã xác nhận generator/bytes/workbook hợp lệ.
+- PostgreSQL binding `0.0.0.0:5432` và `[::]:5432`: **SECURITY FOLLOW-UP** riêng; tunnel không forward 5432 và C2 không sửa container. MAIN không migration/reset/manual SQL data; Gateway/auth/audit/report có ghi runtime dự kiến.
+- Clean shutdown: logout, Gateway/backend Tunnel dừng, Compose down xóa `blister-cloudflared`; Local launcher HTTP 200 rồi dừng. Runtime Python/JS/SQL unchanged; không chạy lại regression, không commit/tag/push, không C3.
+
+## 2026-09-22 — Phase C1 Cloudflare Tunnel Preparation (đã commit `058e998`)
 
 - Giữ frozen baseline `08f9382` / tag `simulation-baseline-v1`; Git sạch trước khi bắt đầu. C1 chỉ thêm cấu hình deployment, launcher và tài liệu, không sửa Auth/frontend/backend runtime, SQL, .env, database hay PLC/Vision.
 - `deploy/cloudflare/compose.quick-tunnel.yml`: image chính thức cloudflare/cloudflared, origin `host.docker.internal:8000`, không port/token/socket, `restart: "no"`. `scripts/start_scada_backend.ps1`: Local/Tunnel origin hợp lệ, backend Windows 127.0.0.1:8000, chỉ trust forwarded peer loopback, foreground, không auto-start dịch vụ khác. `Documentation/CLOUDFLARE_TUNNEL.md` mô tả kiến trúc, lệnh tương lai C2 và troubleshooting.

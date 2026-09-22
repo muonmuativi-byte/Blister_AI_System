@@ -1,8 +1,19 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-22 (Asia/Saigon).
+Cập nhật: 2026-09-23 (Asia/Saigon).
 
-## Trạng thái mới nhất — PHASE C1 CLOUDFLARE TUNNEL PREPARATION (chưa commit)
+## Trạng thái mới nhất — PHASE C2 REAL QUICK TUNNEL VERIFICATION (chưa commit)
+
+- C1 đã commit tại `058e9985fc287dd4acb7bf1e385f0fd71c4e6cab`. C2 tạo Quick Tunnel thật bằng container `blister-cloudflared`; chỉ forward Web/FastAPI tới `http://host.docker.internal:8000`. FastAPI vẫn bind `127.0.0.1:8000`; PostgreSQL, Ollama, Gateway và PLC protocol không đi qua tunnel. Hostname ngẫu nhiên `*.trycloudflare.com` là **ephemeral** và không được lưu làm cấu hình lâu dài.
+- Public HTTPS và đường Internet → Cloudflare → cloudflared Docker → FastAPI → SCADA **PASS**. Điện thoại Wi-Fi OFF, 4G/5G ON mở `/dashboard/` đầy đủ: **REMOTE DIFFERENT-NETWORK PASS**. Backend log cũng ghi request từ client IPv6 ngoài mạng, trả protected API 200.
+- Real Observer login, `/auth/me=OBSERVER`, protected reads, navigation và refresh **PASS**. HOME/OVERVIEW/PRODUCTION/VISION/EVENTS/ALARMS/HISTORY đều mở, tải API và render dữ liệu SIMULATION; không có JavaScript error nghiêm trọng. Observer không có ACK action. Real Manager login, `/auth/me=MANAGER`, UI role và session sau refresh **PASS**.
+- Cookie HTTPS theo nhánh cấu hình thực tế là `__Host-scada_session; Secure; HttpOnly; SameSite=Strict; Path=/`, không Domain. TrustedHost public hostname và exact public Origin/CSRF login POST **PASS** mà không wildcard hoặc bypass. Browser tool không hiện metadata cookie trực tiếp; kết luận dựa trên actual HTTPS login/session persistence cùng nhánh server đã kiểm tra.
+- AI Assistant qua public HTTPS → FastAPI → AI Agent → Ollama **PASS transport**: một response, không duplicate và không machine command. Nội dung có diễn giải số liệu mô phỏng chưa chính xác là **KNOWN LIMITATION** cũ, không phải Cloudflare failure.
+- Authenticated History và Events Excel qua public session trả HTTP 200, UI xác nhận download và filename hợp lệ: **EXCEL THROUGH CLOUDFLARE PASS**. In-app Browser không xuất blob download ra filesystem Windows để mở lại chính artifact C2; workbook generator/bytes/openpyxl đã PASS ở Phase 5, nên đây là giới hạn quan sát artifact chứ không phải transport failure.
+- PostgreSQL host hiện publish `0.0.0.0:5432` và `[::]:5432`: **SECURITY FOLLOW-UP**, không phải C2 failure; Cloudflare không forward 5432. MAIN `blister_ai` không migration/reset/manual SQL test data, nhưng có ghi runtime dự kiến từ Gateway SIMULATION, auth/audit và report export trong C2.
+- Clean shutdown hoàn tất: logout Manager, dừng Gateway và backend Tunnel, `docker compose ... down` xóa tunnel container/network; launcher Local được kiểm tra lại `/dashboard/` HTTP 200 rồi dừng. Không sửa runtime Python/JavaScript/SQL, không chạy lại full regression, không bắt đầu C3.
+
+## Mốc — PHASE C1 CLOUDFLARE TUNNEL PREPARATION (đã commit `058e998`)
 
 - Baseline simulation đã đóng băng vẫn là commit `08f938223710f19123248ee92b5a33855412b2bc`, tag `simulation-baseline-v1`; working tree sạch trước C1. C1 là chuẩn bị truy cập Web SCADA từ xa sau mốc này, **chưa mở public tunnel hoặc làm C2**.
 - Thêm `deploy/cloudflare/compose.quick-tunnel.yml` dùng image chính thức `cloudflare/cloudflared:latest`, `restart: "no"`, chỉ forward tới `http://host.docker.internal:8000`; không publish port, token, Docker socket, PostgreSQL/Ollama/Gateway/PLC. FastAPI vẫn bind Windows `127.0.0.1:8000`. Tạo launcher `scripts/start_scada_backend.ps1` cho Local/Tunnel, origin process-scoped và proxy trust đúng peer loopback. Hướng dẫn chi tiết: `Documentation/CLOUDFLARE_TUNNEL.md`.

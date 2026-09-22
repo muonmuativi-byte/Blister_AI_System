@@ -1,6 +1,21 @@
-# Phase C1 — Chuẩn bị Cloudflare Tunnel cho Web SCADA
+# Cloudflare Tunnel cho Web SCADA — C1 preparation và C2 runtime verification
 
-Cập nhật: 2026-09-22 (Asia/Saigon). Trạng thái: **chỉ chuẩn bị, chưa mở public Quick Tunnel**. Baseline tham chiếu `08f938223710f19123248ee92b5a33855412b2bc` / tag `simulation-baseline-v1` vẫn là mốc simulation đã đóng băng; các file C1 đang chờ review, chưa commit. MAIN vẫn là `blister_ai`; không migration hay ghi database trong C1. Mitsubishi PLC và VisionPro/camera thật **NOT INTEGRATED**.
+Cập nhật: 2026-09-23 (Asia/Saigon). C1 đã commit `058e9985fc287dd4acb7bf1e385f0fd71c4e6cab`; C2 Quick Tunnel thật đã kiểm chứng và dừng sạch. Baseline `08f938223710f19123248ee92b5a33855412b2bc` / tag `simulation-baseline-v1` vẫn là mốc simulation đóng băng. MAIN vẫn là `blister_ai`; C2 không migration/reset. Mitsubishi PLC và VisionPro/camera thật **NOT INTEGRATED**.
+
+## Kết quả Phase C2 — real Quick Tunnel
+
+- Docker cloudflared tạo public HTTPS hostname `*.trycloudflare.com` và kết nối thành công tới FastAPI Windows qua `http://host.docker.internal:8000`. Actual hostname không được lưu ở đây vì Quick Tunnel là tạm thời và có thể đổi mỗi lần recreate.
+- Public `/dashboard/`, CSS/JS/static, protected APIs và navigation **PASS**. FastAPI vẫn bind `127.0.0.1:8000`. Tunnel không publish PostgreSQL 5432, Ollama 11434, Gateway hay PLC protocol.
+- Observer thật login qua HTTPS, `/auth/me=OBSERVER`, giữ session khi chuyển trang và refresh. HOME, OVERVIEW, PRODUCTION, VISION, EVENTS, ALARMS và HISTORY đều tải dữ liệu/render; SIMULATION hiển thị rõ. Observer read-only và không có ACK action.
+- Manager thật login, `/auth/me=MANAGER`, UI role và session sau refresh **PASS**. Đã logout trước shutdown.
+- `TrustedHostMiddleware` chấp nhận đúng hostname public; POST login qua exact public Origin/CSRF **PASS** mà không tắt bảo vệ. Cookie dùng nhánh HTTPS `__Host-scada_session`, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, không Domain. Browser tool không cung cấp cookie inspector; evidence là actual HTTPS login/session persistence kết hợp cấu hình server đã kiểm tra.
+- Điện thoại Wi-Fi OFF, 4G/5G ON mở `/dashboard/` đầy đủ: **REMOTE DIFFERENT-NETWORK PASS**.
+- AI Assistant qua Cloudflare/FastAPI/Ollama: **PASS transport**, một response, không duplicate, không machine command. Chất lượng diễn giải một số số liệu mô phỏng chưa chính xác vẫn là **KNOWN LIMITATION** của AI.
+- Authenticated History và Events export qua public session trả HTTP 200; UI báo tải và filename hợp lệ: **EXCEL THROUGH CLOUDFLARE PASS**. In-app Browser giữ blob trong vùng tải nội bộ và không cung cấp file path Windows, nên openpyxl không mở lại được chính artifact C2; bytes/workbook generator đã được xác nhận ở Phase 5.
+- Một lần cloudflared QUIC idle timeout/reconnect làm login UI nhận HTML thay JSON; refresh khôi phục session đã tạo. Đây là **KNOWN LIMITATION** về thông báo lỗi/retry khi Quick Tunnel chập chờn, không có source fix trong C2.
+- PostgreSQL đang publish trên host `0.0.0.0:5432` và `[::]:5432`: **SECURITY FOLLOW-UP** cần harden riêng. Cloudflare Tunnel không forward cổng này; C2 không đổi container/firewall.
+- MAIN có ghi runtime dự kiến từ Gateway/FakePLC SIMULATION và các thao tác auth/audit/report; không migration, reset, delete hay SQL test data thủ công.
+- Sau thu evidence: Gateway/backend Tunnel dừng, Compose down xóa tunnel container/network; backend Local được khởi động kiểm tra `/dashboard/` HTTP 200 rồi dừng. Runtime Python/JavaScript/SQL không đổi; không bắt đầu C3.
 
 ## Tunnel làm gì
 
@@ -42,9 +57,9 @@ Có thể kiểm tra cú pháp/giá trị origin mà **không khởi động bac
 .\scripts\start_scada_backend.ps1 -Mode Tunnel -Origin 'https://example.trycloudflare.com' -ValidateOnly
 ```
 
-## C2 sau này: Quick Tunnel thử nghiệm
+## Cách chạy Quick Tunnel thử nghiệm
 
-**Các lệnh trong mục này chưa chạy ở C1.** Quick Tunnel là công cụ development/testing, tạo hostname ngẫu nhiên `*.trycloudflare.com`, không có SLA. Giới hạn hiện được Cloudflare công bố là 200 request đang xử lý đồng thời (vượt mức trả 429) và không hỗ trợ Server-Sent Events. Vì URL thay đổi sau mỗi lần tạo, Compose đặt `restart: "no"`; không lưu URL ngẫu nhiên vào `.env`. Không mount cấu hình named tunnel trong Quick Tunnel. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/).
+Quick Tunnel là công cụ development/testing, tạo hostname ngẫu nhiên `*.trycloudflare.com`, không có SLA. Giới hạn hiện được Cloudflare công bố là 200 request đang xử lý đồng thời (vượt mức trả 429) và không hỗ trợ Server-Sent Events. Vì URL thay đổi sau mỗi lần tạo, Compose đặt `restart: "no"`; không lưu URL ngẫu nhiên vào `.env`. Không mount cấu hình named tunnel trong Quick Tunnel. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/).
 
 Từ `D:\Blister_AI_System`, terminal **Docker/Tunnel** của C2:
 
@@ -95,14 +110,17 @@ docker compose -f deploy/cloudflare/compose.quick-tunnel.yml down
 
 Việc Compose C1 không forward 5432 không chứng minh cổng PostgreSQL trên host không truy cập được từ mạng khác. Docker Desktop hiện có binding 5432 trên host từ cấu hình container sẵn có; C1 không thay cấu hình đó hoặc kiểm tra firewall/LAN. Việc giới hạn cổng host là review mạng riêng trước sử dụng từ xa thật.
 
-## Trạng thái kiểm chứng và bước tiếp theo
+## Trạng thái kiểm chứng
 
 - Docker → Windows FastAPI: **PASS**, chỉ nội bộ, `GET /` 307; Host sai 400; forwarded HTTPS redirect nội bộ PASS.
 - Compose parse/config: **PASS**. PowerShell parser và origin validation: **PASS** (xem `PROJECT_CONTEXT.md` và `FIX_PROGRESS.md` cho số case cuối cùng).
-- MAIN `blister_ai`: **không migration, không test data, không ghi database**. Probe dùng `/`, không dùng `/health` vì endpoint đó truy vấn DB. FastAPI tạm của probe đã dừng sạch.
-- PUBLIC QUICK TUNNEL: **NOT TESTED — C2**.
-- REMOTE HTTPS LOGIN: **NOT TESTED — C2**.
-- REMOTE NETWORK ACCESS: **NOT TESTED — C2**.
-- REAL CLOUDFLARE COOKIE BEHAVIOR: **NOT TESTED — C2**.
+- MAIN `blister_ai`: C1 probe không ghi database. Trong C2 không migration/reset/manual SQL test data; Gateway SIMULATION cùng auth/audit/report tạo các ghi runtime dự kiến. Các process C2 đã dừng sạch.
+- PUBLIC QUICK TUNNEL: **PASS — C2**.
+- REMOTE HTTPS LOGIN: **PASS — Observer và Manager**.
+- REMOTE DIFFERENT-NETWORK 4G/5G: **PASS**.
+- HTTPS COOKIE / TRUSTED HOST / ORIGIN-CSRF: **PASS** theo actual session và server configuration evidence.
+- SCADA seven-page public session: **PASS**.
+- AI transport: **PASS**, quality limitation giữ riêng.
+- Excel transport: **PASS**; exact in-app downloaded artifact không có filesystem path để re-open bằng openpyxl.
 
-C2 cần kiểm tra trên HTTPS thật: GET `/dashboard/`, POST `/auth/login`, Set-Cookie (`Secure`, `HttpOnly`, `SameSite=Strict`, host/path), GET `/auth/me`, protected POST hợp lệ và logout. Không sử dụng localhost smoke cũ làm bằng chứng Cloudflare. Sau đó mới xem xét C3; không bắt đầu phần cứng từ tài liệu này.
+C2 đã dừng trước commit và không bắt đầu C3. Bước tiếp theo chỉ sau review: **C3 — named tunnel, fixed hostname và Cloudflare Access**.
