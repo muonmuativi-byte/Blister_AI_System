@@ -1,10 +1,16 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-23 — Phase C2.1 SCADA Identity Polish (chưa commit)
+## 2026-09-23 — C3 Deferred / Optional (documentation only, chưa commit)
+
+- User chưa có custom domain và hiện chưa muốn mua domain; C3 Named Tunnel/fixed hostname/Cloudflare Access được hoãn, không phải blocker. C2 Quick Tunnel đã PASS cho public HTTPS, development/demo và 4G/5G.
+- Tạo `Documentation/CLOUDFLARE_C3_DEFERRED.md` với kiến trúc hiện tại/mục tiêu, prerequisites, Docker/credential policy, future acceptance tests và runbook daily startup/shutdown dùng đúng `-Mode Local`, `-Mode Tunnel -Origin` và Compose hiện tại.
+- Không mua domain/tạo token/credential, không đổi Compose, không start tunnel, không sửa runtime/database hoặc triển khai C3. Next primary development work không bị chặn.
+
+## 2026-09-23 — Phase C2.1 SCADA Identity Polish (đã commit `0f07195`)
 
 - Thêm `dashboard/assets/favicon.svg` tối giản: nền xanh, chấm trắng và hình blister sáu viên; SVG tự co giãn, không dependency/build tool hoặc PNG fallback.
 - `dashboard/index.html` dùng favicon bằng relative static path và title thống nhất `Blister SCADA`; giữ nguyên tên đầy đủ trong UI, không đổi layout/header runtime.
-- Không sửa backend/database/Gateway/Auth/Cloudflare, không migration hoặc feature mới. Cập nhật context/tiến độ và dừng trước commit để review.
+- Không sửa backend/database/Gateway/Auth/Cloudflare, không migration hoặc feature mới. SVG/HTML/browser PASS; JavaScript 53/53, syntax/diff PASS; commit `0f07195`.
 
 ## 2026-09-23 — Phase C2 Real Quick Tunnel Verification (đã commit `8007f9b`)
 
