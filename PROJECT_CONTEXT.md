@@ -2,11 +2,21 @@
 
 Cập nhật: 2026-09-23 (Asia/Saigon).
 
-## Trạng thái mới nhất — PHASE C3 DEFERRED / OPTIONAL (documentation only, chưa commit)
+Last context reconciliation: 2026-09-23 (Asia/Saigon).
+
+Context reconciled from Git state at: `da3d127`. Git/source must be re-verified before treating status statements as current.
+
+## Project state authority
+
+- Git và source hiện tại là nguồn sự thật cho trạng thái implementation; `PROJECT_CONTEXT.md` và `Documentation/FIX_PROGRESS.md` là tài liệu handoff và có thể bị stale.
+- Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
+- Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
+
+## Trạng thái mới nhất — PHASE C3 DEFERRED / OPTIONAL (đã ghi nhận tại commit `da3d127`)
 
 - C3 Named Tunnel + fixed hostname + Cloudflare Access được hoãn: người dùng chưa có custom domain và hiện chưa muốn mua domain. Đây không phải blocker; C2 Quick Tunnel đã PASS public HTTPS và mạng 4G/5G cho development/demo.
 - Tạo `Documentation/CLOUDFLARE_C3_DEFERRED.md`: kiến trúc hiện tại/mục tiêu, prerequisites, security boundaries, future acceptance tests và daily Quick Tunnel runbook lấy đúng command từ launcher/Compose hiện hành.
-- Không mua domain, tạo tunnel/token/credential, đổi Compose, start tunnel, sửa runtime hoặc database. Next primary development work không bị C3 chặn.
+- Không mua domain, tạo tunnel/token/credential, đổi Compose, start tunnel, sửa runtime hoặc database. Quyết định được commit tại `da3d127 docs: defer cloudflare c3 deployment`. Next primary phase: **PostgreSQL network hardening**; C3 không chặn phase này.
 
 ## Mốc — PHASE C2.1 SCADA IDENTITY POLISH (đã commit `0f07195`)
 
@@ -43,7 +53,7 @@ Cập nhật: 2026-09-23 (Asia/Saigon).
 - Đọc `Documentation/FINAL_SOFTWARE_E2E.md` và `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` trước phiên tiếp. Handoff chỉ rõ runner còn hard-code simulator/source, product_event ngoài abstract interface và các field bắt buộc cần review trước REAL data.
 - Next major phase: **REAL HARDWARE INTEGRATION** — 1. Mitsubishi PLC; 2. VisionPro / camera; 3. Final hardware E2E. Chốt device map/handshake và safety ownership trước khi code; chưa bắt đầu phần cứng trong lượt này.
 
-Các mục dưới đây là lịch sử theo từng phase. Nhận xét “chưa commit”, test totals hoặc trạng thái dịch vụ cũ chỉ đúng tại thời điểm ghi; trạng thái ưu tiên hiện tại là mục freeze và hai tài liệu bàn giao trên.
+Các mục dưới đây là lịch sử theo từng phase. Nhận xét “chưa commit”, test totals hoặc trạng thái dịch vụ cũ chỉ đúng tại thời điểm ghi; trạng thái hiện tại phải lấy từ các mục đầu tài liệu và đối chiếu Git/source theo rule trên.
 
 ## Mốc Phase 6 Email Notification (2026-09-11), đã commit 1db8a6c
 

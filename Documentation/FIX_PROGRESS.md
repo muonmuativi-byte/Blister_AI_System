@@ -1,10 +1,10 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-23 — C3 Deferred / Optional (documentation only, chưa commit)
+## 2026-09-23 — C3 Deferred / Optional (đã commit `da3d127`)
 
 - User chưa có custom domain và hiện chưa muốn mua domain; C3 Named Tunnel/fixed hostname/Cloudflare Access được hoãn, không phải blocker. C2 Quick Tunnel đã PASS cho public HTTPS, development/demo và 4G/5G.
 - Tạo `Documentation/CLOUDFLARE_C3_DEFERRED.md` với kiến trúc hiện tại/mục tiêu, prerequisites, Docker/credential policy, future acceptance tests và runbook daily startup/shutdown dùng đúng `-Mode Local`, `-Mode Tunnel -Origin` và Compose hiện tại.
-- Không mua domain/tạo token/credential, không đổi Compose, không start tunnel, không sửa runtime/database hoặc triển khai C3. Next primary development work không bị chặn.
+- Không mua domain/tạo token/credential, không đổi Compose, không start tunnel, không sửa runtime/database hoặc triển khai C3. Quyết định được commit tại `da3d127`. Next primary phase: **PostgreSQL network hardening**; C3 không chặn phase này.
 
 ## 2026-09-23 — Phase C2.1 SCADA Identity Polish (đã commit `0f07195`)
 

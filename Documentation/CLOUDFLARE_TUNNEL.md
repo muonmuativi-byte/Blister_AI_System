@@ -123,4 +123,4 @@ Việc Compose C1 không forward 5432 không chứng minh cổng PostgreSQL trê
 - AI transport: **PASS**, quality limitation giữ riêng.
 - Excel transport: **PASS**; exact in-app downloaded artifact không có filesystem path để re-open bằng openpyxl.
 
-C2 đã dừng trước commit và không bắt đầu C3. Bước tiếp theo chỉ sau review: **C3 — named tunnel, fixed hostname và Cloudflare Access**.
+C2 đã hoàn tất và được commit tại `8007f9b`. C3 Named Tunnel/fixed hostname/Cloudflare Access hiện **DEFERRED / OPTIONAL** theo commit `da3d127`; remote access development/demo tiếp tục dùng Quick Tunnel khi cần.

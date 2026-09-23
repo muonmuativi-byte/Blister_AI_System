@@ -4,6 +4,8 @@
 
 **Decision date:** 2026-09-23 (Asia/Saigon)
 
+**Recorded in Git:** `da3d127` (`docs: defer cloudflare c3 deployment`)
+
 C3 chưa triển khai vì người dùng chưa sở hữu domain và hiện chưa muốn mua domain. Đây không phải blocker: C2 đã kiểm chứng Cloudflare Quick Tunnel qua public HTTPS và mạng điện thoại 4G/5G, nên nhu cầu remote access cho development/demo hiện đã được đáp ứng.
 
 Tài liệu này chỉ ghi quyết định và runbook tương lai. Không mua domain, không tạo Named Tunnel/token/credential, không đổi Compose và không khởi động dịch vụ trong phase tài liệu này.
@@ -212,4 +214,4 @@ Không bật auto-restart cho Quick Tunnel chỉ để giữ URL; `restart: "no"
 - C3: **DEFERRED / OPTIONAL**.
 - Lý do: chưa có custom domain và hiện chưa muốn mua domain.
 - Remote access hiện tại: **Cloudflare Quick Tunnel verified PASS** cho development/demo.
-- Next primary development work không bị C3 chặn.
+- Next primary phase: **PostgreSQL network hardening**; C3 không chặn phase này.
