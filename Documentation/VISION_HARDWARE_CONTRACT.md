@@ -1,0 +1,168 @@
+# Vision Hardware Contract
+
+**Phase:** H0-SW — documentation/contract preparation only
+**Status:** PROPOSED / NOT IMPLEMENTED / NOT COMMISSIONED
+**Updated:** 2026-09-26 (Asia/Saigon)
+
+This document defines the intended normalized boundary for a future VisionPro/Basler adapter. It does not change the runtime model, database schema, PLC program or vision job.
+
+## 1. Current source contract
+
+Current source provides:
+
+- `VisionInterface.inspect(product_id: str) -> Inspection`;
+- preservation of the supplied product ID;
+- normalized results `OK`, `NG`, `ERROR`, `TIMEOUT`;
+- `defect_type`, optional `confidence`, `inspection_time`, `camera_id`, `model_version` and `image_path` in `Inspection`;
+- source values `SIMULATION`, `REAL`, `UNKNOWN`;
+- a simulator that has no real image and whose time/result/sort acknowledgement are synthetic.
+
+Current gaps relevant to real hardware:
+
+- no trigger sequence/cycle context is passed into `VisionInterface.inspect()`;
+- no adapter health/ready/busy contract;
+- no defect cavity/location field;
+- no encoder/product position at trigger;
+- simulator defaults such as `CAM01`, `simulation-v2` and zero inspection time must never leak into REAL metadata;
+- no VisionPro/Basler adapter or REAL runner exists.
+
+## 2. Proposed business classification
+
+| Business class | Normalized `result` | Normalized `defect_type` | Routing concept |
+| --- | --- | --- | --- |
+| OK | `OK` | `null` | Pass through conveyor |
+| MISSING | `NG` | `MISSING` | Bin 1 |
+| BROKEN | `NG` | `BROKEN` | Bin 2 |
+| MISALIGNED | `NG` | `MISALIGNED` | Bin 3 |
+
+`ERROR` and `TIMEOUT` are terminal inspection outcomes but are not defect classes and must not be converted to OK/NG. The actual error disposition, stop/retry/manual-review policy remains TBD and must be owned by reviewed PLC/machine logic.
+
+This classification is a proposed business vocabulary. It becomes production-authoritative only after the VisionPro job labels, samples and acceptance criteria are reviewed.
+
+## 3. Desired normalized durable Inspection
+
+Field naming in current Python is lower snake case. The business labels below describe the same intended information; runtime/schema changes are deferred.
+
+| Desired information | Current source coverage | Future hardware requirement |
+| --- | --- | --- |
+| Product_ID | `product_id`, required | Preserve durable ID from trigger; never generate a replacement inside vision adapter |
+| Timestamp | `timestamp`, optional and timezone-aware when present | Capture acquisition/result timestamp semantics and clock source |
+| Source | `source` | `REAL` only from validated adapter; otherwise UNKNOWN/NOT_AVAILABLE at boundary |
+| Result | `result` = OK/NG/ERROR/TIMEOUT | Keep terminal result separate from handshake flags |
+| Defect_Type | `defect_type` | Use controlled vocabulary; required for NG, null for OK |
+| Confidence | `confidence`, optional 0..1 | Record only if calibrated/meaningful; otherwise null |
+| Defect location / cavity | Not present | Optional normalized cavity/index/coordinates with coordinate system and units defined |
+| Inspection time | `inspection_time`, required nonnegative | Define start/end and unit; simulation value is not a machine benchmark |
+| Camera ID | `camera_id`, currently has a simulation-oriented default | Explicit configured real camera identity; no inherited simulation default |
+| Model/job version | `model_version`, currently has a simulation-oriented default | Explicit VisionPro job/model/version and controlled deployment revision |
+| Encoder/product position at trigger | Not present | Optional verified position/counter with unit, scaling and rollover metadata |
+| Image reference | `image_path`, optional | Storage/retention/access policy required; no arbitrary local path exposure |
+| Sort acknowledgement | `sorted_to`, currently separate in `Inspection` | Must originate from verified sorter/PLC feedback, never from vision classification alone |
+
+A future contract may split inspection and sort acknowledgement into separate domain records. H0-SW does not decide the schema.
+
+## 4. Transient handshake contract
+
+Handshake state is transient control/coordination data, not durable inspection history by itself.
+
+| Handshake item | Purpose | Current mapping | Verification required |
+| --- | --- | --- | --- |
+| Vision Ready | Adapter/system can accept a new correlated trigger | None | Direction, startup behavior, health prerequisites |
+| Vision Busy | Acquisition/processing active | None | Correlation, overlapping trigger policy |
+| Vision Done | Terminal response is available | None | Edge/level, hold/ack/reset; does not imply sorting success |
+| Vision Error | Handshake/acquisition/processing failure | Partial through terminal `ERROR` only | Transient vs terminal distinction and reset behavior |
+| Vision Error Code | Diagnostic detail | None | Code list, unknown code and severity policy |
+| Current Product ID | Associates handshake with durable product | Method argument only | Encoding, lifetime and mismatch behavior |
+| Trigger Sequence / Cycle ID | Prevents duplicate/mis-associated results | None | Width, rollover, persistence, restart and retry semantics |
+
+Conceptual state flow:
+
+```text
+READY
+  → trigger accepted (Product ID + Cycle ID)
+  → BUSY
+  → DONE + terminal inspection
+     or ERROR + Error Code
+  → acknowledgement/reset
+  → READY
+```
+
+Timeout, duplicate trigger, out-of-order result, adapter restart and PLC restart behavior remain TBD. Never use an uncorrelated `Done` edge as proof that the current product was inspected.
+
+## 5. Transient versus durable data
+
+### Transient handshake
+
+- ready/busy/done/error bits or protocol states;
+- current cycle/product identity;
+- acknowledgement/reset and timeout coordination;
+- connection/heartbeat quality.
+
+Transient state may change rapidly and can be lost during restart. It must not be the sole production/audit record.
+
+### Durable inspection
+
+Persist exactly one non-conflicting terminal inspection per durable Product ID, associated with the originating trigger/sample/machine run. Existing persistence already rejects conflicting retry payloads; the future adapter/runner must preserve that behavior.
+
+Durable inspection includes result, defect, timestamps, source and verified metadata. A terminal inspection does not prove the physical product reached its intended bin.
+
+## 6. Classification is not sorting acknowledgement
+
+Keep these facts separate:
+
+1. Vision classification: what the image analysis concluded.
+2. Target bin/request: where the PLC should route a defect after interlock checks.
+3. Pick request accepted: PLC/motion accepted a correlated request.
+4. Pick complete: motion/sequence reached a terminal state.
+5. Physical sorting feedback: verified destination/outcome when the machine can observe it.
+
+`Vision Done` means a vision response is ready. It does not mean pick complete, vacuum OK, release complete or product sorted. Real `sorted_to` must come from the reviewed PLC/sorter acknowledgement path. If the machine cannot confirm the physical outcome, keep it `UNKNOWN` rather than echoing the requested class.
+
+## 7. Encoder-based product tracking concept
+
+```text
+Photoelectric trigger
+  → Product ID
+  → trigger timestamp
+  → conveyor encoder position
+  → vision classification
+  → encoder-based tracking
+  → pick window
+  → XYZ flying pick
+  → fixed defect bin
+```
+
+- OK products pass through.
+- MISSING defects target Bin 1.
+- BROKEN defects target Bin 2.
+- MISALIGNED defects target Bin 3.
+- Tracking must use verified encoder position and product identity, not a delay timer.
+- Queue/order, encoder rollover, acceleration/slip, restart recovery, missed pick and multiple products in flight must be designed and tested.
+- No pick-station sensor is assumed. Adding one remains a commissioning decision based on measured tracking reliability and failure modes.
+
+## 8. Source, availability and failure rules
+
+- Simulator output is always `SIMULATION`.
+- A real adapter may emit `REAL` only after validated communication and mapping.
+- Hardware absent/disconnected must not produce fake `REAL` records.
+- Missing confidence/location/image/position remains null or NOT_AVAILABLE according to the future reviewed model.
+- Do not turn unavailable values into zero, false, NORMAL or READY.
+- `ERROR`/`TIMEOUT` remain visible terminal results; do not synthesize a defect class or successful sort.
+- Adapter errors must be bounded and must not bypass PLC safety/interlocks.
+
+## 9. Implementation gates
+
+Before implementing the real adapter:
+
+1. confirm camera model, interface, trigger wiring and VisionPro runtime/license;
+2. review the VisionPro job/toolblock and exact output labels;
+3. define Product ID/Cycle ID transport and maximum in-flight products;
+4. define handshake edge/level, acknowledgement, timeout, retry and reset;
+5. define encoder position source, unit, scaling and rollover;
+6. define timestamp/clock ownership and inspection-time unit;
+7. define camera/job identity and image retention/security;
+8. confirm PLC target-bin and sorter feedback semantics;
+9. add focused normalized-contract tests before hardware E2E;
+10. retain SimulatedVision for comparison and offline regression.
+
+No runtime schema or adapter implementation is authorized by this document.

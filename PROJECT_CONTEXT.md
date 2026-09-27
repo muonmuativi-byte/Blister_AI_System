@@ -1,6 +1,6 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-23 (Asia/Saigon).
+Cập nhật: 2026-09-26 (Asia/Saigon).
 
 Last context reconciliation: 2026-09-23 (Asia/Saigon).
 
@@ -12,7 +12,16 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — PHASE C3 DEFERRED / OPTIONAL (đã ghi nhận tại commit `da3d127`)
+## Trạng thái mới nhất — H0-SW HARDWARE CONTRACT & DEVICE MAP SANITATION (documentation only, chưa commit)
+
+- Bắt đầu từ HEAD sạch `1464630`. Chỉ chuẩn bị contract/tài liệu; không kết nối/ghi PLC, force output, servo ON, motion, cài thư viện Mitsubishi, sửa runtime, migration hoặc truy cập database/hardware.
+- Hardware checkpoint: Q33B, Q61P, Q04UDEHCPU, QD77MS4 (4-axis Simple Motion, SSCNET III/H), QX42, QY42P; MR-J4W3-444B cho X/Y/Z và MR-J4-10B cho conveyor. X=HF-KP23, Z=HG-KR13B, conveyor=HG-KR13. Axis Y vẫn **TBD — likely HG-KR13**; HF-KP23/MR-J4W3 compatibility phải kiểm tra manual/nameplate. Hệ thống chưa wired/commissioned và **not safe to run**.
+- `Documentation/PLC_DEVICE_MAP.md` đã được chuyển từ map legacy sang template thật: mọi PLC Device/datatype/scaling/read-write đều TBD, không có write approved; legacy model/IP/address chỉ là **LEGACY / UNVERIFIED / DO NOT USE FOR COMMISSIONING**.
+- `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` được đối chiếu source hiện tại; xác nhận PLC return contract yếu, `product_event` ngoài interface, runner hard-code FakePLC/SimulatedVision/SIMULATION, chưa có REAL runner, một số `Machine` field bắt buộc không biểu diễn unavailable.
+- Tạo `Documentation/VISION_HARDWARE_CONTRACT.md`: OK/MISSING/BROKEN/MISALIGNED mapping, handshake Ready/Busy/Done/Error theo Product/Cycle ID, durable inspection tách transient state, vision result tách sort acknowledgement, tracking dựa encoder và roadmap H1–H12.
+- Source/SCADA phải giữ `SIMULATION`/`REAL`/`UNKNOWN`; dữ liệu thiếu giữ UNKNOWN/TBD/NOT_AVAILABLE, không giả 0/false/NORMAL/READY. H1 read-only chỉ bắt đầu sau review/authorization riêng.
+
+## Mốc — PHASE C3 DEFERRED / OPTIONAL (đã ghi nhận tại commit `da3d127`)
 
 - C3 Named Tunnel + fixed hostname + Cloudflare Access được hoãn: người dùng chưa có custom domain và hiện chưa muốn mua domain. Đây không phải blocker; C2 Quick Tunnel đã PASS public HTTPS và mạng 4G/5G cho development/demo.
 - Tạo `Documentation/CLOUDFLARE_C3_DEFERRED.md`: kiến trúc hiện tại/mục tiêu, prerequisites, security boundaries, future acceptance tests và daily Quick Tunnel runbook lấy đúng command từ launcher/Compose hiện hành.
@@ -220,12 +229,11 @@ Mốc xác minh: đọc code/tài liệu, kiểm tra cú pháp và tái hiện l
 - Người dùng yêu cầu duy trì context và quy tắc cộng tác trong dự án. Xem `AGENTS.md`.
 
 ## 2. Phần cứng và bối cảnh được bàn giao
-- Theo lời người dùng trong chat cũ: Mitsubishi Q03UDV, QD75D2N, QD75MH4, QY42P, servo HC-MFS13; GX Works2, GT Designer3, GT SoftGOT2000; VisionPro xử lý ảnh trên Windows PC.
-- PLC ở phòng lab; trước đây người dùng chỉ tiếp cận thiết bị khi lên lab. Cần xác nhận điều kiện thực tế ở lần tích hợp tiếp theo.
-- IP từng được cung cấp: `192.168.3.39`; chưa xác minh kết nối, port, cấu hình truyền thông hay mapping thực tế.
-- MC Protocol/Python là hướng đã thảo luận, chưa có driver thật trong cây mã nguồn được kiểm tra. YOLO cũng là hướng dự kiến, chưa thấy code tích hợp.
-- PLC giữ điều khiển thời gian thực/an toàn; AI đọc dữ liệu để hỗ trợ. Chưa có bằng chứng về năng suất hoặc độ chính xác trên máy thật.
-
+- Current H0-SW checkpoint: Mitsubishi Q33B, Q61P, Q04UDEHCPU, QD77MS4 (4-axis Simple Motion, SSCNET III/H), QX42 và QY42P; servo topology và motor xem `Documentation/HARDWARE_INTEGRATION_HANDOFF.md`.
+- Axis Y vẫn **TBD — likely HG-KR13**. HF-KP23/MR-J4W3-444B compatibility phải manual-verified. Hệ thống chưa wired/commissioned và không safe-to-run.
+- Q03UDV, QD75D2N, QD75MH4, HC-MFS13, IP cũ và mapping cũ là **LEGACY / UNVERIFIED / DO NOT USE FOR COMMISSIONING**. Active device map chỉ nằm trong `Documentation/PLC_DEVICE_MAP.md`; mọi address/protocol/IP hiện vẫn TBD.
+- Chưa có Mitsubishi driver hoặc VisionPro/Basler adapter trong source. Không chọn MC Protocol/library/IP từ ví dụ lịch sử; phải xác minh ở H1 trước khi triển khai.
+- PLC giữ điều khiển thời gian thực/an toàn; AI chỉ hỗ trợ. Chưa có bằng chứng về năng suất hoặc độ chính xác trên máy thật.
 ## 3. Kiến trúc đang có trong code
 ```text
 FakePLC → gateway → PostgreSQL ← vision mô phỏng (đường chạy riêng)

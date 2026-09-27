@@ -1,94 +1,187 @@
 # Hardware Integration Handoff
 
-Ngày: 2026-09-13. Milestone: **SIMULATION SOFTWARE BASELINE FROZEN**.
+**Updated:** 2026-09-26 (Asia/Saigon)
+**Phase:** H0-SW — Hardware Contract & Device Map Sanitation
+**Status:** DOCUMENTATION ONLY / NOT WIRED / NOT COMMISSIONED / NOT SAFE TO RUN
+**Git state inspected:** `1464630` (`docs: reconcile project context with git state`)
 
-## 1. Baseline hiện tại
+H0-SW prepares contracts and verification gates only. No PLC/camera connection, output force, servo enable, motion, communication library installation, database migration or runtime implementation was performed.
 
-- Repo: `D:/Blister_AI_System`; source baseline `1db8a6c`, MAIN `blister_ai`.
-- Tag dự kiến của commit tài liệu đóng băng: `simulation-baseline-v1`; kiểm tra Git để xác nhận tag thực tế, không suy ra tag đã tồn tại chỉ từ tài liệu này.
-- PLC/Vision hiện tại là FakePLC/SimulatedVision, source SIMULATION. Mitsubishi PLC và VisionPro/camera thật **NOT INTEGRATED**.
-- Evidence và giới hạn: `FINAL_SOFTWARE_E2E.md`. Regression gần nhất 113 Python / 53 JS PASS; không chạy lại E2E khi viết handoff.
-- Excel feature PASS ở Phase 5, file mới NOT RE-VERIFIED; SMTP DISABLED SAFE; AI transport PASS nhưng độ đúng nội dung là KNOWN LIMITATION. Không che các giới hạn này bằng mốc freeze.
+## 1. Current software baseline
 
-## 2. Kiến trúc hiện tại và hướng tích hợp
+- Simulation baseline: commit `08f9382`, tag `simulation-baseline-v1`.
+- Current runtime sources are `FakePLC` and `SimulatedVision`, both producing `SIMULATION` data.
+- Mitsubishi PLC, QD77 motion, servo hardware, VisionPro and camera are **NOT INTEGRATED**.
+- MAIN database remains `blister_ai`; H0-SW does not read or write it.
+- Software evidence and remaining limitations are in `FINAL_SOFTWARE_E2E.md`.
 
-```text
-FakePLC
-  → PLC Interface
-  → Gateway
-  → PostgreSQL
-  → FastAPI
-  → SCADA
-```
+Current architecture:
 
 ```text
-Mitsubishi PLC
-  → MitsubishiPLC Adapter
-  → same PLC Interface
-  → Gateway
-  → PostgreSQL
-  → FastAPI
-  → SCADA
+FakePLC → simulation Gateway runner → PostgreSQL → FastAPI → Web SCADA
+SimulatedVision ────────────────────────┘
 ```
 
-Vision: **SimulatedVision → VisionPro/camera adapter**, cùng normalized vision result contract. Đây là kiến trúc dự kiến; chưa có kết nối/driver thiết bị thật được nghiệm thu.
+Intended architecture after staged validation:
 
-## 3. Các phần giữ nguyên khi contract không đổi
+```text
+MitsubishiPLC adapter ─┐
+                       ├→ normalized domain contracts → Gateway → PostgreSQL → FastAPI → Web SCADA
+VisionPro/Basler adapter┘
+```
 
-Giữ PostgreSQL/domain và nguồn aggregate, FastAPI normalized APIs, Auth/RBAC, Web SCADA, Events/Alarms, History, Excel và AI integration. Frontend không biết địa chỉ thiết bị, byte order hoặc thư viện giao tiếp PLC. Source/quality phải đi qua contract chung; không sửa frontend chỉ để thích nghi một địa chỉ PLC.
+Frontend/API/business services must remain independent of Mitsubishi device addresses and vendor payloads.
 
-Các phần tích hợp dự kiến: FakePLC → Mitsubishi adapter, PLC communication/config, device mapping/decode/scaling ở server, lựa chọn adapter/source trong runner; SimulatedVision → VisionPro/camera adapter. Giữ simulator để kiểm thử độc lập. Chỉ đổi domain/schema/API khi có gap thực tế và được review riêng; không migration ngầm trong bước kết nối thiết bị.
+## 2. Current hardware checkpoint
 
-## 4. Điểm nối thực tế cần đọc trước khi code
+These models are recorded from the H0-SW checkpoint supplied by the user. Physical labels, manuals, electrical drawings, firmware, parameters and wiring still require evidence during commissioning.
 
-| File | Contract hiện tại / điểm cần lưu ý |
+| Function | Recorded hardware | Status / uncertainty |
+| --- | --- | --- |
+| Base | Mitsubishi Q33B | Recorded; installation evidence TBD |
+| PLC power | Mitsubishi Q61P | Recorded; wiring/ratings TBD |
+| CPU | Mitsubishi Q04UDEHCPU | Recorded; active project/firmware/network TBD |
+| Motion | Mitsubishi QD77MS4 | 4-axis Simple Motion, SSCNET III/H; not commissioned |
+| Digital input | Mitsubishi QX42 | Wiring and terminal assignment TBD |
+| Digital output | Mitsubishi QY42P | Wiring and terminal assignment TBD; no force/output write approved |
+| XYZ amplifier | Mitsubishi MR-J4W3-444B | Recorded; compatibility and parameters require manual verification |
+| Conveyor amplifier | Mitsubishi MR-J4-10B | Recorded; compatibility and parameters TBD |
+| X motor | Mitsubishi HF-KP23 | Recorded; **HF-KP23 / MR-J4W3-444B compatibility must be manually verified** |
+| Y motor | **TBD — likely Mitsubishi HG-KR13** | Candidate only; not final |
+| Z motor | Mitsubishi HG-KR13B | Recorded; brake wiring and compatibility TBD |
+| Conveyor motor | Mitsubishi HG-KR13 | Recorded; gearing/scaling/compatibility TBD |
+
+```text
+QD77MS4
+  |
+  +-- MR-J4W3-444B
+  |     +-- X = HF-KP23
+  |     +-- Y = TBD, likely HG-KR13
+  |     +-- Z = HG-KR13B
+  |
+  +-- MR-J4-10B
+        +-- Conveyor = HG-KR13
+```
+
+Axis Y remains **TBD**. The system is not wired or commissioned and must be treated as **not safe to run**.
+
+## 3. Current software contract verified from source
+
+| Source | Current behavior | Confirmed gap / integration consequence |
+| --- | --- | --- |
+| `gateway/plc/interface.py` | `PLCInterface` exposes only abstract `read_data(self)` | No return type/schema; no typed connection quality, trigger or command contract |
+| `gateway/plc/fake_plc.py` | Returns a dict with position, speed, counter, alarm, running, servo ready and connected | `product_event` is mutable adapter state outside `PLCInterface`; simulation values/units are not machine evidence |
+| `gateway/main.py` | Creates collection source `SIMULATION`, instantiates `FakePLC()` and `SimulatedVision()` directly | Runner is simulation-specific; no source selection/dependency injection or REAL runner exists |
+| `gateway/main.py` | `build_frame()` calls `plc.read_data()` then reads `plc.product_event` | A real adapter cannot comply cleanly using only the current abstract PLC contract |
+| `gateway/main.py` | Rejects non-SIMULATION triggers/results and uses synthetic `simulate_sorting()` | Correct guard for simulation, but not an implementation path for real inspection/sort acknowledgement |
+| `vision/interface.py` | `VisionInterface.inspect(product_id: str) -> Inspection` | Stronger than PLC contract; still lacks explicit trigger context/cycle ID and adapter health contract |
+| `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and synthetic sorting acknowledgement | `inspection_time=0`, default metadata and sort result are simulation-only; no image or real performance evidence |
+| `core/models.py` — `Machine` | `position_x`, `speed`, `counter`, `alarm`, `connected` are mandatory; `running` and `servo_ready` may be null | Mandatory numeric/bool fields cannot represent all REAL unavailable states without fabrication; contract review is required before REAL ingestion |
+| `core/models.py` — `Frame` | Timezone-aware timestamp, run/sequence, `Machine`, boolean `product_event` | Trigger is only boolean; no durable PLC cycle ID or encoder-at-trigger field |
+| `core/models.py` — `Inspection` | Result enum OK/NG/ERROR/TIMEOUT; NG requires `defect_type`; OK forbids it; source SIMULATION/REAL/UNKNOWN | Camera/model defaults are simulation-oriented; no cavity/location or encoder trigger position; `sorted_to` is a separate field |
+| `database/repository.py` | Validates normalized `Frame`, persists samples/transitions/triggers atomically and idempotently | Assumes current `Machine` shape; REAL adapter must not bypass model/source/lifecycle checks |
+| `database/products.py` | Durable product trigger precedes terminal inspection; preserves source and rejects conflicting retry payload | Useful hardware boundary; result association still depends on robust product/cycle correlation supplied upstream |
+| `database/service.py` | Snapshot/API/AI share normalized source and freshness data | Missing REAL fields must remain unavailable; no frontend device address dependency should be introduced |
+
+### Confirmed runtime gaps
+
+1. `PLCInterface.read_data()` has no typed return contract.
+2. `product_event` is outside the abstract PLC interface.
+3. The gateway runner hard-codes `FakePLC` and collection source `SIMULATION`.
+4. The runner hard-codes `SimulatedVision` and synthetic sorting.
+5. A REAL source runner/adapter composition is not implemented.
+6. Required `Machine` fields cannot express every unavailable hardware state without a contract change.
+7. `Inspection` supports OK/NG/ERROR/TIMEOUT and `defect_type`, but lacks optional defect location/cavity and encoder-at-trigger context.
+8. Real sort acknowledgement must come from a verified PLC/actuator feedback path; it must not be inferred from the vision classification or `Vision Done`.
+
+## 4. Normalized source and quality rules
+
+SCADA/API/domain values must carry source semantics:
+
+- `SIMULATION`: generated only by FakePLC/SimulatedVision or explicit simulation tooling.
+- `REAL`: accepted only from an implemented and validated real adapter path.
+- `UNKNOWN`: origin or quality cannot be established.
+
+Connection/freshness and source are separate. Hardware not connected must not generate fake `REAL` samples. Missing or unsupported values remain `UNKNOWN`, `TBD` or `NOT_AVAILABLE` as appropriate; never substitute `0`, `false`, `NORMAL` or `READY` merely to satisfy the current model.
+
+A small reviewed model evolution may be required before REAL ingestion. Do not loosen validation silently or encode missing data using valid-looking numbers.
+
+## 5. PLC integration prerequisites
+
+Use `PLC_DEVICE_MAP.md` as the only active map template. Before implementation, confirm:
+
+- physical model/nameplate and module slot order;
+- active GX Works project/revision and owner;
+- communication path, PLC/PC network configuration, protocol/library and reconnect behavior;
+- exact devices, datatype/signedness/width, byte/word order, scaling, units and rollover;
+- RUN/mode/safety/servo semantics and behavior during disconnect/restart;
+- product trigger edge, product/cycle ID, encoder position and retry/reset behavior;
+- heartbeat and quality rules;
+- alarm codebook and raise/clear/latch semantics;
+- read ownership and a separately reviewed command allowlist.
+
+No PLC write is approved in H0-SW. Start with read-only access in H1.
+
+## 6. Vision and product tracking contract
+
+The desired classification and handshake are specified in `VISION_HARDWARE_CONTRACT.md`.
+
+High-speed tracking concept:
+
+```text
+Photoelectric trigger
+  → durable Product ID + cycle ID + trigger timestamp
+  → conveyor encoder position at trigger
+  → vision classification
+  → encoder-based product tracking
+  → pick window
+  → XYZ flying pick
+  → fixed defect bin
+```
+
+Routing concept:
+
+- OK: pass through conveyor.
+- MISSING: Bin 1.
+- BROKEN: Bin 2.
+- MISALIGNED: Bin 3.
+
+Tracking must be position/encoder based, not delay-timer based. No pick-station sensor is assumed; that decision remains subject to commissioning evidence. Classification, pick request, pick completion and confirmed destination are distinct lifecycle facts.
+
+## 7. Staged hardware integration roadmap
+
+| Stage | Scope / acceptance intent |
 | --- | --- |
-| `gateway/plc/interface.py` | `PLCInterface.read_data()` hiện chưa khai báo return type hoặc product trigger trong abstract interface. |
-| `gateway/plc/fake_plc.py` | Trả dict máy; `product_event` là thuộc tính riêng được Gateway đọc sau mỗi sample. Driver thật phải có cơ chế trigger/handshake được thống nhất, không phát product mỗi poll. |
-| `core/models.py` | `Machine`, `Frame`, `Inspection` validate dữ liệu normalized; timestamp có timezone, result OK/NG/ERROR/TIMEOUT. |
-| `gateway/main.py` | Simulation runner khởi tạo trực tiếp FakePLC/SimulatedVision và collection source SIMULATION; có guard từ chối inspect REAL trigger. Không thể chỉ đổi tên class rồi gọi đó là REAL integration. |
-| `database/repository.py`, `database/products.py` | Persistence/lifecycle và retry phải giữ idempotency, product ID, collection/machine-run association. |
-| `vision/interface.py` | `inspect(product_id) -> Inspection`; giữ product ID, trả normalized result, không ghi DB từ adapter. |
-| `vision/simulator.py` | Inspection time 0 và sorting acknowledgement là synthetic; real sorting phải dựa feedback xác minh từ thiết bị. |
-| `database/service.py`, `backend/main.py` | Snapshot/API là nguồn cho dashboard, reporting và AI. |
+| H1 | **READ-ONLY PLC CONNECTION** — connect with reviewed network configuration; read only confirmed harmless devices; no output/servo/motion |
+| H2 | Heartbeat and connection quality — distinguish connected/stale/disconnected/unknown and test recovery |
+| H3 | Real telemetry normalization — map verified datatype/scaling/unit/source without fake defaults |
+| H4 | REAL vs SIMULATION comparison — same normalized contract and APIs, clearly separated source |
+| H5 | Safe command handshake design and allowlist — design/review only before enabling any write; PLC retains interlocks/safety |
+| H6 | VisionPro/Basler adapter — normalized inspection and adapter health without database writes inside adapter |
+| H7 | PLC/Vision trigger-result handshake — cycle correlation, ready/busy/done/error, timeout/retry/reset |
+| H8 | Encoder product tracking — deterministic trigger-to-pick association and rollover/restart handling |
+| H9 | Static reject test — isolated, guarded, low-risk physical validation with confirmed feedback |
+| H10 | Low-speed continuous tracking — observe misses/duplicates and recovery at controlled speed |
+| H11 | Slow flying pick — validate motion window, vacuum/release feedback and failed-pick handling |
+| H12 | Speed increase / Hardware E2E — staged speed increase, final PLC→Gateway→DB→API→SCADA/reporting/recovery evidence |
 
-Một số field Machine hiện bắt buộc (`position_x`, `speed`, `counter`, `alarm`, `connected`); `running`/`servo_ready` cho phép null. Trước khi nối thiết bị, xác định field nào thật sự có và cách biểu diễn unavailable. Không tự điền 0 để vượt validation. Nếu contract hiện tại không biểu diễn được dữ liệu thiếu, đề xuất thay đổi nhỏ để review trước khi nhận REAL data.
+No full-speed commissioning before H1–H11 evidence and safety review are complete.
 
-Mapping còn thiếu là **TBD**. Source SIMULATION độc lập quality FRESH/STALE/UNKNOWN; chỉ ghi REAL khi adapter thật cung cấp dữ liệu đã xác minh. Không dùng giá trị mẫu của simulator làm units, scaling hoặc ngưỡng alarm của máy thật.
+## 8. Safety ownership and stop conditions
 
-## 5. Thông tin bắt buộc trước khi triển khai PLC
+- PLC/safety circuit owns emergency stop, permissives, interlocks and realtime motion.
+- Web SCADA may become a supervisory command client only after H5 and must receive explicit acknowledgement.
+- AI remains advisory and cannot issue machine commands.
+- Stop integration if hardware identity, wiring, device semantics, feedback, source quality or safety ownership is ambiguous.
+- Do not force outputs, enable servo, jog axes or run motion merely to discover mapping.
 
-| Thông tin | Trạng thái cần chốt |
-| --- | --- |
-| Exact PLC model/CPU | TBD — xác nhận nhãn máy và project hiện hành; thông tin chat cũ chỉ tham khảo. |
-| Communication hardware/module/method | TBD — Ethernet tích hợp/module, cấu hình truyền thông thực tế. |
-| PLC IP | TBD — xác nhận tại lab, không lấy IP cũ làm cấu hình mặc định. |
-| PC IP/subnet | TBD — NIC, subnet và đường kết nối được phép. |
-| Protocol/library | TBD — tương thích PLC, framing, port, timeout, reconnect; chưa chọn chỉ từ ví dụ. |
-| GX Works project | TBD — GX Works2/GX Works3, project đúng máy, phiên bản và người phụ trách. |
-| Confirmed Device Map | TBD — address, datatype, bit/word, byte/word order, scaling, unit, ownership. |
-| RUN/STOP | TBD — ý nghĩa tín hiệu, transition hợp lệ, startup/unknown. |
-| Speed | TBD — tín hiệu, datatype, scaling, unit và phạm vi thật. |
-| Servo ready | TBD — semantics ready/fault/unavailable. |
-| Trigger/product handshake | TBD — edge/cycle ID, giữ trigger, acknowledgement, retry, timeout, reset và chống đếm đôi. |
-| Alarm/status signals | TBD — mã, severity, raise/clear condition, connection quality. |
-| Allowed write commands | Chưa có lệnh nào được phê duyệt ở checkpoint freeze; chốt allowlist/TBD trước khi triển khai ghi. |
-| PLC safety/interlock ownership | PLC giữ realtime/interlock/safety; cần xác nhận với người phụ trách máy và chương trình PLC. |
+## 9. H0-SW deliverables and next gate
 
-Không tự bịa M/D/X/Y address. Không ghi secret/credential vào bảng mapping hoặc Git. Bắt đầu kiểm chứng giao tiếp bằng đọc; mọi lệnh supervisory tương lai phải có phạm vi, quyền và feedback rõ ràng, PLC quyết định thực thi.
+H0-SW produces documentation only:
 
-## 6. VisionPro/camera handoff
+- sanitized `PLC_DEVICE_MAP.md` with every device/write permission at `TBD`;
+- normalized vision contract and transient handshake concept;
+- source-verified software gap list;
+- staged H1–H12 roadmap.
 
-Trước khi thay SimulatedVision cần xác nhận camera/model, SDK/runtime/license đang dùng, VisionPro job/toolblock, cơ chế trigger/acquisition, association ảnh ↔ product ID, schema OK/NG/ERROR/TIMEOUT, defect labels, timestamp/unit inspection time, xử lý ảnh thiếu/lỗi/timeout và đường trả kết quả.
-
-Adapter phải giữ `product_id`; không gán ERROR/TIMEOUT thành OK; NG cần defect, OK không mang defect; `sorted_to` là feedback sorting, không suy ra chắc chắn từ classification. `Inspection` hiện có defaults mô phỏng như model_version/camera_id: phải cấu hình giá trị đúng hoặc review contract khi chưa biết, không để defaults mô phỏng trở thành metadata thiết bị thật. Image storage và retention cần chốt riêng, không nhúng ảnh/raw device payload vào API hiện tại tùy tiện.
-
-## 7. Phiên làm việc tiếp theo
-
-**REAL HARDWARE INTEGRATION**:
-
-1. Mitsubishi PLC: thu thập/chốt thông tin bảng trên; review adapter/runner/contract gaps; kiểm thử normalized data và recovery theo kế hoạch được chấp nhận.
-2. VisionPro / camera: chốt acquisition/result/handshake và tích hợp cùng normalized contract.
-3. Final hardware E2E: PLC → Gateway → database → API → SCADA, product/vision/sort feedback, alarm, history, reporting và failure/recovery bằng phần cứng thật.
-
-Mốc này chỉ bàn giao tài liệu. Chưa code adapter thật, chưa migration, chưa ghi PLC hoặc thay safety/interlock.
+Next hardware gate after review is **H1 — READ-ONLY PLC CONNECTION**. H1 still requires the communication/network/device prerequisites above and must be authorized separately.

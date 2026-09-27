@@ -1,5 +1,13 @@
 # Tiến độ sửa — các đợt 1 và 2
 
+## 2026-09-26 — H0-SW Hardware Contract & Device Map Sanitation (documentation only, chưa commit)
+
+- HEAD đầu lượt `1464630`, working tree clean. Chỉ đọc source và chuẩn bị tài liệu; không PLC/camera connection, write/force/servo/motion, library, runtime, migration hoặc database/hardware access.
+- Ghi hardware checkpoint Q33B/Q61P/Q04UDEHCPU/QD77MS4/QX42/QY42P, MR-J4W3-444B + MR-J4-10B và motor đã biết. Axis Y giữ TBD (likely HG-KR13); HF-KP23/MR-J4W3 cần manual verification; chưa wired/commissioned, not safe to run.
+- Thay `PLC_DEVICE_MAP.md` legacy bằng template commissioning: semantic signals, safety ownership và evidence; mọi device/type/scaling/read-write TBD, no write approved. Legacy hardware/IP/mappings được quarantine và không dùng commissioning.
+- Đối chiếu source và cập nhật `HARDWARE_INTEGRATION_HANDOFF.md`: PLC interface thiếu return schema/trigger contract, product event ngoài interface, gateway hard-code simulator/source, chưa có REAL runner, unavailable gap trong `Machine`; giữ idempotency/source và sort feedback riêng.
+- Tạo `VISION_HARDWARE_CONTRACT.md`: normalized classification, transient handshake, durable inspection, encoder tracking, fixed-bin concept và implementation gates. Ghi roadmap H1 read-only đến H12 Hardware E2E; không full-speed trước các gate.
+
 ## 2026-09-23 — C3 Deferred / Optional (đã commit `da3d127`)
 
 - User chưa có custom domain và hiện chưa muốn mua domain; C3 Named Tunnel/fixed hostname/Cloudflare Access được hoãn, không phải blocker. C2 Quick Tunnel đã PASS cho public HTTPS, development/demo và 4G/5G.
