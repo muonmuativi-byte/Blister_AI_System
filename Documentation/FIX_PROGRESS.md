@@ -1,6 +1,14 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — H0-HW Electrical & Wiring Design Freeze (documentation only, chưa commit)
+## 2026-09-28 — SW-H1A Normalize PLC Runtime Contract (chưa commit)
+
+- HEAD đầu lượt `3add357`, working tree clean. Không PLC/hardware/database/network access; không Mitsubishi protocol/library, REAL mode, frontend, schema/migration hoặc command/control.
+- Trước: `PLCInterface` chỉ có untyped `read_data`; FakePLC đặt public mutable `product_event`; Gateway đọc side channel trực tiếp. Sau: `MachineSnapshot` TypedDict + `ProductEvent` marker, interface có `read_data` và `read_product_event`; Gateway chỉ dùng interface.
+- FakePLC giữ cùng 24-tick simulation, field/value, counter và trigger cadence; event pending là private và được consume một lần. Test lifecycle adapter được cập nhật, không đổi business lifecycle/database behavior.
+- Thêm 5 focused contract tests; focused PLC contract + product lifecycle + machine run 28/28 PASS. Full Python 118/118 PASS. Frontend unchanged nên JS not required/not run; diff/syntax final check thực hiện cuối phase.
+- Còn lại cho SW-H1B/H1C: REAL runner, MitsubishiPLC adapter, adapter health/heartbeat/reconnect, unavailable/UNKNOWN model, Device Map integration và hardware correlation fields. Không đánh dấu SW-H1 complete.
+
+## 2026-09-28 — H0-HW Electrical & Wiring Design Freeze (đã commit `3add357`)
 
 - HEAD đầu lượt `15aca4d`, working tree clean. Chỉ chuẩn bị tài liệu/pre-commissioning; không hardware access, wiring change, mains energization, PLC write/force, servo ON, motion, runtime, migration hoặc database access.
 - Tạo `ELECTRICAL_ARCHITECTURE.md`: logical power tree 1 pha 220 VAC, PE/bonding, 24 V/5 V decision, motion SSCNET, Ethernet và cable-domain separation; không terminal/pin, protection rating hoặc conductor size tự đoán.

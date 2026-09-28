@@ -11,7 +11,7 @@ from database.repository import create_run, record_frame, finish_run
 from database.products import pending_product_events, record_inspection
 from database.service import snapshot
 from gateway.main import build_frame, process_frame
-from gateway.plc.interface import PLCInterface
+from gateway.plc.interface import PLCInterface, ProductEvent
 from vision.simulator import SimulatedVision, simulate_sorting
 from ai_agent.context_builder import build_context
 from ai_agent.rule_engine import analyze_rules
@@ -78,12 +78,18 @@ class ProductDB(MemoryDB):
 class ScriptPLC(PLCInterface):
     def __init__(self, states):
         self.states = iter(states)
-        self.product_event = False
+        self._pending_product_event = None
 
     def read_data(self):
-        running, self.product_event = next(self.states)
+        running, has_product_event = next(self.states)
+        self._pending_product_event = ProductEvent() if has_product_event else None
         return dict(position_x=0,speed=1000,counter=123,alarm=0,connected=True,
                     running=running,servo_ready=True)
+
+    def read_product_event(self):
+        event = self._pending_product_event
+        self._pending_product_event = None
+        return event
 
 
 class ProductLifecycleTests(unittest.TestCase):

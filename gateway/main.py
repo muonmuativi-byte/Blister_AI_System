@@ -16,8 +16,9 @@ log = logging.getLogger(__name__)
 def build_frame(run_id, seq, plc, vision=None):
     # vision argument retained for callers; sampling never creates a product or runs Vision.
     machine = plc.read_data()
+    product_event = plc.read_product_event()
     return Frame(run_id=run_id, seq=seq, timestamp=datetime.now(timezone.utc), machine=machine,
-                 product_event=bool(plc.product_event))
+                 product_event=product_event is not None)
 
 
 def process_frame(frame, vision, inspection_cache=None):

@@ -12,7 +12,16 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — H0-HW ELECTRICAL & WIRING DESIGN FREEZE (documentation only, chưa commit)
+## Trạng thái mới nhất — SW-H1A NORMALIZE PLC RUNTIME CONTRACT (chưa commit)
+
+- Bắt đầu từ HEAD sạch `3add357`. Chỉ refactor software contract; không Mitsubishi driver/protocol/library, REAL runner, Device Map consumption, frontend, schema/migration, database hoặc hardware access.
+- `gateway/plc/interface.py` có `MachineSnapshot` TypedDict giữ đúng bảy field hiện hành và `ProductEvent` typed marker; `PLCInterface` bắt buộc `read_data()` cùng `read_product_event() -> ProductEvent | None`.
+- `FakePLC` giữ private pending event và consume qua interface; không còn public `product_event` side channel. `gateway.build_frame()` chỉ phụ thuộc hai method của `PLCInterface`. Simulation sequence/counter/telemetry/event semantics giữ nguyên.
+- Test double lifecycle được chuyển sang contract mới; thêm 5 focused contract tests. Focused PLC/lifecycle/machine-run **28/28 PASS**; full Python **118/118 PASS**. Frontend không đổi nên JS không chạy/không required; Python syntax được full regression kiểm tra.
+- SW-H1A chưa hoàn tất SW-H1: còn REAL runner, MitsubishiPLC adapter, adapter health/heartbeat/reconnect, unavailable/UNKNOWN model và Device Map integration.
+- Không PLC address/IP, command, servo/motion control hoặc hardware field chưa xác minh được thêm.
+
+## Mốc — H0-HW ELECTRICAL & WIRING DESIGN FREEZE (đã commit `3add357`)
 
 - Bắt đầu từ HEAD sạch `15aca4d`. Chỉ tạo tài liệu thiết kế/pre-commissioning; không access PLC/camera, không thay đổi wiring, không cấp điện lưới, không force output, servo ON, motion, runtime, migration hoặc database.
 - Tạo `Documentation/ELECTRICAL_ARCHITECTURE.md`: kiến trúc logic 1 pha 220 VAC, các nhánh PLC/Q61P, 24 VDC, MR-J4W3, MR-J4-10B, PE/bonding, phân tách AC/control/I/O/motor/encoder/SSCNET/Ethernet/camera/safety. Không có terminal-level wiring hoặc rating bảo vệ tự đoán.
@@ -68,7 +77,7 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Manager ACK runtime đã xác nhận đúng principal hieukay, không CLEAR; simulator tự clear rồi vào History. `acknowledged_by`/UI hiện UUID, audit actor_name là hieukay. Observer403/logout giữ bằng chứng Auth/API MAIN trước đó, không tuyên bố đã lặp lại ở final browser checkpoint.
 - Excel feature Phase 5 PASS; file mới final checkpoint **NOT RE-VERIFIED**, không phải feature failure. Email **DISABLED SAFE**, chưa real SMTP smoke. AI transport PASS nhưng nội dung mâu thuẫn/cắt câu là **KNOWN LIMITATION**; chỉ advisory, không machine control.
 - Mitsubishi PLC real và VisionPro/camera real **NOT INTEGRATED**. Không lấy simulation speed/inspection time làm benchmark hoặc địa chỉ/IP lịch sử làm mapping đã xác nhận.
-- Đọc `Documentation/FINAL_SOFTWARE_E2E.md` và `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` trước phiên tiếp. Handoff chỉ rõ runner còn hard-code simulator/source, product_event ngoài abstract interface và các field bắt buộc cần review trước REAL data.
+- Đọc `Documentation/FINAL_SOFTWARE_E2E.md` và `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` trước phiên tiếp. Runner còn hard-code simulator/source và các field bắt buộc cần review trước REAL data; SW-H1A đã chuyển product event vào abstract PLC interface.
 - Next major phase: **REAL HARDWARE INTEGRATION** — 1. Mitsubishi PLC; 2. VisionPro / camera; 3. Final hardware E2E. Chốt device map/handshake và safety ownership trước khi code; chưa bắt đầu phần cứng trong lượt này.
 
 Các mục dưới đây là lịch sử theo từng phase. Nhận xét “chưa commit”, test totals hoặc trạng thái dịch vụ cũ chỉ đúng tại thời điểm ghi; trạng thái hiện tại phải lấy từ các mục đầu tài liệu và đối chiếu Git/source theo rule trên.
