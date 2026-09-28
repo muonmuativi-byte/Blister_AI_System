@@ -1,12 +1,24 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-26 — H0-SW Hardware Contract & Device Map Sanitation (documentation only, chưa commit)
+## 2026-09-28 — H0-HW Electrical & Wiring Design Freeze (documentation only, chưa commit)
 
-- HEAD đầu lượt `1464630`, working tree clean. Chỉ đọc source và chuẩn bị tài liệu; không PLC/camera connection, write/force/servo/motion, library, runtime, migration hoặc database/hardware access.
-- Ghi hardware checkpoint Q33B/Q61P/Q04UDEHCPU/QD77MS4/QX42/QY42P, MR-J4W3-444B + MR-J4-10B và motor đã biết. Axis Y giữ TBD (likely HG-KR13); HF-KP23/MR-J4W3 cần manual verification; chưa wired/commissioned, not safe to run.
-- Thay `PLC_DEVICE_MAP.md` legacy bằng template commissioning: semantic signals, safety ownership và evidence; mọi device/type/scaling/read-write TBD, no write approved. Legacy hardware/IP/mappings được quarantine và không dùng commissioning.
-- Đối chiếu source và cập nhật `HARDWARE_INTEGRATION_HANDOFF.md`: PLC interface thiếu return schema/trigger contract, product event ngoài interface, gateway hard-code simulator/source, chưa có REAL runner, unavailable gap trong `Machine`; giữ idempotency/source và sort feedback riêng.
-- Tạo `VISION_HARDWARE_CONTRACT.md`: normalized classification, transient handshake, durable inspection, encoder tracking, fixed-bin concept và implementation gates. Ghi roadmap H1 read-only đến H12 Hardware E2E; không full-speed trước các gate.
+- HEAD đầu lượt `15aca4d`, working tree clean. Chỉ chuẩn bị tài liệu/pre-commissioning; không hardware access, wiring change, mains energization, PLC write/force, servo ON, motion, runtime, migration hoặc database access.
+- Tạo `ELECTRICAL_ARCHITECTURE.md`: logical power tree 1 pha 220 VAC, PE/bonding, 24 V/5 V decision, motion SSCNET, Ethernet và cable-domain separation; không terminal/pin, protection rating hoặc conductor size tự đoán.
+- Tạo `HARDWARE_BOM_STATUS.md`: recorded equipment, cable/connector/manual/physical/commissioning status. `AVAILABLE` không đồng nghĩa physical/compatible/safe; mọi gap giữ TBD/UNVERIFIED/NOT VERIFIED.
+- Tạo `WIRING_CHECKLIST.md` và `COMMISSIONING_CHECKLIST.md`: physical checklist theo nhóm và stage C0–C15, tất cả ban đầu NOT VERIFIED/TBD; không full-speed authorization.
+- Manual review xác nhận giới hạn nêu trong architecture: Q61P 100–240 VAC và rack 5 VDC; QD77MS4 bốn trục SSCNET III/H; amplifier supply ranges; EKI-2728 12–48 VDC/no PoE. Không biến các facts thành final wiring design.
+- Final fact reconciliation: Mitsubishi Transition Handbook xác nhận HF-KP23 + MR-J4W3-444B được hỗ trợ khi software amplifier D0 hoặc mới hơn; actual revision vẫn TBD/not verified. Y=HG-KR13 user-confirmed. Z=HG-KR13B và brake cable available; SSCNET cable available; exact part numbers/physical wiring chưa verified.
+- Power update: 24 VDC PSU available/rated 5 A nhưng exact model và load adequacy TBD; 5 VDC PSU available nhưng final requirement TBD/possibly not required.
+- Sensor update: OPTEX FA FASTUS Z3D-100N available/model confirmed, diffuse-reflective/NPN/10–30 VDC/≤500 µs, intended inspection trigger. Không gán QX address/terminal; cable type, QX42 common/polarity và wiring vẫn unverified.
+- Motion concept user-confirmed: X song song conveyor, Y ngang conveyor tới bins, Z vertical vacuum; BIN1=MISSING, BIN2=BROKEN, BIN3=MISALIGNED, OK đi tiếp. Ballscrew pitch/travel, pulley, gearbox/ratio, encoder scaling và servo parameters vẫn TBD.
+- Safety blockers giữ nguyên: E-stop architecture, safety relay/controller, main contactor, STO wiring/components, main isolator và PE terminal arrangement TBD/not verified. H1 postponed tới C0–C4 evidence và authorization riêng.
+
+## 2026-09-26 — H0-SW Hardware Contract & Device Map Sanitation (đã commit `15aca4d`)
+
+- H0-SW đã commit 5 file tài liệu/context. Không PLC/camera connection, write/force/servo/motion, driver/library, runtime, migration hoặc database/hardware access.
+- H0-SW hardware checkpoint ban đầu còn ghi Y TBD và HF-KP23/MR-J4W3 là compatibility question; H0-HW reconciliation sau đó xác nhận Y=HG-KR13 và manual support có điều kiện D0-or-later. Chưa wired/commissioned, not safe to run.
+- `PLC_DEVICE_MAP.md` là template commissioning, mọi device/type/scaling/read-write TBD, no write approved; legacy hardware/IP/mappings bị quarantine.
+- `HARDWARE_INTEGRATION_HANDOFF.md` ghi runtime gaps; `VISION_HARDWARE_CONTRACT.md` ghi normalized classification/handshake/encoder tracking và roadmap H1–H12.
 
 ## 2026-09-23 — C3 Deferred / Optional (đã commit `da3d127`)
 

@@ -1,11 +1,20 @@
 # Hardware Integration Handoff
 
-**Updated:** 2026-09-26 (Asia/Saigon)
-**Phase:** H0-SW — Hardware Contract & Device Map Sanitation
+**Updated:** 2026-09-28 (Asia/Saigon)
+**Phase:** H0-HW — Electrical & Wiring Design Freeze
 **Status:** DOCUMENTATION ONLY / NOT WIRED / NOT COMMISSIONED / NOT SAFE TO RUN
-**Git state inspected:** `1464630` (`docs: reconcile project context with git state`)
+**Git state inspected:** `15aca4d` (`docs: prepare hardware integration contracts`)
 
-H0-SW prepares contracts and verification gates only. No PLC/camera connection, output force, servo enable, motion, communication library installation, database migration or runtime implementation was performed.
+H0-SW is complete at commit `15aca4d`. H0-HW now freezes the logical electrical architecture, BOM status, wiring verification checklist and staged commissioning gates. It remains documentation/pre-commissioning work only. No PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, communication library installation, database migration or runtime implementation was performed.
+
+Read these H0-HW documents before any physical work:
+
+- `ELECTRICAL_ARCHITECTURE.md`
+- `HARDWARE_BOM_STATUS.md`
+- `WIRING_CHECKLIST.md`
+- `COMMISSIONING_CHECKLIST.md`
+
+Current blocking items include verifying that the physical MR-J4W3-444B software is D0 or later, AC/24 V load and protection design, exact cables/connectors, QX42/QY42P common/polarity, camera/lighting/vacuum hardware and the full E-stop/STO safety design. These remain unverified even where user-confirmed hardware is available.
 
 ## 1. Current software baseline
 
@@ -34,7 +43,7 @@ Frontend/API/business services must remain independent of Mitsubishi device addr
 
 ## 2. Current hardware checkpoint
 
-These models are recorded from the H0-SW checkpoint supplied by the user. Physical labels, manuals, electrical drawings, firmware, parameters and wiring still require evidence during commissioning.
+These models combine the H0-SW checkpoint and the H0-HW fact reconciliation supplied by the user. User confirmation records assignment/availability; physical labels, software revision, electrical drawings, parameters and wiring still require evidence during commissioning.
 
 | Function | Recorded hardware | Status / uncertainty |
 | --- | --- | --- |
@@ -44,26 +53,30 @@ These models are recorded from the H0-SW checkpoint supplied by the user. Physic
 | Motion | Mitsubishi QD77MS4 | 4-axis Simple Motion, SSCNET III/H; not commissioned |
 | Digital input | Mitsubishi QX42 | Wiring and terminal assignment TBD |
 | Digital output | Mitsubishi QY42P | Wiring and terminal assignment TBD; no force/output write approved |
-| XYZ amplifier | Mitsubishi MR-J4W3-444B | Recorded; compatibility and parameters require manual verification |
+| XYZ amplifier | Mitsubishi MR-J4W3-444B | Available; actual software revision TBD. HF-KP23 requires D0 or later |
 | Conveyor amplifier | Mitsubishi MR-J4-10B | Recorded; compatibility and parameters TBD |
-| X motor | Mitsubishi HF-KP23 | Recorded; **HF-KP23 / MR-J4W3-444B compatibility must be manually verified** |
-| Y motor | **TBD — likely Mitsubishi HG-KR13** | Candidate only; not final |
-| Z motor | Mitsubishi HG-KR13B | Recorded; brake wiring and compatibility TBD |
-| Conveyor motor | Mitsubishi HG-KR13 | Recorded; gearing/scaling/compatibility TBD |
+| X motor | Mitsubishi HF-KP23 | Available/user-confirmed; official transition handbook supports MR-J4W3-444B with software D0 or later; physical revision unverified |
+| Y motor | Mitsubishi HG-KR13 | User-confirmed assignment; physical nameplate/cable/commissioning unverified |
+| Z motor | Mitsubishi HG-KR13B | Motor and brake cable available; cable identity/brake design, ballscrew pitch and travel TBD |
+| Conveyor motor | Mitsubishi HG-KR13 | User-confirmed; pulley diameter and gear ratio TBD; gearbox likely present but unverified |
+| 24 VDC PSU | Exact model TBD | Available/user-confirmed: 24 VDC, rated 5 A; load adequacy and wiring unverified |
+| 5 VDC PSU | Exact model/rating TBD | Available; final requirement TBD/possibly not required |
+| Product trigger | OPTEX FA FASTUS Z3D-100N | Available/model confirmed; diffuse-reflective, NPN, 10–30 VDC, ≤500 µs; wiring/QX assignment unverified |
+| Motion cable | SSCNET III/H, exact part TBD | Available; part number/length/condition/station order unverified |
 
 ```text
 QD77MS4
   |
   +-- MR-J4W3-444B
   |     +-- X = HF-KP23
-  |     +-- Y = TBD, likely HG-KR13
+  |     +-- Y = HG-KR13
   |     +-- Z = HG-KR13B
   |
   +-- MR-J4-10B
         +-- Conveyor = HG-KR13
 ```
 
-Axis Y remains **TBD**. The system is not wired or commissioned and must be treated as **not safe to run**.
+Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibility is supported only when the amplifier software is D0 or later; the installed revision remains TBD. The system is not wired or commissioned and must be treated as **not safe to run**.
 
 ## 3. Current software contract verified from source
 
@@ -120,7 +133,7 @@ Use `PLC_DEVICE_MAP.md` as the only active map template. Before implementation, 
 - alarm codebook and raise/clear/latch semantics;
 - read ownership and a separately reviewed command allowlist.
 
-No PLC write is approved in H0-SW. Start with read-only access in H1.
+No PLC write is approved in H0-SW or H0-HW. H1 read-only access is postponed until the minimum safe PLC-only wiring has documented C0–C4 evidence and the user authorizes H1 separately.
 
 ## 6. Vision and product tracking contract
 
@@ -145,6 +158,15 @@ Routing concept:
 - MISSING: Bin 1.
 - BROKEN: Bin 2.
 - MISALIGNED: Bin 3.
+User-confirmed final motion concept:
+
+- conveyor direction is the primary product-travel direction;
+- X is parallel to the conveyor and intended as the future velocity-matching/flying-pick axis;
+- Y moves across the conveyor toward the fixed bins;
+- Z is the vertical vacuum-pick axis;
+- OK products continue untouched along the conveyor.
+
+This is a design concept, not mechanical or commissioning evidence. Ballscrew pitch, travel, pulley diameter, gearbox presence/ratio, encoder scaling and all servo parameters remain TBD. Do not calculate encoder-to-mm scaling yet.
 
 Tracking must be position/encoder based, not delay-timer based. No pick-station sensor is assumed; that decision remains subject to commissioning evidence. Classification, pick request, pick completion and confirmed destination are distinct lifecycle facts.
 
@@ -175,13 +197,20 @@ No full-speed commissioning before H1–H11 evidence and safety review are compl
 - Stop integration if hardware identity, wiring, device semantics, feedback, source quality or safety ownership is ambiguous.
 - Do not force outputs, enable servo, jog axes or run motion merely to discover mapping.
 
-## 9. H0-SW deliverables and next gate
+## 9. H0-SW completion, H0-HW deliverables and next gate
 
-H0-SW produces documentation only:
+H0-SW is complete at commit `15aca4d` and produced:
 
 - sanitized `PLC_DEVICE_MAP.md` with every device/write permission at `TBD`;
 - normalized vision contract and transient handshake concept;
 - source-verified software gap list;
 - staged H1–H12 roadmap.
 
-Next hardware gate after review is **H1 — READ-ONLY PLC CONNECTION**. H1 still requires the communication/network/device prerequisites above and must be authorized separately.
+H0-HW adds documentation only:
+
+- `ELECTRICAL_ARCHITECTURE.md` — manual-backed logical power, motion and network architecture without terminal wiring;
+- `HARDWARE_BOM_STATUS.md` — availability/verification gaps without guessed parts;
+- `WIRING_CHECKLIST.md` — all physical items initially NOT VERIFIED/TBD;
+- `COMMISSIONING_CHECKLIST.md` — controlled C0–C15 gates with no full-speed authorization.
+
+The next software stage remains **H1 — READ-ONLY PLC CONNECTION**, but it is postponed until the minimum safe PLC-only installation passes C0–C4, the read-only network/device scope is reviewed and the user authorizes H1 separately. H0-HW does not authorize PLC writes, servo ON, motion or wiring/energization.
