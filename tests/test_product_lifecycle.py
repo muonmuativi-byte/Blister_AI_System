@@ -158,6 +158,25 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual(len(self.db.products),3)
         self.assertEqual(self.vision.count,3)
 
+    def test_trigger_assigns_one_stable_product_id_preserved_by_all_results(self):
+        self.vision = SimulatedVision(results=('ERROR','TIMEOUT','NG','NG','NG'))
+        self.feed(False)
+        with patch.object(self.vision, 'inspect', wraps=self.vision.inspect) as inspect:
+            for _ in range(5):
+                self.feed(True, True)
+
+        product_ids = list(self.db.events)
+        self.assertEqual(len(product_ids), 5)
+        self.assertEqual(len(set(product_ids)), 5)
+        self.assertTrue(all(pid.startswith('BL') and pid.strip() == pid for pid in product_ids))
+        self.assertEqual([call.args[0] for call in inspect.call_args_list], product_ids)
+        self.assertEqual([row[0] for row in self.db.products], product_ids)
+        self.assertEqual([row[6].adapted['product_id'] for row in self.db.products], product_ids)
+        self.assertEqual([row[4] for row in self.db.products],
+                         ['ERROR','TIMEOUT','NG','NG','NG'])
+        self.assertEqual([row[6].adapted['defect_type'] for row in self.db.products[2:]],
+                         ['MISSING','BROKEN','WRONG_MODEL'])
+
     def test_no_product_id_before_confirmed_run_or_without_event(self):
         with patch.object(product_manager,'generate_product_id',wraps=product_manager.generate_product_id) as ids:
             self.feed(True,True)  # No observed STOP->RUN yet.

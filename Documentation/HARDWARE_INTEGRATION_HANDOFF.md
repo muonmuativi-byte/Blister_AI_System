@@ -1,11 +1,11 @@
 # Hardware Integration Handoff
 
 **Updated:** 2026-09-28 (Asia/Saigon)
-**Phase:** SW-V1C — Real Vision Result & Failure Semantics
+**Phase:** SW-P1A — Product / Cycle Identity Contract
 **Status:** SOFTWARE REFACTOR ONLY / NO MITSUBISHI DRIVER / NO HARDWARE ACCESS / NOT COMMISSIONED
-**Git state inspected:** `986b807` (`refactor: add vision runtime source selection`)
+**Git state inspected:** `6a0b2dd` (`refactor: clarify vision failure semantics`)
 
-H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`. SW-V1C finalizes normalized Vision result, nullable metadata and failure semantics before any REAL adapter. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
+H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`. SW-P1A audits and freezes the current Product ID boundary without adding speculative machine-cycle fields. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
 
 Read these H0-HW documents before any physical work:
 
@@ -114,11 +114,19 @@ The normalized contract now treats `OK` and `NG` as completed classifications, w
 
 Unknown `confidence`, `inspection_time`, `camera_id`, `model_version` and `image_path` are null. Measured numeric `0.0` remains valid, while empty identity/path strings are rejected. SimulatedVision and Gateway failure fallback no longer fabricate `inspection_time=0`. Existing JSONB/API/SCADA/export paths already support null and distinguish all four result values, so no migration or frontend change is required. Focused Vision/product tests passed 28/28 and full Python regression passed 148/148.
 
+### SW-P1A Product and trigger/cycle identity
+
+Product ID is the durable software/domain identity for one physical blister. The current runtime creates it only after an accepted trigger sample belongs to an active machine run, persists it in `blister.product_events`, passes the same value to Vision, requires Inspection to return it unchanged, and uses it as the durable product/result key. Primary/unique constraints plus exact retry comparison prevent a retry from creating a second logical product or silently replacing its result.
+
+The standalone legacy Vision generator and batch helper now also require caller-supplied Product IDs; they can no longer create identities through ProductManager. Product identity ownership therefore remains outside both normalized and legacy Vision inspection functions.
+
+Trigger/Cycle ID is a separate machine-side correlation concept. It must not be assumed equal to Product ID, frame sequence, telemetry counter or a future PLC register. No verified PLC cycle representation exists yet, so SW-P1A intentionally leaves `ProductEvent` as a consume-once marker and does not invent a synthetic field, device address or schema. No runtime association uses “latest product”; pending work is tied to the originating sample and exact Product ID. Focused product/regression/PLC/Vision tests passed 62/62; full Python passed 149/149.
+
 Remaining gaps:
 
 1. PLC and Vision source selection are explicit and independent, but the only functional adapter for each is SIMULATION. `process_frame()` is still simulation-only and future REAL/hybrid commissioning needs implemented adapters and reviewed orchestration.
 2. No MitsubishiPLC adapter, communication library/protocol, functional REAL runner or Device Map integration exists.
-3. `ProductEvent` is only the current trigger marker; verified Product/Cycle ID, encoder position, edge/retry semantics and hardware correlation remain future work.
+3. Product ID is durable and verified through the current software lifecycle. `ProductEvent` is still only the trigger marker; a separate verified Trigger/Cycle ID, encoder position, edge/retry semantics and hardware correlation remain future work.
 4. Adapter communication health and unavailable values are defined. PLC ladder heartbeat, diagnostic taxonomy and reconnect policy remain future work; never fabricate zero/false/NORMAL/READY.
 5. `Inspection` lacks a reviewed structured error code/detail for ERROR/TIMEOUT, optional defect location/cavity and encoder-at-trigger context. Diagnostic prose must not be placed in `defect_type`.
 6. Real sort acknowledgement must come from verified PLC/actuator feedback, never from vision classification or `Vision Done`.

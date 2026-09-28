@@ -2,14 +2,15 @@ from vision.vision_simulator import generate_vision_result
 
 from vision.vision_logger import save_vision_result
 
-
-
 import time
 
 
 
 
-def generate_batch(number_of_products):
+def generate_batch(product_ids):
+
+    product_ids = tuple(product_ids)
+    number_of_products = len(product_ids)
 
 
     print("====================")
@@ -22,10 +23,10 @@ def generate_batch(number_of_products):
 
 
 
-    for i in range(number_of_products):
+    for i, product_id in enumerate(product_ids):
 
 
-        data = generate_vision_result()
+        data = generate_vision_result(product_id)
 
 
         save_vision_result(data)
@@ -81,6 +82,4 @@ def generate_batch(number_of_products):
 
 
 if __name__ == "__main__":
-
-
-    generate_batch(100)
+    raise SystemExit("Call generate_batch() with caller-assigned Product IDs")

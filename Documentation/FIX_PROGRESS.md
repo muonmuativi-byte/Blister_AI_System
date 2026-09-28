@@ -1,6 +1,14 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-V1C Real Vision Result & Failure Semantics (chưa commit)
+## 2026-09-28 — SW-P1A Product / Cycle Identity Contract (chưa commit)
+
+- HEAD đầu lượt `6a0b2dd`, working tree clean. Audit ProductManager/ProductEvent/Gateway/product persistence/Vision/sorting/API consumers; không gọi database/network/hardware.
+- Giữ Product ID hiện tại (`BL` + UUID): tạo một lần trong durable trigger row, giữ nguyên qua Vision/Inspection/persistence và làm idempotency key. Primary/unique constraints và retry checks hiện tại đã đủ cho lifecycle mô phỏng, không migration.
+- Trigger/Cycle ID được định nghĩa là machine-side correlation identity riêng, không đồng nhất với Product ID. Chưa có verified PLC representation nên không thêm field/register/synthetic cycle ID; ProductEvent runtime không đổi. Legacy Vision generator nay cũng bắt buộc nhận Product ID từ caller và không tự gọi ProductManager.
+- Không phát hiện ghép Vision/sort bằng latest product. Flow dùng originating sample và exact Product ID; classification vẫn tách khỏi routing intent/physical sort acknowledgement.
+- Thêm một focused lifecycle regression bao phủ năm trigger khác nhau, ID ổn định qua ERROR/TIMEOUT và MISSING/BROKEN/WRONG_MODEL. Focused product/regression/PLC/Vision 62/62 PASS; full Python 149/149 PASS; AST và `git diff --check` PASS. JS not required.
+
+## 2026-09-28 — SW-V1C Real Vision Result & Failure Semantics (đã commit `6a0b2dd`)
 
 - HEAD đầu lượt `986b807`, working tree clean. Audit interface → simulator/Gateway → Inspection → JSONB → API/SCADA/export; không gọi database/network/hardware.
 - Giữ bốn kết quả terminal tách biệt: OK không defect; NG bắt buộc MISSING/BROKEN/WRONG_MODEL; ERROR/TIMEOUT không defect, không NG và không xác nhận sort. Không phát hiện nhánh production ép non-OK thành NG.

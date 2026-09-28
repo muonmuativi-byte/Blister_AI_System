@@ -154,7 +154,9 @@ class RegressionTests(unittest.TestCase):
         ids = {ProductManager().generate_product_id() for _ in range(100)}
         self.assertEqual(len(ids), 100)
         self.assertTrue(all(len(value) <= 50 for value in ids))
-        self.assertIn("product_id", generate_vision_result())
+        with self.assertRaises(TypeError):
+            generate_vision_result()
+        self.assertEqual(generate_vision_result("existing-vial")["product_id"], "existing-vial")
         with patch("vision.vision_trigger.save_vision_result") as save:
             result = inspect_product("existing-vial")
             self.assertEqual(result["product_id"], "existing-vial")
@@ -162,9 +164,10 @@ class RegressionTests(unittest.TestCase):
 
     def test_batch_has_unique_ids_without_db(self):
         with patch("vision.vision_batch_generator.save_vision_result") as save, patch("vision.vision_batch_generator.time.sleep"), patch("builtins.print"):
-            generate_batch(3)
-            ids = [call.args[0]["product_id"] for call in save.call_args_list]
-            self.assertEqual(len(set(ids)), 3)
+            product_ids = [ProductManager().generate_product_id() for _ in range(3)]
+            generate_batch(product_ids)
+            saved_ids = [call.args[0]["product_id"] for call in save.call_args_list]
+            self.assertEqual(saved_ids, product_ids)
 
     def test_invalid_vision_rejected_before_connection(self):
         with self.assertRaises(ValueError):

@@ -5,19 +5,12 @@ from vision.vision_config import (
 )
 
 
-from core.product_manager import product_manager
-
-
-
 import random
 
 
 
 
-def generate_vision_result(product_id=None):
-
-    if product_id is None:
-        product_id = product_manager.generate_product_id()
+def generate_vision_result(product_id):
     if not isinstance(product_id, str) or not product_id.strip() or len(product_id) > 50:
         raise ValueError("product_id must contain 1 to 50 characters")
 
@@ -92,7 +85,7 @@ def generate_vision_result(product_id=None):
 if __name__ == "__main__":
 
 
-    vision_data = generate_vision_result()
+    vision_data = generate_vision_result("SIMULATION_PREVIEW")
 
 
     print("===================")

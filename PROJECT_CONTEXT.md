@@ -12,7 +12,17 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-V1C REAL VISION RESULT & FAILURE SEMANTICS (chưa commit)
+## Trạng thái mới nhất — SW-P1A PRODUCT / CYCLE IDENTITY CONTRACT (chưa commit)
+
+- Bắt đầu từ HEAD sạch `6a0b2dd` (Vision software foundation đã complete). Audit trigger → Product ID → Vision → persistence → simulated sorting xác nhận Product ID hiện được tạo đúng một lần khi trigger sample hợp lệ được lưu trong active machine run.
+- Product ID là durable software/domain identity của một physical blister, hiện có dạng `BL` + UUID và được khóa bởi `blister.product_events.id`/`blister.products.id`. Cùng ID đi vào Vision, phải được Inspection trả lại nguyên vẹn và được dùng cho retry/idempotency; Vision/PLC adapter không được tự thay ID.
+- Trigger/Cycle ID là correlation identity phía máy/trigger, tách biệt với Product ID. Runtime hiện chưa có verified PLC cycle identity; `ProductEvent` vẫn là marker consume-once và `Frame.product_event` là boolean. Không thêm synthetic cycle ID, register/address hoặc schema chỉ để lấp khoảng trống.
+- Không phát hiện correlation theo “latest product”. Pending inspection được chọn theo originating `sample_id`, sau đó persist bằng cặp `product_id + sample_id`; retry cùng frame/result không tạo logical product thứ hai, payload khác bị reject.
+- Bổ sung focused regression test cho năm trigger với ERROR, TIMEOUT và ba canonical NG defects: mỗi trigger có một ID khác nhau, cùng ID đi qua Vision và persistence. Legacy `generate_vision_result()` cũng được thu hẹp để bắt buộc caller truyền Product ID thay vì tự tạo ID trong Vision; normalized runtime ProductEvent/ProductManager/database/frontend không đổi.
+- Focused product/regression/PLC/Vision **62/62 PASS**; full Python **149/149 PASS**; AST và `git diff --check` **PASS**. JavaScript không required vì frontend unchanged.
+- Chưa làm tracking state machine, trigger encoder position, conveyor correlation, pick window, PLC/Vision handshake, REAL sort acknowledgement hoặc flying-pick motion.
+
+## Mốc — SW-V1C REAL VISION RESULT & FAILURE SEMANTICS (đã commit `6a0b2dd`)
 
 - Bắt đầu từ HEAD sạch `986b807` (SW-V1B đã commit). Audit toàn đường Vision interface/simulator/Gateway/domain/persistence/API/SCADA/export xác nhận bốn result đã được xử lý riêng: `OK`, `NG`, `ERROR`, `TIMEOUT`; không có nhánh production biến mọi non-OK thành NG.
 - Contract cuối: OK có `defect_type=null`; NG bắt buộc đúng một mã `MISSING`/`BROKEN`/`WRONG_MODEL`; ERROR/TIMEOUT có `defect_type=null`, không phải defect class và không được xem là sản phẩm đã phân loại thành NG.

@@ -1,10 +1,12 @@
 # Vision Hardware Contract
 
-**Phase:** SW-V1C — real-result and failure semantics; real integration deferred
+**Phase:** SW-P1A — product/cycle identity contract; real integration deferred
 **Status:** NORMALIZED RESULT/METADATA CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
 **Updated:** 2026-09-28 (Asia/Saigon)
 
 This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A established the inspection taxonomy, SW-V1B added strict runtime source selection, and SW-V1C finalizes nullable metadata and failure semantics. These phases do not change the database schema, PLC program or vision job.
+
+SW-P1A confirms that Product ID is assigned outside Vision and remains the durable software identity of one physical blister. A future Trigger/Cycle ID is a separate machine correlation identity; neither value may be inferred from “the latest product,” and they must not be assumed identical.
 
 ## 1. Current source contract
 
@@ -72,7 +74,7 @@ Unknown optional metadata uses null: `confidence`, `inspection_time`, `camera_id
 
 The current contract has no structured Vision error code/detail field. A future REAL adapter needs a reviewed diagnostic contract for `ERROR` and `TIMEOUT`; until then, do not overload `defect_type`, `camera_id`, or another business field with diagnostic prose.
 
-The old standalone `vision/vision_simulator.py` → `vision/vision_trigger.py` → `vision/vision_logger.py` utility is not imported by the Gateway and is not the normalized runtime adapter. It remains an OK/NG-only legacy/manual path and must not be reused as the REAL adapter or treated as evidence for ERROR/TIMEOUT handling.
+The old standalone `vision/vision_simulator.py` → `vision/vision_trigger.py` → `vision/vision_logger.py` utility is not imported by the Gateway and is not the normalized runtime adapter. It remains an OK/NG-only legacy/manual path, but its generator and batch helper now require existing caller-supplied Product IDs and cannot create replacements. It must not be reused as the REAL adapter or treated as evidence for ERROR/TIMEOUT handling.
 
 ## 4. Transient handshake contract
 
@@ -101,6 +103,8 @@ READY
 ```
 
 Timeout, duplicate trigger, out-of-order result, adapter restart and PLC restart behavior remain TBD. Never use an uncorrelated `Done` edge as proof that the current product was inspected.
+
+Product ID is already durable in the current software path: accepted trigger sample → `blister.product_events` → Vision method argument → Inspection → `blister.products`. Vision must preserve it and must never generate a replacement. Trigger/Cycle ID remains optional/TBD until a verified machine contract exists; it is not the Product ID, frame sequence, telemetry counter or an assumed PLC register. SW-P1A adds no encoder position, pick window, target bin or sort acknowledgement fields.
 
 ## 5. Transient versus durable data
 
