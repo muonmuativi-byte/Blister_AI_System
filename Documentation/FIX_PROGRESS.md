@@ -1,6 +1,15 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-P1C Tracking State Simulation Pipeline Integration (chưa commit)
+## 2026-09-29 — SW-SIM-MVP Simulation Tracking MVP & Software Freeze (chưa commit)
+
+- HEAD đầu lượt `0337b02`, working tree clean. Audit xác nhận chưa có routing intent runtime; `sorted_to` là synthetic acknowledgement nên không được overload.
+- Thêm `routing_intent` riêng trong runtime-only `ProductTracking`: OK→PASS_THROUGH; MISSING→BIN_1; BROKEN→BIN_2; WRONG_MODEL→BIN_3; ERROR/TIMEOUT→UNRESOLVED. State vẫn là NO_ACTION_REQUIRED/ACTION_PENDING/EXCEPTION và defect vẫn thuộc Inspection.
+- Gateway resolve routing sau process-state completion bằng raw `sorted_to=UNKNOWN`, trước `simulate_sorting()`. Cache retry giữ cùng Product ID/state/route/ack, reject cross-product entry, không gọi lại Vision và xóa sau persistence success.
+- Automated E2E dùng FakePLC, Gateway, repository memory-double, SimulatedVision, routing, synthetic acknowledgement và persistence cho 6 product liên tiếp. Kết quả giữ ID/defect/state/route độc lập; không phải PostgreSQL, hardware hoặc encoder-based simultaneous tracking evidence.
+- Focused 74/74 PASS; full Python 161/161 PASS; AST PASS — 77 files. JS not required. Không migration/frontend/hardware/address/Cycle ID/encoder/scaling/pick/motion.
+- SIMULATION TRACKING MVP complete. Software freeze áp dụng cho hardware-independent tracking; chỉ tiếp tục bug fix hoặc REAL integration sau khi thông số/phần cứng được xác minh.
+
+## 2026-09-28 — SW-P1C Tracking State Simulation Pipeline Integration (đã commit `0337b02`)
 
 - HEAD đầu lượt `351a1f0`, working tree clean. Audit xác nhận flow cũ là durable trigger → Vision → `simulate_sorting()` → persistence, chưa gọi P1B state contract; schema không có process-state field riêng.
 - Gateway nay khởi tạo `CREATED`, chuyển `INSPECTION_PENDING`, gọi Vision bằng exact Product ID, apply raw Inspection có `sorted_to=UNKNOWN`, sau đó mới gọi synthetic `simulate_sorting()` và persist theo behavior simulation cũ.

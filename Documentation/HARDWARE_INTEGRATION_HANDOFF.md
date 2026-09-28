@@ -1,11 +1,11 @@
 # Hardware Integration Handoff
 
-**Updated:** 2026-09-28 (Asia/Saigon)
-**Phase:** SW-P1C — Tracking State Simulation Pipeline Integration
+**Updated:** 2026-09-29 (Asia/Saigon)
+**Phase:** SW-SIM-MVP — Simulation Tracking MVP & Software Freeze
 **Status:** SOFTWARE REFACTOR ONLY / NO MITSUBISHI DRIVER / NO HARDWARE ACCESS / NOT COMMISSIONED
-**Git state inspected:** `351a1f0` (`feat: add product tracking state contract`)
+**Git state inspected:** `0337b02` (`feat: integrate product tracking lifecycle`)
 
-H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`; SW-P1A is complete at `8086c41`; SW-P1B is complete at `351a1f0`. SW-P1C integrates its pure-domain state contract into the synchronous simulation product path without durable state persistence. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
+H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`; SW-P1A is complete at `8086c41`; SW-P1B is complete at `351a1f0`; SW-P1C is complete at `0337b02`. SW-SIM-MVP adds runtime-only routing intent and freezes hardware-independent tracking work. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
 
 Read these H0-HW documents before any physical work:
 
@@ -126,7 +126,7 @@ Trigger/Cycle ID is a separate machine-side correlation concept. It must not be 
 
 `ProductTracking` is a top-level frozen pure-domain contract with five process stages: CREATED (durable identity exists), INSPECTION_PENDING (inspection requested/waiting), NO_ACTION_REQUIRED (valid OK classification requires no reject action, but does not confirm physical conveyor exit), ACTION_PENDING (valid NG classification requires later machine action), and EXCEPTION (ERROR/TIMEOUT left unresolved). Product ID never changes through its transition methods, while result and defect remain solely in the attached `Inspection`.
 
-The contract has no routing destination, encoder data or physical-completion state. It only accepts an Inspection whose `sorted_to` remains UNKNOWN. Repeated identical begin/complete transitions are deterministic no-ops; mismatch, conflict, skipped pending state and backward transition are rejected. `simulate_sorting()` remains a separate synthetic SIMULATION acknowledgement and cannot be treated as routing intent or REAL sorter feedback. SW-P1B focused tests passed 70/70 and full Python passed 157/157.
+The original P1B contract had no routing destination, encoder data or physical-completion state. It only accepts an Inspection whose `sorted_to` remains UNKNOWN. Repeated identical begin/complete transitions are deterministic no-ops; mismatch, conflict, skipped pending state and backward transition are rejected. `simulate_sorting()` remains a separate synthetic SIMULATION acknowledgement and cannot be treated as routing intent or REAL sorter feedback. SW-P1B focused tests passed 70/70 and full Python passed 157/157.
 
 ### SW-P1C Simulation runtime integration
 
@@ -135,6 +135,22 @@ For each durable pending product event, `process_frame()` now constructs `Produc
 The final tracking object and acknowledged Inspection live only in the existing same-frame database-retry cache. A retry reuses both and does not call Vision or advance the process state again; the cache is cleared after successful persistence. There is no global registry and process state does not survive a process restart. The existing schema has no separate process-state persistence field, so SW-P1C deliberately adds no migration and makes no durability claim.
 
 Focused product/tracking/regression/PLC/Vision tests passed 71/71; full Python passed 158/158 and AST parsing passed for 77 Python files. Frontend remained unchanged, so JavaScript regression was not required.
+
+### SW-SIM-MVP Routing intent and software freeze
+
+The runtime-only `routing_intent` is separate from process state, Vision classification and `sorted_to`. Canonical decisions are OK→PASS_THROUGH, MISSING→BIN_1, BROKEN→BIN_2, WRONG_MODEL→BIN_3 and ERROR/TIMEOUT→UNRESOLVED. PASS_THROUGH does not confirm conveyor exit; BIN destinations are desired future actions rather than arrival acknowledgements; UNRESOLVED does not invent a PLC fail-safe policy.
+
+Gateway ordering is raw Inspection → ProductTracking completion → routing intent → simulation-only `simulate_sorting()` → persistence. Routing is retained in the same-frame retry cache, keyed and cross-checked by durable Product ID, then discarded after success. It does not survive restart and no schema field was overloaded or added.
+
+Automated simulation E2E exercised actual `FakePLC`, Gateway, a repository memory double, `SimulatedVision`, routing, synthetic acknowledgement and persistence for six sequential products. IDs, defects, process states and routing decisions remained independent. This does not demonstrate PostgreSQL integration, encoder-based simultaneous conveyor tracking or hardware behavior. Focused tests passed 74/74, full Python passed 161/161 and AST parsing passed for 77 files; frontend remained unchanged.
+
+**SIMULATION TRACKING MVP is complete. Hardware-independent tracking software is frozen.** Do not implement the remaining items using guessed hardware data. The freeze permits bug fixes and later integration after verified hardware handoff.
+
+Deferred work is grouped as:
+
+- **A. REAL hardware adapters:** MitsubishiPLC, verified PLC protocol/IP and Device Map, VisionProAdapter/Basler acquisition, PLC/Vision handshake and REAL sort acknowledgement.
+- **B. Encoder/conveyor tracking:** Trigger/Cycle ID, trigger encoder position, verified pulse/mm scaling, conveyor position correlation and pick window.
+- **C. Hardware E2E / flying pick:** commissioned safety/interlocks, real multi-product correlation, motion execution, feedback and flying-pick validation.
 
 Remaining gaps:
 

@@ -37,6 +37,28 @@ class ProductTrackingTests(unittest.TestCase):
         self.assertEqual((ok.inspection.result, ng.inspection.result), ('OK', 'NG'))
         self.assertEqual((ok.inspection.sorted_to, ng.inspection.sorted_to), ('UNKNOWN', 'UNKNOWN'))
 
+    def test_routing_intent_is_separate_and_idempotent_for_every_result(self):
+        cases = (
+            ('OK', None, 'NO_ACTION_REQUIRED', 'PASS_THROUGH'),
+            ('NG', 'MISSING', 'ACTION_PENDING', 'BIN_1'),
+            ('NG', 'BROKEN', 'ACTION_PENDING', 'BIN_2'),
+            ('NG', 'WRONG_MODEL', 'ACTION_PENDING', 'BIN_3'),
+            ('ERROR', None, 'EXCEPTION', 'UNRESOLVED'),
+            ('TIMEOUT', None, 'EXCEPTION', 'UNRESOLVED'),
+        )
+        for index, (result, defect, state, intent) in enumerate(cases):
+            with self.subTest(result=result, defect=defect):
+                product_id = f'BL-route-{index}'
+                completed = ProductTracking(product_id=product_id).begin_inspection().complete_inspection(
+                    Inspection(product_id=product_id, result=result, defect_type=defect))
+                self.assertEqual(completed.state, state)
+                self.assertIsNone(completed.routing_intent)
+                routed = completed.assign_routing_intent()
+                self.assertEqual((routed.product_id, routed.state, routed.routing_intent),
+                                 (product_id, state, intent))
+                self.assertEqual(routed.inspection.sorted_to, 'UNKNOWN')
+                self.assertIs(routed.assign_routing_intent(), routed)
+
     def test_all_ng_defects_remain_classification_not_state_names(self):
         states = []
         for defect in ('MISSING', 'BROKEN', 'WRONG_MODEL'):
@@ -87,6 +109,12 @@ class ProductTrackingTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             ProductTracking(product_id='BL-invalid', state='ACTION_PENDING',
                             inspection=Inspection(product_id='BL-invalid', result='OK'))
+        with self.assertRaisesRegex(ValidationError, 'Routing intent conflicts'):
+            ProductTracking(product_id='BL-invalid', state='NO_ACTION_REQUIRED',
+                            inspection=Inspection(product_id='BL-invalid', result='OK'),
+                            routing_intent='BIN_1')
+        with self.assertRaisesRegex(ValueError, 'completed Inspection'):
+            ProductTracking(product_id='BL-pending').assign_routing_intent()
         first = ProductTracking(product_id='BL-first').begin_inspection()
         second = ProductTracking(product_id='BL-second')
         self.assertEqual((first.state, second.state), ('INSPECTION_PENDING', 'CREATED'))

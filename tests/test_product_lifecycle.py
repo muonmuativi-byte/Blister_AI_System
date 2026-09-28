@@ -12,6 +12,7 @@ from database.repository import create_run, record_frame, finish_run
 from database.products import pending_product_events, record_inspection
 from database.service import snapshot
 from gateway.main import build_frame, process_frame
+from gateway.plc.fake_plc import FakePLC
 from gateway.plc.interface import AdapterHealth, PLCInterface, ProductEvent
 from vision.simulator import SimulatedVision, simulate_sorting
 from ai_agent.context_builder import build_context
@@ -184,6 +185,7 @@ class ProductLifecycleTests(unittest.TestCase):
         events = []
         original_begin = ProductTracking.begin_inspection
         original_complete = ProductTracking.complete_inspection
+        original_route = ProductTracking.assign_routing_intent
         original_inspect = self.vision.inspect
 
         def begin(tracking):
@@ -200,6 +202,11 @@ class ProductLifecycleTests(unittest.TestCase):
             events.append(('complete', tracking.state, inspection.sorted_to))
             return original_complete(tracking, inspection)
 
+        def route(tracking):
+            events.append(('route', tracking.state, tracking.inspection.sorted_to,
+                           tracking.routing_intent))
+            return original_route(tracking)
+
         def sort(inspection):
             events.append(('sort', inspection.result, inspection.sorted_to))
             return simulate_sorting(inspection)
@@ -207,6 +214,7 @@ class ProductLifecycleTests(unittest.TestCase):
         tracked = []
         with patch.object(ProductTracking, 'begin_inspection', begin), \
              patch.object(ProductTracking, 'complete_inspection', complete), \
+             patch.object(ProductTracking, 'assign_routing_intent', route), \
              patch.object(self.vision, 'inspect', side_effect=inspect), \
              patch('gateway.main.simulate_sorting', side_effect=sort):
             for _ in range(6):
@@ -219,16 +227,45 @@ class ProductLifecycleTests(unittest.TestCase):
                          ['OK','NG','NG','NG','ERROR','TIMEOUT'])
         self.assertEqual([item.inspection.defect_type for item in tracked[1:4]],
                          ['MISSING','BROKEN','WRONG_MODEL'])
+        self.assertEqual([item.routing_intent for item in tracked],
+                         ['PASS_THROUGH','BIN_1','BIN_2','BIN_3','UNRESOLVED','UNRESOLVED'])
         self.assertTrue(all(item.inspection.sorted_to == 'UNKNOWN' for item in tracked))
-        for index in range(0, len(events), 5):
-            step = events[index:index + 5]
+        for index in range(0, len(events), 6):
+            step = events[index:index + 6]
             self.assertEqual([item[0] for item in step],
-                             ['begin','pending','vision','complete','sort'])
-            self.assertEqual((step[0][1],step[1][1],step[3][1],step[3][2],step[4][2]),
-                             ('CREATED','INSPECTION_PENDING','INSPECTION_PENDING','UNKNOWN','UNKNOWN'))
+                             ['begin','pending','vision','complete','route','sort'])
+            self.assertEqual((step[0][1],step[1][1],step[3][1],step[3][2],
+                              step[4][2],step[4][3],step[5][2]),
+                             ('CREATED','INSPECTION_PENDING','INSPECTION_PENDING',
+                              'UNKNOWN','UNKNOWN',None,'UNKNOWN'))
         self.assertEqual([row[5] for row in self.db.products],
                          ['OK','NG','NG','NG','UNKNOWN','UNKNOWN'])
         self.assertTrue(all(not hasattr(item, 'target_bin') for item in tracked))
+
+    def test_fake_plc_multi_product_simulation_keeps_lifecycles_independent(self):
+        plc = FakePLC()
+        vision = SimulatedVision(results=('OK','NG','NG','NG','ERROR','TIMEOUT'))
+        tracked = []
+        for seq in range(13):
+            frame = build_frame(self.rid,seq,plc,vision)
+            self.db.now = frame.timestamp
+            tracked.extend(process_frame(frame,vision))
+
+        self.assertEqual(len(tracked),6)
+        product_ids = [item.product_id for item in tracked]
+        self.assertEqual(len(set(product_ids)),6)
+        self.assertEqual(product_ids,[row[0] for row in self.db.products])
+        self.assertEqual([item.inspection.product_id for item in tracked],product_ids)
+        self.assertEqual([item.state for item in tracked],
+                         ['NO_ACTION_REQUIRED','ACTION_PENDING','ACTION_PENDING',
+                          'ACTION_PENDING','EXCEPTION','EXCEPTION'])
+        self.assertEqual([item.routing_intent for item in tracked],
+                         ['PASS_THROUGH','BIN_1','BIN_2','BIN_3','UNRESOLVED','UNRESOLVED'])
+        self.assertEqual([item.inspection.defect_type for item in tracked],
+                         [None,'MISSING','BROKEN','WRONG_MODEL',None,None])
+        self.assertEqual([row[5] for row in self.db.products],
+                         ['OK','NG','NG','NG','UNKNOWN','UNKNOWN'])
+        self.assertTrue(all(item.inspection.sorted_to == 'UNKNOWN' for item in tracked))
 
     def test_no_product_id_before_confirmed_run_or_without_event(self):
         with patch.object(product_manager,'generate_product_id',wraps=product_manager.generate_product_id) as ids:
@@ -294,6 +331,7 @@ class ProductLifecycleTests(unittest.TestCase):
         pid = next(iter(cache))
         tracking, acknowledged = cache[pid]
         self.assertEqual(tracking.state,'NO_ACTION_REQUIRED')
+        self.assertEqual(tracking.routing_intent,'PASS_THROUGH')
         self.assertEqual(tracking.inspection.sorted_to,'UNKNOWN')
         self.assertEqual(acknowledged.sorted_to,'OK')
         self.assertEqual(len(self.db.events),1)
@@ -305,6 +343,20 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual(self.vision.count,1)
         self.assertEqual(cache,{})
         self.assertEqual(snapshot(self.rid)['vision_status']['pending_count'],0)
+
+    def test_retry_cache_rejects_another_products_lifecycle(self):
+        self.feed(False)
+        frame = self.frame(True,True)
+        record_frame(frame)
+        product_id = pending_product_events(frame.id)[0]['product_id']
+        other_raw = Inspection(product_id='BL-other-cache',source='SIMULATION',result='OK')
+        other_tracking = ProductTracking(product_id=other_raw.product_id).begin_inspection()
+        other_tracking = other_tracking.complete_inspection(other_raw).assign_routing_intent()
+        cache = {product_id:(other_tracking,simulate_sorting(other_raw))}
+        with self.assertRaisesRegex(ValueError,'Cached product lifecycle'):
+            process_frame(frame,self.vision,cache)
+        self.assertEqual(self.vision.count,0)
+        self.assertEqual(snapshot(self.rid)['vision_status']['pending_count'],1)
 
     def test_late_result_uses_original_trigger_after_stop(self):
         self.feed(False)

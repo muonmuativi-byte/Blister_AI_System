@@ -1,4 +1,4 @@
-"""Pure product process-state contract; no persistence, PLC or motion behavior."""
+"""Pure product process/routing contract; no persistence, PLC or motion behavior."""
 from typing import Literal
 
 from pydantic import ConfigDict, Field, model_validator
@@ -14,12 +14,32 @@ ProductProcessState = Literal[
     'EXCEPTION',
 ]
 
+RoutingIntent = Literal[
+    'PASS_THROUGH',
+    'BIN_1',
+    'BIN_2',
+    'BIN_3',
+    'UNRESOLVED',
+]
+
+
+def _routing_intent_for(inspection: Inspection) -> RoutingIntent:
+    if inspection.result == 'OK':
+        return 'PASS_THROUGH'
+    if inspection.result == 'NG':
+        return {
+            'MISSING': 'BIN_1',
+            'BROKEN': 'BIN_2',
+            'WRONG_MODEL': 'BIN_3',
+        }[inspection.defect_type]
+    return 'UNRESOLVED'
+
 
 class ProductTracking(Model):
     """Software process stage for one stable Product ID.
 
-    Classification remains in Inspection. Routing intent and physical sort
-    acknowledgement are deliberately outside this P1B contract.
+    Classification remains in Inspection. Routing intent stays separate from
+    process state; physical sort acknowledgement remains outside this contract.
     """
 
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False, frozen=True)
@@ -27,6 +47,7 @@ class ProductTracking(Model):
     product_id: str = Field(min_length=1, max_length=50, pattern=r'^\S+$')
     state: ProductProcessState = 'CREATED'
     inspection: Inspection | None = None
+    routing_intent: RoutingIntent | None = None
 
     @model_validator(mode='after')
     def consistency(self):
@@ -36,8 +57,8 @@ class ProductTracking(Model):
             raise ValueError('Process state cannot claim physical sort acknowledgement')
 
         if self.state in ('CREATED', 'INSPECTION_PENDING'):
-            if self.inspection is not None:
-                raise ValueError('Inspection result is not valid before completion')
+            if self.inspection is not None or self.routing_intent is not None:
+                raise ValueError('Inspection and routing intent are not valid before completion')
             return self
 
         if self.inspection is None:
@@ -50,6 +71,9 @@ class ProductTracking(Model):
         }[self.inspection.result]
         if self.state != expected:
             raise ValueError('Process state conflicts with Inspection result')
+        if (self.routing_intent is not None and
+                self.routing_intent != _routing_intent_for(self.inspection)):
+            raise ValueError('Routing intent conflicts with Inspection result')
         return self
 
     def begin_inspection(self):
@@ -77,3 +101,12 @@ class ProductTracking(Model):
             'TIMEOUT': 'EXCEPTION',
         }[inspection.result]
         return ProductTracking(product_id=self.product_id, state=target, inspection=inspection)
+
+    def assign_routing_intent(self):
+        if self.inspection is None:
+            raise ValueError('Routing intent requires a completed Inspection')
+        expected = _routing_intent_for(self.inspection)
+        if self.routing_intent == expected:
+            return self
+        return ProductTracking(product_id=self.product_id, state=self.state,
+                               inspection=self.inspection, routing_intent=expected)

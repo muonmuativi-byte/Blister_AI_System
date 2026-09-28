@@ -1,8 +1,8 @@
 # Vision Hardware Contract
 
-**Phase:** SW-P1C — simulation process-state integration; real integration deferred
+**Phase:** SW-SIM-MVP — simulation routing intent; real integration deferred
 **Status:** NORMALIZED RESULT/METADATA CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
-**Updated:** 2026-09-28 (Asia/Saigon)
+**Updated:** 2026-09-29 (Asia/Saigon)
 
 This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A established the inspection taxonomy, SW-V1B added strict runtime source selection, and SW-V1C finalizes nullable metadata and failure semantics. These phases do not change the database schema, PLC program or vision job.
 
@@ -11,6 +11,8 @@ SW-P1A confirms that Product ID is assigned outside Vision and remains the durab
 SW-P1B keeps process stage separate from Vision semantics: `NO_ACTION_REQUIRED` corresponds only to OK and does not prove physical conveyor exit, `ACTION_PENDING` corresponds to NG without proving any route or sort, and `EXCEPTION` carries ERROR/TIMEOUT through its Inspection. Defect codes remain Inspection data and never become tracking-state names.
 
 SW-P1C enforces this contract in the active simulation Gateway: ProductTracking enters INSPECTION_PENDING before `VisionInterface.inspect(product_id)`, completes from the raw Inspection while `sorted_to=UNKNOWN`, and only then permits `simulate_sorting()` to create the legacy synthetic acknowledgement for persistence. The tracking state is runtime-only, kept solely across a same-frame database retry, and is not durable or physical machine feedback.
+
+SW-SIM-MVP adds a separate runtime-only routing intent after tracking completion and before synthetic sorting. The intent is a desired future action, not physical feedback: OK→PASS_THROUGH, MISSING→BIN_1, BROKEN→BIN_2, WRONG_MODEL→BIN_3 and ERROR/TIMEOUT→UNRESOLVED. It is not persisted and does not survive restart.
 
 ## 1. Current source contract
 
@@ -39,12 +41,14 @@ The Gateway resolves PLC and Vision source configuration independently, creates 
 
 | Business class | Normalized `result` | Normalized `defect_type` | Routing concept |
 | --- | --- | --- | --- |
-| OK | `OK` | `null` | Pass through conveyor |
-| MISSING | `NG` | `MISSING` | Bin 1 |
-| BROKEN | `NG` | `BROKEN` | Bin 2 |
-| WRONG_MODEL | `NG` | `WRONG_MODEL` | Bin 3 |
+| OK | `OK` | `null` | `PASS_THROUGH` |
+| MISSING | `NG` | `MISSING` | `BIN_1` |
+| BROKEN | `NG` | `BROKEN` | `BIN_2` |
+| WRONG_MODEL | `NG` | `WRONG_MODEL` | `BIN_3` |
 
 `ERROR` and `TIMEOUT` are terminal inspection outcomes but are not defect classes and must not be converted to OK/NG. Both keep `defect_type=null` and `sorted_to=UNKNOWN`. The actual error disposition, stop/retry/manual-review policy remains TBD and must be owned by reviewed PLC/machine logic.
+
+Both map to routing intent `UNRESOLVED`; this does not choose a bin, reject action, stop command or other machine policy. PASS_THROUGH does not prove conveyor exit, and BIN intents do not prove arrival or successful sorting.
 
 `WRONG_MODEL` means a different blister/product model is mixed into a line intended for one target model. It does not mean misalignment, bad pose, rotation or conveyor tracking error. The former `MISALIGNED` class is superseded and is not part of the current production taxonomy.
 

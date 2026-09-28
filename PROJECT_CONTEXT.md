@@ -1,6 +1,6 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-28 (Asia/Saigon).
+Cập nhật: 2026-09-29 (Asia/Saigon).
 
 Last context reconciliation: 2026-09-23 (Asia/Saigon).
 
@@ -12,7 +12,16 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-P1C TRACKING STATE SIMULATION PIPELINE INTEGRATION (chưa commit)
+## Trạng thái mới nhất — SW-SIM-MVP SIMULATION TRACKING MVP & SOFTWARE FREEZE (chưa commit)
+
+- Bắt đầu từ HEAD sạch `0337b02` (SW-P1C complete). `ProductTracking` nay có `routing_intent` tách khỏi process state và `sorted_to`: OK → `PASS_THROUGH`; MISSING/BROKEN/WRONG_MODEL → `BIN_1`/`BIN_2`/`BIN_3`; ERROR/TIMEOUT → `UNRESOLVED`.
+- Runtime order được khóa bằng test: raw Inspection → process-state completion → routing intent → `simulate_sorting()` → persistence. PASS_THROUGH/bin chỉ là desired action, không phải xác nhận product đã rời conveyor/đến bin; UNRESOLVED không tự áp policy máy.
+- Routing intent runtime-only, nằm trong final `ProductTracking` và cache retry cùng frame; không overload `sorted_to`, không durable qua restart và không migration. Cache kiểm tra Product ID để chặn reuse result của product khác.
+- Automated simulation E2E dùng `FakePLC` + Gateway + repository memory-double + `SimulatedVision` + routing + synthetic acknowledgement + persistence cho 6 product liên tiếp; ID/state/defect/route độc lập. Đây không phải PostgreSQL/hardware/encoder simultaneous-conveyor E2E.
+- Focused product/tracking/regression/PLC/Vision **74/74 PASS**; full Python **161/161 PASS**; AST **PASS — 77 files**. JavaScript không required vì frontend unchanged.
+- **SIMULATION TRACKING MVP complete.** Software được freeze cho phần tracking độc lập phần cứng: không triển khai MitsubishiPLC/Device Map/protocol-IP, Cycle ID, encoder/scaling/conveyor correlation, pick window, VisionPro/Basler, handshake, REAL sort acknowledgement hoặc flying pick bằng dữ liệu đoán. Freeze không ngăn bug fix hoặc integration sau khi hardware được xác minh.
+
+## Mốc — SW-P1C TRACKING STATE SIMULATION PIPELINE INTEGRATION (đã commit `0337b02`)
 
 - Bắt đầu từ HEAD sạch `351a1f0` (SW-P1B complete). Gateway simulation nay tạo `ProductTracking` cho từng durable pending Product ID, chuyển `CREATED` → `INSPECTION_PENDING` trước khi gọi Vision, rồi apply raw Inspection có `sorted_to=UNKNOWN` để ra `NO_ACTION_REQUIRED`, `ACTION_PENDING` hoặc `EXCEPTION`.
 - Chỉ sau khi process state hoàn tất, Gateway mới gọi `simulate_sorting()` và persist synthetic SIMULATION acknowledgement theo behavior cũ. Tracking không phụ thuộc `sorted_to`, không xác nhận exit/reject thật và không chứa target/bin.

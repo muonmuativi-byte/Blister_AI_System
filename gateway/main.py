@@ -50,9 +50,12 @@ def process_frame(frame, vision: VisionInterface, inspection_cache=None):
             if inspection.product_id != pid or inspection.source != 'SIMULATION':
                 raise ValueError('Vision must preserve product ID and source')
             tracking = tracking.complete_inspection(inspection)
+            tracking = tracking.assign_routing_intent()
             # Keep domain state and synthetic acknowledgement only across this frame's DB retry.
             cache[pid] = (tracking, simulate_sorting(inspection))
         tracking, acknowledged_inspection = cache[pid]
+        if tracking.product_id != pid or acknowledged_inspection.product_id != pid:
+            raise ValueError('Cached product lifecycle must preserve Product ID')
         record_inspection(frame.id, acknowledged_inspection)
         completed_tracking.append(tracking)
     cache.clear()
