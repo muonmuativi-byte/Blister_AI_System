@@ -12,16 +12,16 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-H1B UNAVAILABLE STATE & ADAPTER HEALTH CONTRACT (chưa commit)
+## Trạng thái mới nhất — SW-H1C PLC RUNTIME SOURCE SELECTION & REAL-MODE GUARD (chưa commit)
 
-- Bắt đầu từ HEAD sạch `38a43d8` (SW-H1A đã commit). Chỉ mở rộng normalized software contract; không Mitsubishi driver/protocol/library, REAL runner, Device Map consumption, frontend, schema/migration, database/network hoặc hardware access.
-- `MachineSnapshot` và domain `Machine` giữ đủ bảy field nhưng cho phép `position_x`, `speed`, `counter`, `alarm`, `running`, `servo_ready` là `None`. `None` là UNKNOWN/UNAVAILABLE, không phải 0/False/NORMAL/READY. `alarm` giữ wire value tương thích 0/1 hoặc `None`, không đổi thành boolean vì SQL/API hiện hành dùng 0/1.
-- Thêm `AdapterHealth(state, last_success_at, last_error)` với state CONNECTED/DISCONNECTED/ERROR. Đây chỉ là sức khỏe giao tiếp phần mềm, không phải RUN, servo, safety hoặc ladder heartbeat. Gateway đọc health qua `PLCInterface.get_health()` và từ chối snapshot mâu thuẫn hoặc product event khi disconnected.
-- Domain từ chối snapshot disconnected còn mang live value. FakePLC giữ cadence 24 tick/counter/product trigger và mọi giá trị ở các tick connected; hai tick disconnect hiện trả các field live `None`, health DISCONNECTED và giữ `last_success_at`, rồi phục hồi CONNECTED theo lifecycle cũ.
-- Persistence giữ sample JSONB với JSON `null`, không tạo zero/false giả; connection transition/alarm hiện có vẫn ghi nhận mất kết nối. Alarm condition và snapshot assessment giữ UNKNOWN khi field cần đánh giá bị thiếu, không tự clear/khẳng định NORMAL. API trả sample có `null`; SCADA hiện đã render `—/UNKNOWN`, nên frontend không đổi.
-- Schema: `blister.samples.payload` là JSONB NOT NULL nhưng value bên trong được null; các field telemetry không phải cột NOT NULL riêng. Không cần migration. MAIN `blister_ai` không được đọc/ghi trong phase.
-- Focused PLC/product/run/alarm/event **61/61 PASS**; full Python **124/124 PASS**. Frontend không đổi nên JS không required/not run; AST/diff check thực hiện cuối phase.
-- Còn lại: REAL runtime selector, MitsubishiPLC adapter, reconnect policy, ladder heartbeat, Device Map integration, Product/Cycle ID và conveyor encoder correlation. Không PLC address/IP, command, servo/motion control hoặc hardware field chưa xác minh được thêm.
+- Bắt đầu từ HEAD sạch `7856710` (SW-H1B đã commit). Cơ chế cấu hình hiện hữu vẫn là `core/settings.py`: đọc `.env` UTF-8 khi import, environment process ưu tiên và key project dùng prefix `BLISTER_`.
+- Thêm đúng một key `BLISTER_PLC_SOURCE`, chấp nhận chính xác `SIMULATION` hoặc `REAL`. Key không tồn tại mặc định SIMULATION; key có mặt nhưng rỗng/sai/case khác trả `PLCConfigurationError`, không fallback.
+- `gateway/plc/factory.py` tập trung `PLCSource`, parse config và tạo adapter. SIMULATION tạo `FakePLC`; REAL fail fast với thông báo adapter thật chưa implement/configure. Gateway resolve/create PLC trước `create_run()`, nên REAL/invalid không mở collection, không tạo frame, không ghi fake telemetry hoặc gắn source REAL.
+- Run source lấy từ enum đã validate (`plc_source.value`); đường chạy khả dụng duy nhất vẫn ghi `SIMULATION`. `gateway/main.py` không import/construct FakePLC trực tiếp ngoài factory.
+- Vision vẫn tạo riêng bằng `SimulatedVision()` và không có shared PLC/Vision source flag. Vì `process_frame()` hiện là simulation runner và chủ động từ chối REAL trigger, future REAL-PLC + SIM-Vision không bị cờ config mới khóa nhưng vẫn cần một phase orchestration/contract riêng trước khi vận hành.
+- `.env.example` ghi accepted values/default/REAL guard, không credential. Không MitsubishiPLC/MC Protocol/library, Device Map, reconnect, heartbeat, command/write, frontend, schema/migration, database/network hoặc hardware access.
+- Focused PLC runtime/contract/product/run **40/40 PASS**; full Python **131/131 PASS**. Frontend không đổi nên JS không required/not run; AST/diff check thực hiện cuối phase.
+- Còn lại: MitsubishiPLC adapter và giao tiếp REAL, reconnect policy, ladder heartbeat, Device Map integration, independent Vision runtime selection, VisionPro adapter, Product/Cycle ID và conveyor encoder correlation. Không đánh dấu SW-H1 hoàn tất.
 
 ## Mốc — H0-HW ELECTRICAL & WIRING DESIGN FREEZE (đã commit `3add357`)
 

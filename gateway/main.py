@@ -1,4 +1,4 @@
-"""Simulation runner. Importing this module performs no I/O."""
+"""PLC-selectable Gateway runner; Vision remains simulated. Import performs no I/O."""
 import argparse
 import logging
 import time
@@ -8,7 +8,7 @@ from core.models import Frame, Inspection
 from core.settings import POLL_SECONDS
 from database.repository import create_run, finish_run, record_frame
 from database.products import pending_product_events, record_inspection
-from gateway.plc.fake_plc import FakePLC
+from gateway.plc.factory import configured_plc_source, create_plc
 from gateway.plc.interface import PLCInterface
 from vision.simulator import SimulatedVision, simulate_sorting
 
@@ -49,8 +49,10 @@ def process_frame(frame, vision, inspection_cache=None):
 
 
 def run(count=None, interval=POLL_SECONDS):
-    run_id = create_run(source='SIMULATION', flow_id='simulation-main')
-    plc, vision = FakePLC(), SimulatedVision()
+    plc_source = configured_plc_source()
+    plc = create_plc(plc_source)  # REAL fails here, before collection creation or persistence.
+    vision = SimulatedVision()
+    run_id = create_run(source=plc_source.value, flow_id='simulation-main')
     seq = 0
     try:
         while count is None or seq < count:

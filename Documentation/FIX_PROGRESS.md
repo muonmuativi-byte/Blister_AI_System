@@ -1,6 +1,16 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-H1B Unavailable State & Adapter Health Contract (chưa commit)
+## 2026-09-28 — SW-H1C PLC Runtime Source Selection & REAL-Mode Guard (chưa commit)
+
+- HEAD đầu lượt `7856710`, working tree clean. Reuse config pattern `.env` + environment precedence + `BLISTER_` prefix; thêm duy nhất `BLISTER_PLC_SOURCE=SIMULATION|REAL` vào `.env.example`.
+- Missing key mặc định SIMULATION để giữ startup cũ. Giá trị present nhưng rỗng/sai không được normalize/fallback; trả lỗi chỉ rõ hai giá trị hợp lệ. SIMULATION tạo FakePLC qua factory tập trung.
+- REAL trả `PLCConfigurationError` trước `create_run`/frame/persistence, không khởi tạo FakePLC, không fake REAL data. Không tạo Mitsubishi placeholder, IP/address/protocol/library hoặc Device Map.
+- Gateway không còn construct FakePLC trực tiếp; run source lấy từ `PLCSource.value`. Vision vẫn `SimulatedVision()` riêng, không chia sẻ source flag với PLC.
+- Hybrid future REAL-PLC + SIM-Vision không bị design source flag mới cản. Runtime hiện vẫn simulation-only ở `process_frame()` và từ chối REAL trigger; orchestration REAL/hybrid phải được triển khai/review ở phase sau.
+- Focused 40/40 PASS; full Python 131/131 PASS. Frontend unchanged nên JS not required/not run. Không DB/network/hardware access; AST và diff check thực hiện cuối phase.
+- Chưa làm: MitsubishiPLC/REAL communication, reconnect, ladder heartbeat, Device Map, independent Vision selection, VisionPro, Product/Cycle ID, encoder correlation hoặc PLC write path.
+
+## 2026-09-28 — SW-H1B Unavailable State & Adapter Health Contract (đã commit `7856710`)
 
 - HEAD đầu lượt `38a43d8`, working tree clean. Không PLC/hardware/database/network access; không Mitsubishi protocol/library, REAL runner, Device Map, frontend, migration hoặc command/control.
 - Trước: numeric telemetry bắt buộc nên adapter mất/thiếu data không thể đi qua domain mà không bịa số; PLC interface không có transport health. Sau: six live fields cho phép `None`, `connected` vẫn bool; domain cấm disconnected snapshot chứa giá trị live. `alarm` giữ 0/1/None để tương thích wire/SQL cũ.
