@@ -9,14 +9,20 @@ from core.settings import POLL_SECONDS
 from database.repository import create_run, finish_run, record_frame
 from database.products import pending_product_events, record_inspection
 from gateway.plc.fake_plc import FakePLC
+from gateway.plc.interface import PLCInterface
 from vision.simulator import SimulatedVision, simulate_sorting
 
 log = logging.getLogger(__name__)
 
-def build_frame(run_id, seq, plc, vision=None):
+def build_frame(run_id, seq, plc: PLCInterface, vision=None):
     # vision argument retained for callers; sampling never creates a product or runs Vision.
     machine = plc.read_data()
+    health = plc.get_health()
+    if machine['connected'] != (health.state == 'CONNECTED'):
+        raise ValueError('PLC snapshot connection state conflicts with adapter health')
     product_event = plc.read_product_event()
+    if not machine['connected'] and product_event is not None:
+        raise ValueError('Disconnected PLC adapter cannot report a product event')
     return Frame(run_id=run_id, seq=seq, timestamp=datetime.now(timezone.utc), machine=machine,
                  product_event=product_event is not None)
 

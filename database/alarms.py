@@ -13,7 +13,6 @@ COLUMNS = ('alarm_instance_id','code','severity','description','source','flow_id
            'collection_run_id','machine_run_id','raised_at','acknowledged_at',
            'acknowledged_by','cleared_at','condition_quality','last_observed_at','last_observed_run_id')
 SELECT_COLUMNS = ','.join(COLUMNS)
-DEVICE_CODES = frozenset(('HIGH_SPEED','LOW_SPEED','PLC_ALARM'))
 
 
 def serialize(row, now=None, run=None):
@@ -66,7 +65,10 @@ def record_alarm_state(cur, frame, source, flow_id, machine_run_id):
             desired['CONNECTION_LOST'] = dict(alarm_code='CONNECTION_LOST',severity='CRITICAL',
                                               description='Gateway cannot read device')
         elif frame.machine.running is not None:
-            known.update(DEVICE_CODES)
+            if frame.machine.speed is not None:
+                known.update(('HIGH_SPEED','LOW_SPEED'))
+            if frame.machine.alarm is not None:
+                known.add('PLC_ALARM')
             desired = {a['alarm_code']:a for a in check_alarm(frame.machine.model_dump())}
     for code in sorted(active.keys() | desired.keys()):
         a = active.get(code)

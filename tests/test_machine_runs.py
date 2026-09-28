@@ -206,9 +206,11 @@ class MachineRunTests(unittest.TestCase):
 
     def feed(self, running, *, connected=True, age=0, product=False):
         self.db.now += timedelta(seconds=1)
+        available = dict(position_x=0, speed=1000, counter=self.seq, alarm=0,
+                         running=running, servo_ready=None)
+        unavailable = dict.fromkeys(available)
         frame = Frame(run_id=self.rid, seq=self.seq, timestamp=self.db.now-timedelta(seconds=age),
-                      machine=dict(position_x=0, speed=1000, counter=self.seq, alarm=0,
-                                   connected=connected, running=running, servo_ready=None),
+                      machine={**(available if connected else unavailable), 'connected':connected},
                       products=[Inspection(product_id='P'+str(self.seq), result='OK', inspection_time=0)] if product else [])
         record_frame(frame)
         self.seq += 1
@@ -252,8 +254,12 @@ class MachineRunTests(unittest.TestCase):
     def test_data_loss_interrupts_without_inventing_stop_or_new_run(self):
         self.feed(False)
         last = self.feed(True)
-        self.feed(None, connected=False)
+        lost = self.feed(None, connected=False)
         session = next(iter(self.db.sessions.values()))
+        persisted = self.db.samples[self.rid,lost.seq][2]
+        self.assertFalse(persisted['connected'])
+        for field in ('position_x','speed','counter','alarm','running','servo_ready'):
+            self.assertIsNone(persisted[field])
         self.assertEqual((session['status'], session['reason']), ('INTERRUPTED', 'DATA_GAP'))
         self.assertEqual(session['ended'], last.timestamp)
         self.feed(True)

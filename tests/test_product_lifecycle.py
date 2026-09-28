@@ -11,7 +11,7 @@ from database.repository import create_run, record_frame, finish_run
 from database.products import pending_product_events, record_inspection
 from database.service import snapshot
 from gateway.main import build_frame, process_frame
-from gateway.plc.interface import PLCInterface, ProductEvent
+from gateway.plc.interface import AdapterHealth, PLCInterface, ProductEvent
 from vision.simulator import SimulatedVision, simulate_sorting
 from ai_agent.context_builder import build_context
 from ai_agent.rule_engine import analyze_rules
@@ -48,9 +48,9 @@ class ProductDB(MemoryDB):
             self.result = max(rows)[1][:3] if rows else None
         elif sql.startswith('SELECT COUNT(*), AVG'):
             rows = [s for (rid,seq),s in self.samples.items() if rid==params[0]]
-            speeds = [s[2]['speed'] for s in rows if s[2]['connected']]
+            speeds = [s[2]['speed'] for s in rows if s[2]['connected'] and s[2]['speed'] is not None]
             self.result = (len(rows),sum(speeds)/len(speeds) if speeds else None,
-                           sum(s[2]['alarm'] != 0 for s in rows))
+                           sum(s[2]['alarm'] not in (None,0) for s in rows))
         elif sql.startswith('SELECT COUNT(*),COUNT(*) FILTER'):
             rows = self.selected_products(params)
             self.result = (len(rows),*(sum(p[4]==r for p in rows) for r in ('OK','NG','ERROR','TIMEOUT')),
@@ -91,6 +91,9 @@ class ScriptPLC(PLCInterface):
         self._pending_product_event = None
         return event
 
+    def get_health(self):
+        return AdapterHealth('CONNECTED')
+
 
 class ProductLifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -106,9 +109,11 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def frame(self, running, event=False, connected=True):
         self.db.now += timedelta(seconds=1)
+        available = dict(position_x=0,speed=1000,counter=123,alarm=0,
+                         running=running,servo_ready=None)
+        unavailable = dict.fromkeys(available)
         frame = Frame(run_id=self.rid,seq=self.seq,timestamp=self.db.now,
-                      machine=dict(position_x=0,speed=1000,counter=123,alarm=0,connected=connected,
-                                   running=running,servo_ready=None),product_event=event)
+                      machine={**(available if connected else unavailable),'connected':connected},product_event=event)
         self.seq += 1
         return frame
 

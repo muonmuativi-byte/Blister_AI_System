@@ -73,7 +73,9 @@ def snapshot(run_id=None, machine_run_id=None, *, _cursor=None, _product_limit=1
             current.update(status=status, age_seconds=max(0,age),sample={'id':str(sid),'timestamp':timestamp,**payload})
             if status=='FRESH':
                 current.update(running=payload['running'],servo_ready=payload['servo_ready'])
-                if payload['running'] is not None and run['flow_id'] is not None and all(
+                assessable = (payload.get('running') is not None and payload.get('speed') is not None
+                              and payload.get('alarm') in (0,1))
+                if assessable and run['flow_id'] is not None and all(
                         a['condition_quality']=='KNOWN' and a['severity'] in ('WARNING','CRITICAL') for a in active):
                     current['alarm_assessment'] = {'status':'ASSESSED','alarms':active}
         cur.execute("""SELECT COUNT(*), AVG((payload->>'speed')::float) FILTER(WHERE (payload->>'connected')::boolean),

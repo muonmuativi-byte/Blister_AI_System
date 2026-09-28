@@ -12,14 +12,16 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-H1A NORMALIZE PLC RUNTIME CONTRACT (chưa commit)
+## Trạng thái mới nhất — SW-H1B UNAVAILABLE STATE & ADAPTER HEALTH CONTRACT (chưa commit)
 
-- Bắt đầu từ HEAD sạch `3add357`. Chỉ refactor software contract; không Mitsubishi driver/protocol/library, REAL runner, Device Map consumption, frontend, schema/migration, database hoặc hardware access.
-- `gateway/plc/interface.py` có `MachineSnapshot` TypedDict giữ đúng bảy field hiện hành và `ProductEvent` typed marker; `PLCInterface` bắt buộc `read_data()` cùng `read_product_event() -> ProductEvent | None`.
-- `FakePLC` giữ private pending event và consume qua interface; không còn public `product_event` side channel. `gateway.build_frame()` chỉ phụ thuộc hai method của `PLCInterface`. Simulation sequence/counter/telemetry/event semantics giữ nguyên.
-- Test double lifecycle được chuyển sang contract mới; thêm 5 focused contract tests. Focused PLC/lifecycle/machine-run **28/28 PASS**; full Python **118/118 PASS**. Frontend không đổi nên JS không chạy/không required; Python syntax được full regression kiểm tra.
-- SW-H1A chưa hoàn tất SW-H1: còn REAL runner, MitsubishiPLC adapter, adapter health/heartbeat/reconnect, unavailable/UNKNOWN model và Device Map integration.
-- Không PLC address/IP, command, servo/motion control hoặc hardware field chưa xác minh được thêm.
+- Bắt đầu từ HEAD sạch `38a43d8` (SW-H1A đã commit). Chỉ mở rộng normalized software contract; không Mitsubishi driver/protocol/library, REAL runner, Device Map consumption, frontend, schema/migration, database/network hoặc hardware access.
+- `MachineSnapshot` và domain `Machine` giữ đủ bảy field nhưng cho phép `position_x`, `speed`, `counter`, `alarm`, `running`, `servo_ready` là `None`. `None` là UNKNOWN/UNAVAILABLE, không phải 0/False/NORMAL/READY. `alarm` giữ wire value tương thích 0/1 hoặc `None`, không đổi thành boolean vì SQL/API hiện hành dùng 0/1.
+- Thêm `AdapterHealth(state, last_success_at, last_error)` với state CONNECTED/DISCONNECTED/ERROR. Đây chỉ là sức khỏe giao tiếp phần mềm, không phải RUN, servo, safety hoặc ladder heartbeat. Gateway đọc health qua `PLCInterface.get_health()` và từ chối snapshot mâu thuẫn hoặc product event khi disconnected.
+- Domain từ chối snapshot disconnected còn mang live value. FakePLC giữ cadence 24 tick/counter/product trigger và mọi giá trị ở các tick connected; hai tick disconnect hiện trả các field live `None`, health DISCONNECTED và giữ `last_success_at`, rồi phục hồi CONNECTED theo lifecycle cũ.
+- Persistence giữ sample JSONB với JSON `null`, không tạo zero/false giả; connection transition/alarm hiện có vẫn ghi nhận mất kết nối. Alarm condition và snapshot assessment giữ UNKNOWN khi field cần đánh giá bị thiếu, không tự clear/khẳng định NORMAL. API trả sample có `null`; SCADA hiện đã render `—/UNKNOWN`, nên frontend không đổi.
+- Schema: `blister.samples.payload` là JSONB NOT NULL nhưng value bên trong được null; các field telemetry không phải cột NOT NULL riêng. Không cần migration. MAIN `blister_ai` không được đọc/ghi trong phase.
+- Focused PLC/product/run/alarm/event **61/61 PASS**; full Python **124/124 PASS**. Frontend không đổi nên JS không required/not run; AST/diff check thực hiện cuối phase.
+- Còn lại: REAL runtime selector, MitsubishiPLC adapter, reconnect policy, ladder heartbeat, Device Map integration, Product/Cycle ID và conveyor encoder correlation. Không PLC address/IP, command, servo/motion control hoặc hardware field chưa xác minh được thêm.
 
 ## Mốc — H0-HW ELECTRICAL & WIRING DESIGN FREEZE (đã commit `3add357`)
 

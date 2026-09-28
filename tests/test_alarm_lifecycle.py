@@ -29,9 +29,11 @@ class AlarmLifecycleTests(unittest.TestCase):
     def feed(self, alarm=0, *, speed=1000, running=True, connected=True, age=0):
         # Advance beyond the prior timestamp even when sending a stale frame.
         self.db.now += timedelta(seconds=max(age,0)+1)
+        available=dict(position_x=0,speed=speed,counter=self.seq,alarm=alarm,
+                       running=running,servo_ready=None)
+        unavailable=dict.fromkeys(available)
         frame = Frame(run_id=self.rid,seq=self.seq,timestamp=self.db.now-timedelta(seconds=age),
-                      machine=dict(position_x=0,speed=speed,counter=self.seq,alarm=alarm,
-                                   connected=connected,running=running,servo_ready=None))
+                      machine={**(available if connected else unavailable),'connected':connected})
         self.seq += 1
         record_frame(frame)
         return frame
@@ -126,6 +128,20 @@ class AlarmLifecycleTests(unittest.TestCase):
         self.feed(0)
         self.assertEqual(list_alarms(self.rid)['items'],[])
         self.assertEqual(self.transitions(),['RAISED','CLEARED'])
+
+    def test_individually_unavailable_values_remain_unknown_in_snapshot(self):
+        self.feed(1,speed=1500)
+        ids = {a['code']:a['alarm_instance_id'] for a in list_alarms(self.rid)['items']}
+        self.feed(None,speed=None,running=True)
+        current = snapshot(self.rid)['current_machine']
+        self.assertEqual(current['status'],'FRESH')
+        self.assertIsNone(current['sample']['speed'])
+        self.assertIsNone(current['sample']['alarm'])
+        self.assertEqual(current['alarm_assessment'],{'status':'UNKNOWN','alarms':None})
+        active = {a['code']:a for a in list_alarms(self.rid)['items']}
+        self.assertEqual(set(active),{'HIGH_SPEED','PLC_ALARM'})
+        self.assertEqual({code:item['alarm_instance_id'] for code,item in active.items()},ids)
+        self.assertTrue(all(item['condition_quality']=='UNKNOWN' for item in active.values()))
 
     def test_silent_gateway_stale_reads_and_collection_end_do_not_clear(self):
         self.feed(1)

@@ -1,6 +1,17 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-H1A Normalize PLC Runtime Contract (chưa commit)
+## 2026-09-28 — SW-H1B Unavailable State & Adapter Health Contract (chưa commit)
+
+- HEAD đầu lượt `38a43d8`, working tree clean. Không PLC/hardware/database/network access; không Mitsubishi protocol/library, REAL runner, Device Map, frontend, migration hoặc command/control.
+- Trước: numeric telemetry bắt buộc nên adapter mất/thiếu data không thể đi qua domain mà không bịa số; PLC interface không có transport health. Sau: six live fields cho phép `None`, `connected` vẫn bool; domain cấm disconnected snapshot chứa giá trị live. `alarm` giữ 0/1/None để tương thích wire/SQL cũ.
+- Thêm `AdapterHealth` CONNECTED/DISCONNECTED/ERROR với aware `last_success_at` và diagnostic tùy chọn. Gateway chỉ dùng `PLCInterface.get_health()`, kiểm tra health/snapshot nhất quán và không nhận product trigger lúc disconnected. Không thêm retry/reconnect hoặc heartbeat.
+- FakePLC giữ lifecycle 24 tick và cadence product/counter. Tick connected giữ giá trị cũ; tick 18–19 disconnected trả live fields `None`, health giữ last success; không random failure.
+- JSONB sample chứa `null` an toàn; `payload` object vẫn NOT NULL, không có telemetry column NOT NULL/default tạo số giả nên không migration. Persistence test xác nhận disconnect lưu null, machine run bị INTERRUPTED và connection event/alarm giữ semantics cũ.
+- Alarm lifecycle chỉ clear từng condition khi input cần thiết known; thiếu RUN/speed/alarm giữ condition UNKNOWN. Snapshot vẫn FRESH về transport khi connected nhưng field thiếu được trả null và alarm assessment UNKNOWN. Dashboard sẵn có hiển thị null là `—/UNKNOWN`, không đổi frontend.
+- Focused 61/61 PASS; full Python 124/124 PASS. Frontend unchanged nên JS not required/not run. MAIN database không đọc/ghi; AST và diff check thực hiện cuối phase.
+- Chưa làm: REAL selector, MitsubishiPLC, reconnect policy, PLC ladder heartbeat, Device Map, Product/Cycle ID, encoder correlation hoặc PLC write path.
+
+## 2026-09-28 — SW-H1A Normalize PLC Runtime Contract (đã commit `38a43d8`)
 
 - HEAD đầu lượt `3add357`, working tree clean. Không PLC/hardware/database/network access; không Mitsubishi protocol/library, REAL mode, frontend, schema/migration hoặc command/control.
 - Trước: `PLCInterface` chỉ có untyped `read_data`; FakePLC đặt public mutable `product_event`; Gateway đọc side channel trực tiếp. Sau: `MachineSnapshot` TypedDict + `ProductEvent` marker, interface có `read_data` và `read_product_event`; Gateway chỉ dùng interface.

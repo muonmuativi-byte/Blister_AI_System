@@ -1,11 +1,11 @@
 # Hardware Integration Handoff
 
 **Updated:** 2026-09-28 (Asia/Saigon)
-**Phase:** SW-H1A — Normalize PLC Runtime Contract
+**Phase:** SW-H1B — Unavailable State & Adapter Health Contract
 **Status:** SOFTWARE REFACTOR ONLY / NO MITSUBISHI DRIVER / NO HARDWARE ACCESS / NOT COMMISSIONED
-**Git state inspected:** `3add357` (`docs: prepare hardware electrical integration`)
+**Git state inspected:** `38a43d8` (`refactor: normalize plc runtime contract`)
 
-H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`. SW-H1A changes only the normalized software boundary shared by FakePLC and a future adapter. No Mitsubishi communication/driver, REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
+H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`. SW-H1B adds unavailable-value and adapter-communication health semantics to the normalized software boundary shared by FakePLC and a future adapter. No Mitsubishi communication/driver, REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
 
 Read these H0-HW documents before any physical work:
 
@@ -21,7 +21,7 @@ Current blocking items include verifying that the physical MR-J4W3-444B software
 - Simulation baseline: commit `08f9382`, tag `simulation-baseline-v1`.
 - Current runtime sources are `FakePLC` and `SimulatedVision`, both producing `SIMULATION` data.
 - Mitsubishi PLC, QD77 motion, servo hardware, VisionPro and camera are **NOT INTEGRATED**.
-- MAIN database remains `blister_ai`; SW-H1A does not read or write it.
+- MAIN database remains `blister_ai`; SW-H1B does not read or write it and needs no migration.
 - Software evidence and remaining limitations are in `FINAL_SOFTWARE_E2E.md`.
 
 Current architecture:
@@ -82,30 +82,30 @@ Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibili
 
 | Source | Current behavior | Confirmed gap / integration consequence |
 | --- | --- | --- |
-| `gateway/plc/interface.py` | `MachineSnapshot` TypedDict defines the seven current normalized telemetry fields; `ProductEvent` is a typed marker; `PLCInterface` requires `read_data()` and `read_product_event()` | Product marker intentionally has no cycle/encoder fields; health/availability contract is not final |
-| `gateway/plc/fake_plc.py` | Implements both interface methods; stores a private pending event and returns/consumes it as `ProductEvent` or `None` | Simulation values/units are unchanged and are not machine evidence |
+| `gateway/plc/interface.py` | `MachineSnapshot` keeps seven normalized fields and permits unavailable live values; `AdapterHealth` exposes CONNECTED/DISCONNECTED/ERROR, last success and optional diagnostic; `PLCInterface` requires telemetry, product-event and health methods | Health is adapter communication only; no ladder heartbeat/reconnect policy or cycle/encoder identity |
+| `gateway/plc/fake_plc.py` | Implements all interface methods; connected ticks keep existing values/cadence; deterministic disconnect ticks expose null live fields and preserve last success | Simulation values/units are not machine evidence; disconnect is the existing lifecycle, not random failure |
 | `gateway/main.py` | Creates collection source `SIMULATION`, instantiates `FakePLC()` and `SimulatedVision()` directly | Runner is simulation-specific; no source selection/dependency injection or REAL runner exists |
-| `gateway/main.py` | `build_frame()` reads telemetry and the optional trigger only through `PLCInterface` methods | Gateway no longer accesses a FakePLC-only `product_event` attribute |
+| `gateway/main.py` | `build_frame()` reads telemetry, health and optional trigger only through `PLCInterface`; rejects inconsistent health/snapshot and disconnected trigger | No retry/reconnect loop; a future REAL adapter must normalize its own transport failures |
 | `gateway/main.py` | Rejects non-SIMULATION triggers/results and uses synthetic `simulate_sorting()` | Correct guard for simulation, but not an implementation path for real inspection/sort acknowledgement |
 | `vision/interface.py` | `VisionInterface.inspect(product_id: str) -> Inspection` | Stronger than PLC contract; still lacks explicit trigger context/cycle ID and adapter health contract |
 | `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and synthetic sorting acknowledgement | `inspection_time=0`, default metadata and sort result are simulation-only; no image or real performance evidence |
-| `core/models.py` — `Machine` | `position_x`, `speed`, `counter`, `alarm`, `connected` are mandatory; `running` and `servo_ready` may be null | Mandatory numeric/bool fields cannot represent all REAL unavailable states without fabrication; contract review is required before REAL ingestion |
+| `core/models.py` — `Machine` | All seven keys remain required; six live values may be null, while `connected` remains bool. Disconnected snapshots with known live values are rejected | `None` means UNKNOWN/UNAVAILABLE. Alarm remains compatible 0/1/None; no valid-looking zero/false is fabricated |
 | `core/models.py` — `Frame` | Timezone-aware timestamp, run/sequence, `Machine`, boolean `product_event` | Trigger is only boolean; no durable PLC cycle ID or encoder-at-trigger field |
 | `core/models.py` — `Inspection` | Result enum OK/NG/ERROR/TIMEOUT; NG requires `defect_type`; OK forbids it; source SIMULATION/REAL/UNKNOWN | Camera/model defaults are simulation-oriented; no cavity/location or encoder trigger position; `sorted_to` is a separate field |
-| `database/repository.py` | Validates normalized `Frame`, persists samples/transitions/triggers atomically and idempotently | Assumes current `Machine` shape; REAL adapter must not bypass model/source/lifecycle checks |
+| `database/repository.py` | Validates normalized `Frame` and stores telemetry in JSONB; JSON null passes without replacing it with zero/false | Payload object is NOT NULL, but individual JSON values may be null; no schema migration is required |
 | `database/products.py` | Durable product trigger precedes terminal inspection; preserves source and rejects conflicting retry payload | Useful hardware boundary; result association still depends on robust product/cycle correlation supplied upstream |
-| `database/service.py` | Snapshot/API/AI share normalized source and freshness data | Missing REAL fields must remain unavailable; no frontend device address dependency should be introduced |
+| `database/service.py` | Snapshot/API/AI return null normalized fields; alarm assessment stays UNKNOWN when RUN/speed/alarm input is unavailable | FRESH describes sample/transport freshness, not completeness, machine safety or NORMAL state |
 
-### SW-H1A result and remaining runtime gaps
+### SW-H1B result and remaining runtime gaps
 
-SW-H1A prepares the normalized PLC runtime contract and preserves simulation behavior. Focused contract/lifecycle tests passed 28/28; full Python regression passed 118/118. No frontend changed, so JavaScript regression was not required for this phase.
+SW-H1B makes unavailable telemetry explicit and adds the smallest adapter communication-health contract. Connected simulation values and the full 24-tick cadence remain stable; deterministic disconnect ticks now carry null live values instead of plausible telemetry. Focused PLC/product/run/alarm/event tests passed 61/61; full Python regression passed 124/124. No frontend changed, so JavaScript regression was not required for this phase.
 
 Remaining gaps:
 
 1. The gateway runner still hard-codes `FakePLC`, `SimulatedVision`, collection source `SIMULATION` and synthetic sorting.
 2. No MitsubishiPLC adapter, communication library/protocol, REAL runner or Device Map integration exists.
 3. `ProductEvent` is only the current trigger marker; verified Product/Cycle ID, encoder position, edge/retry semantics and hardware correlation remain future work.
-4. Adapter health/heartbeat, reconnect and quality are not final. Required `Machine` numeric/bool fields still cannot express every unavailable REAL value without model evolution; never fabricate zero/false/NORMAL/READY.
+4. Adapter communication health and unavailable values are defined. PLC ladder heartbeat, diagnostic taxonomy and reconnect policy remain future work; never fabricate zero/false/NORMAL/READY.
 5. `Inspection` lacks optional defect location/cavity and encoder-at-trigger context.
 6. Real sort acknowledgement must come from verified PLC/actuator feedback, never from vision classification or `Vision Done`.
 
@@ -119,7 +119,7 @@ SCADA/API/domain values must carry source semantics:
 
 Connection/freshness and source are separate. Hardware not connected must not generate fake `REAL` samples. Missing or unsupported values remain `UNKNOWN`, `TBD` or `NOT_AVAILABLE` as appropriate; never substitute `0`, `false`, `NORMAL` or `READY` merely to satisfy the current model.
 
-A small reviewed model evolution may be required before REAL ingestion. Do not loosen validation silently or encode missing data using valid-looking numbers.
+SW-H1B completed the reviewed nullable model evolution without a schema migration. A REAL adapter must still supply every normalized key, use null only for unavailable values and pass the same validation; do not loosen validation silently.
 
 ## 5. PLC integration prerequisites
 
@@ -135,7 +135,7 @@ Use `PLC_DEVICE_MAP.md` as the only active map template. Before implementation, 
 - alarm codebook and raise/clear/latch semantics;
 - read ownership and a separately reviewed command allowlist.
 
-No PLC write is approved in H0-SW, H0-HW or SW-H1A. Hardware H1 read-only access is postponed until the minimum safe PLC-only wiring has documented C0–C4 evidence and the user authorizes H1 separately.
+No PLC write is approved in H0-SW, H0-HW, SW-H1A or SW-H1B. Hardware H1 read-only access is postponed until the minimum safe PLC-only wiring has documented C0–C4 evidence and the user authorizes H1 separately.
 
 ## 6. Vision and product tracking contract
 

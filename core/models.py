@@ -7,13 +7,21 @@ class Model(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
 
 class Machine(Model):
-    position_x: float = Field(ge=0)
-    speed: float = Field(ge=0)
-    counter: int = Field(ge=0, strict=True)
-    alarm: Literal[0,1]
+    position_x: float | None = Field(ge=0)
+    speed: float | None = Field(ge=0)
+    counter: int | None = Field(ge=0, strict=True)
+    alarm: Literal[0,1] | None
     connected: bool
     running: bool | None
     servo_ready: bool | None
+
+    @model_validator(mode='after')
+    def unavailable_when_disconnected(self):
+        if not self.connected and any(value is not None for value in (
+                self.position_x, self.speed, self.counter, self.alarm,
+                self.running, self.servo_ready)):
+            raise ValueError('Disconnected telemetry fields must be unavailable')
+        return self
 
 class Inspection(Model):
     product_id: str = Field(min_length=1, max_length=50, pattern=r'^\S+$')

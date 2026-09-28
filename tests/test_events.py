@@ -30,9 +30,11 @@ class EventTests(unittest.TestCase):
 
     def feed(self,running,*,connected=True,age=0,alarm=0):
         self.db.now+=timedelta(seconds=max(age,0)+1)
+        available=dict(position_x=0,speed=1000,counter=self.seq,alarm=alarm,
+                       running=running,servo_ready=None)
+        unavailable=dict.fromkeys(available)
         frame=Frame(run_id=self.rid,seq=self.seq,timestamp=self.db.now-timedelta(seconds=age),
-                    machine=dict(position_x=0,speed=1000,counter=self.seq,alarm=alarm,
-                                 connected=connected,running=running,servo_ready=None))
+                    machine={**(available if connected else unavailable),'connected':connected})
         self.seq+=1
         record_frame(frame)
         return frame
