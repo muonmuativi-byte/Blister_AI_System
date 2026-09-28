@@ -1,6 +1,14 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-V1A Vision Contract Audit & Defect Semantic Normalization (chưa commit)
+## 2026-09-28 — SW-V1B Vision Runtime Source Selection & REAL-Mode Guard (chưa commit)
+
+- HEAD đầu lượt `6ac8f07`, working tree clean. Reuse exact PLC factory/config style nhưng giữ `VisionSource` độc lập; không tạo global machine mode hoặc sửa PLC behavior.
+- Thêm `BLISTER_VISION_SOURCE=SIMULATION|REAL`: absent mặc định SIMULATION; invalid/rỗng/case sai là lỗi, không fallback. SIMULATION tạo normalized SimulatedVision; REAL fail fast rõ ràng và không trả simulator.
+- Gateway startup: resolve PLC/Vision source → create PLC/Vision adapter → create run → collection. Vision REAL/invalid dừng trước run/frame/inspection/persistence; Gateway không construct SimulatedVision trực tiếp.
+- PLC/Vision config có thể chọn độc lập. Contract V1A/source SIMULATION/taxonomy/metadata null/initial sorted UNKNOWN giữ nguyên. Không REAL adapter/acquisition, handshake, Cycle ID, encoder, sorting thật, DB/frontend/hardware change.
+- Focused Vision/config + V1A + PLC runtime + product lifecycle: 33/33 PASS; full Python 146/146 PASS; AST PASS. Frontend unchanged nên JS not required/not run.
+
+## 2026-09-28 — SW-V1A Vision Contract Audit & Defect Semantic Normalization (đã commit `6ac8f07`)
 
 - HEAD đầu lượt `f291265`, working tree clean. Audit path VisionInterface → SimulatedVision/Gateway → Inspection → JSONB persistence → API/SCADA/export/AI; không gọi database/network/hardware.
 - Chuẩn hóa class mới thành OK/MISSING/BROKEN/WRONG_MODEL. WRONG_MODEL là model vỉ/sản phẩm khác bị lẫn vào line một model; nhãn cũ MISALIGNED bị supersede, không dùng cho pose/alignment/rotation/tracking.

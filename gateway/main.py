@@ -1,4 +1,4 @@
-"""PLC-selectable Gateway runner; Vision remains simulated. Import performs no I/O."""
+"""PLC/Vision-selectable Gateway runner; unsupported REAL adapters fail before persistence."""
 import argparse
 import logging
 import time
@@ -10,7 +10,9 @@ from database.repository import create_run, finish_run, record_frame
 from database.products import pending_product_events, record_inspection
 from gateway.plc.factory import configured_plc_source, create_plc
 from gateway.plc.interface import PLCInterface
-from vision.simulator import SimulatedVision, simulate_sorting
+from vision.factory import configured_vision_source, create_vision
+from vision.interface import VisionInterface
+from vision.simulator import simulate_sorting
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +29,7 @@ def build_frame(run_id, seq, plc: PLCInterface, vision=None):
                  product_event=product_event is not None)
 
 
-def process_frame(frame, vision, inspection_cache=None):
+def process_frame(frame, vision: VisionInterface, inspection_cache=None):
     cache = inspection_cache if inspection_cache is not None else {}
     record_frame(frame)  # Commits sample, machine transition and product trigger first.
     for event in pending_product_events(frame.id):
@@ -50,8 +52,9 @@ def process_frame(frame, vision, inspection_cache=None):
 
 def run(count=None, interval=POLL_SECONDS):
     plc_source = configured_plc_source()
+    vision_source = configured_vision_source()
     plc = create_plc(plc_source)  # REAL fails here, before collection creation or persistence.
-    vision = SimulatedVision()
+    vision = create_vision(vision_source)  # REAL fails here before collection/persistence.
     run_id = create_run(source=plc_source.value, flow_id='simulation-main')
     seq = 0
     try:

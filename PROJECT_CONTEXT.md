@@ -12,7 +12,17 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-V1A VISION CONTRACT & DEFECT SEMANTICS (chưa commit)
+## Trạng thái mới nhất — SW-V1B VISION RUNTIME SOURCE SELECTION (chưa commit)
+
+- Bắt đầu từ HEAD sạch `6ac8f07` (SW-V1A đã commit). Thêm cấu hình độc lập `BLISTER_VISION_SOURCE`, chỉ chấp nhận chính xác `SIMULATION` hoặc `REAL`; key không tồn tại mặc định SIMULATION, còn rỗng/sai/case khác trả `VisionConfigurationError` và không fallback.
+- `vision/factory.py` tập trung `VisionSource`, config parsing và adapter creation. SIMULATION tạo normalized `SimulatedVision`; REAL fail fast vì adapter thật chưa implement/configure và không khởi tạo simulator thay thế.
+- Gateway resolve cả PLC/Vision config, tạo hai adapter độc lập rồi mới `create_run()`. Vision REAL/invalid dừng trước run/session, frame, inspection và persistence. Gateway phụ thuộc `VisionInterface`, không construct `SimulatedVision` trực tiếp.
+- `BLISTER_PLC_SOURCE` và `BLISTER_VISION_SOURCE` dùng enum/factory riêng. Các tổ hợp future không bị một global mode ép cùng source; guard của adapter chưa implement vẫn có thể chặn actual runtime tương ứng.
+- V1A contract giữ nguyên: source của simulator luôn SIMULATION; taxonomy OK/MISSING/BROKEN/WRONG_MODEL; metadata generic null; inspection ban đầu `sorted_to=UNKNOWN`. Legacy `vision/vision_simulator.py` không được dùng làm runtime adapter.
+- Focused Vision/config/V1A/PLC/product **33/33 PASS**; full Python **146/146 PASS**; AST **PASS**. Frontend không đổi nên JavaScript **NOT REQUIRED / NOT RUN**.
+- Không VisionProAdapter/Basler/REAL acquisition, camera config/IP/serial/job, hardware trigger, PLC/Vision handshake, Cycle ID, encoder correlation, physical sort acknowledgement, schema/database/frontend hoặc hardware access.
+
+## Mốc — SW-V1A VISION CONTRACT & DEFECT SEMANTICS (đã commit `6ac8f07`)
 
 - Bắt đầu từ HEAD sạch `f291265` (SW-H1C đã commit). Audit xác nhận `VisionInterface.inspect(product_id) -> Inspection` vẫn là boundary phù hợp: caller cấp Product ID, adapter phải giữ nguyên ID, trả đúng một normalized result và không ghi database.
 - Taxonomy ghi mới được chuẩn hóa thành `OK`, `MISSING`, `BROKEN`, `WRONG_MODEL`: OK → result OK/defect null; ba defect → result NG/mã tương ứng. `WRONG_MODEL` là một model vỉ/sản phẩm khác lẫn vào line một model; không phải sai pose/alignment/rotation/tracking. `MISALIGNED` bị supersede và không còn là class production hiện hành.

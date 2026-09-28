@@ -19,7 +19,7 @@ Current blocking items include verifying that the physical MR-J4W3-444B software
 ## 1. Current software baseline
 
 - Simulation baseline: commit `08f9382`, tag `simulation-baseline-v1`.
-- Current runtime sources are `FakePLC` and `SimulatedVision`, both producing `SIMULATION` data.
+- Current functional runtime sources are `FakePLC` and `SimulatedVision`, both producing `SIMULATION` data. PLC and Vision each have an independent SIMULATION/REAL selector; unsupported REAL values fail without fallback.
 - Mitsubishi PLC, QD77 motion, servo hardware, VisionPro and camera are **NOT INTEGRATED**.
 - MAIN database remains `blister_ai`; SW-H1C does not read or write it and needs no migration.
 - Software evidence and remaining limitations are in `FINAL_SOFTWARE_E2E.md`.
@@ -85,10 +85,11 @@ Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibili
 | `gateway/plc/interface.py` | `MachineSnapshot` keeps seven normalized fields and permits unavailable live values; `AdapterHealth` exposes CONNECTED/DISCONNECTED/ERROR, last success and optional diagnostic; `PLCInterface` requires telemetry, product-event and health methods | Health is adapter communication only; no ladder heartbeat/reconnect policy or cycle/encoder identity |
 | `gateway/plc/fake_plc.py` | Implements all interface methods; connected ticks keep existing values/cadence; deterministic disconnect ticks expose null live fields and preserve last success | Simulation values/units are not machine evidence; disconnect is the existing lifecycle, not random failure |
 | `gateway/plc/factory.py` | `BLISTER_PLC_SOURCE` resolves to enum SIMULATION/REAL; absence defaults SIMULATION; invalid is an error. Factory creates FakePLC only for SIMULATION and guards REAL | MitsubishiPLC/REAL communication remains unimplemented; no fallback from REAL or invalid input |
-| `gateway/main.py` | Resolves/creates PLC before collection creation, labels the run from validated source and constructs `SimulatedVision()` independently | Current processing remains simulation-only and rejects REAL triggers; REAL/hybrid orchestration requires a later reviewed phase |
+| `gateway/main.py` | Resolves PLC and Vision source independently, creates both through factories before collection creation and labels the run from validated PLC source | Current processing remains simulation-only and rejects REAL triggers; REAL/hybrid orchestration requires implemented adapters and later reviewed orchestration |
 | `gateway/main.py` | `build_frame()` reads telemetry, health and optional trigger only through `PLCInterface`; rejects inconsistent health/snapshot and disconnected trigger | No retry/reconnect loop; a future REAL adapter must normalize its own transport failures |
 | `gateway/main.py` | Rejects non-SIMULATION triggers/results and uses synthetic `simulate_sorting()` | Correct guard for simulation, but not an implementation path for real inspection/sort acknowledgement |
 | `vision/interface.py` | `VisionInterface.inspect(product_id: str) -> Inspection` | Stronger than PLC contract; still lacks explicit trigger context/cycle ID and adapter health contract |
+| `vision/factory.py` | `BLISTER_VISION_SOURCE` resolves to SIMULATION/REAL independently of PLC; missing defaults SIMULATION; invalid/REAL fail without simulator fallback | VisionProAdapter/REAL acquisition remains unimplemented |
 | `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and canonical MISSING/BROKEN/WRONG_MODEL defects; synthetic sorting acknowledgement is an explicit separate helper | `inspection_time=0`, explicit simulation metadata and sort acknowledgement are simulation-only; no image or real performance evidence |
 | `core/models.py` — `Machine` | All seven keys remain required; six live values may be null, while `connected` remains bool. Disconnected snapshots with known live values are rejected | `None` means UNKNOWN/UNAVAILABLE. Alarm remains compatible 0/1/None; no valid-looking zero/false is fabricated |
 | `core/models.py` — `Frame` | Timezone-aware timestamp, run/sequence, `Machine`, boolean `product_event` | Trigger is only boolean; no durable PLC cycle ID or encoder-at-trigger field |
@@ -101,9 +102,15 @@ Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibili
 
 SW-H1C introduces one validated PLC source key and a centralized adapter factory. Missing configuration preserves SIMULATION; explicit SIMULATION creates FakePLC; invalid or REAL configuration fails without fallback. REAL fails before collection creation, so no fake REAL run/frame can be persisted. Vision remains independently constructed as SimulatedVision. Focused runtime/contract/product/run tests passed 40/40; full Python regression passed 131/131. No frontend changed, so JavaScript regression was not required for this phase.
 
+### SW-V1B Vision source boundary
+
+`BLISTER_VISION_SOURCE` now follows the same strict selection style through a separate Vision enum/factory. SIMULATION constructs the normalized `SimulatedVision`; malformed values error; REAL fails before collection/session/frame/inspection persistence because no real adapter exists. Gateway resolves both source settings and creates both adapters before `create_run()`. PLC and Vision settings remain structurally independent and no simulator can emit a fake REAL inspection.
+
+Focused Vision/config/V1A/PLC/product tests passed 33/33; full Python regression passed 146/146; AST passed. Frontend was unchanged, so JavaScript regression was not required.
+
 Remaining gaps:
 
-1. PLC source selection is explicit, but the only functional source is SIMULATION. Vision remains `SimulatedVision`; `process_frame()` is still simulation-only and a future REAL-PLC + SIM-Vision commissioning path needs reviewed orchestration.
+1. PLC and Vision source selection are explicit and independent, but the only functional adapter for each is SIMULATION. `process_frame()` is still simulation-only and future REAL/hybrid commissioning needs implemented adapters and reviewed orchestration.
 2. No MitsubishiPLC adapter, communication library/protocol, functional REAL runner or Device Map integration exists.
 3. `ProductEvent` is only the current trigger marker; verified Product/Cycle ID, encoder position, edge/retry semantics and hardware correlation remain future work.
 4. Adapter communication health and unavailable values are defined. PLC ladder heartbeat, diagnostic taxonomy and reconnect policy remain future work; never fabricate zero/false/NORMAL/READY.

@@ -1,7 +1,7 @@
 # Vision Hardware Contract
 
-**Phase:** SW-V1A — contract normalization; real integration deferred
-**Status:** NORMALIZED SOFTWARE CONTRACT / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
+**Phase:** SW-V1B — runtime source boundary; real integration deferred
+**Status:** NORMALIZED SOFTWARE CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
 **Updated:** 2026-09-28 (Asia/Saigon)
 
 This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A tightens the Python inspection contract only; it does not change the database schema, PLC program or vision job.
@@ -15,6 +15,7 @@ Current source provides:
 - normalized results `OK`, `NG`, `ERROR`, `TIMEOUT`;
 - canonical defect codes `MISSING`, `BROKEN`, `WRONG_MODEL` for NG; optional `confidence`, `camera_id`, `model_version` and `image_path` in `Inspection`;
 - source values `SIMULATION`, `REAL`, `UNKNOWN`;
+- independent `BLISTER_VISION_SOURCE=SIMULATION|REAL` selection through `vision/factory.py`: missing defaults SIMULATION, malformed input errors, REAL currently fails fast;
 - a simulator that has no real image and whose time/result/sort acknowledgement are synthetic.
 
 Current gaps relevant to real hardware:
@@ -25,6 +26,8 @@ Current gaps relevant to real hardware:
 - no encoder/product position at trigger;
 - `camera_id` and `model_version` default to null so a REAL adapter cannot inherit simulation metadata; the simulator supplies its own explicit simulation identity;
 - no VisionPro/Basler adapter or REAL runner exists.
+
+The Gateway resolves PLC and Vision source configuration independently, creates both adapters and only then creates a collection run. Vision REAL/invalid configuration therefore cannot create a run, frame, inspection or fake REAL record. The legacy `vision/vision_simulator.py` generator is not the runtime adapter.
 
 ## 2. Canonical business classification
 
@@ -147,6 +150,7 @@ Photoelectric trigger
 ## 8. Source, availability and failure rules
 
 - Simulator output is always `SIMULATION`.
+- `BLISTER_VISION_SOURCE` is independent from `BLISTER_PLC_SOURCE`; neither setting silently changes the other.
 - A real adapter may emit `REAL` only after validated communication and mapping.
 - Hardware absent/disconnected must not produce fake `REAL` records.
 - Missing confidence/location/image/position remains null or NOT_AVAILABLE according to the future reviewed model.
@@ -169,4 +173,4 @@ Before implementing the real adapter:
 9. add focused normalized-contract tests before hardware E2E;
 10. retain SimulatedVision for comparison and offline regression.
 
-No runtime schema or adapter implementation is authorized by this document.
+SW-V1B adds only source selection and an unsupported-REAL guard. No runtime schema or REAL adapter implementation is authorized by this document.

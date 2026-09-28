@@ -71,11 +71,13 @@ class PLCRuntimeSelectionTests(unittest.TestCase):
     def test_gateway_uses_factory_and_keeps_vision_selection_independent(self):
         source = Path('gateway/main.py').read_text(encoding='utf-8')
         factory = Path('gateway/plc/factory.py').read_text(encoding='utf-8')
+        vision_factory = Path('vision/factory.py').read_text(encoding='utf-8')
         self.assertNotIn('from gateway.plc.fake_plc import FakePLC', source)
         self.assertIn('create_plc(plc_source)', source)
         self.assertIn('source=plc_source.value', source)
-        self.assertIn('vision = SimulatedVision()', source)
-        self.assertNotIn('BLISTER_VISION_SOURCE', source + factory)
+        self.assertIn('create_vision(vision_source)', source)
+        self.assertNotIn('BLISTER_VISION_SOURCE', factory)
+        self.assertNotIn('BLISTER_PLC_SOURCE', vision_factory)
 
 
 if __name__ == '__main__':
