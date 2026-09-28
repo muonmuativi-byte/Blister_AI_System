@@ -89,10 +89,10 @@ Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibili
 | `gateway/main.py` | `build_frame()` reads telemetry, health and optional trigger only through `PLCInterface`; rejects inconsistent health/snapshot and disconnected trigger | No retry/reconnect loop; a future REAL adapter must normalize its own transport failures |
 | `gateway/main.py` | Rejects non-SIMULATION triggers/results and uses synthetic `simulate_sorting()` | Correct guard for simulation, but not an implementation path for real inspection/sort acknowledgement |
 | `vision/interface.py` | `VisionInterface.inspect(product_id: str) -> Inspection` | Stronger than PLC contract; still lacks explicit trigger context/cycle ID and adapter health contract |
-| `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and synthetic sorting acknowledgement | `inspection_time=0`, default metadata and sort result are simulation-only; no image or real performance evidence |
+| `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and canonical MISSING/BROKEN/WRONG_MODEL defects; synthetic sorting acknowledgement is an explicit separate helper | `inspection_time=0`, explicit simulation metadata and sort acknowledgement are simulation-only; no image or real performance evidence |
 | `core/models.py` — `Machine` | All seven keys remain required; six live values may be null, while `connected` remains bool. Disconnected snapshots with known live values are rejected | `None` means UNKNOWN/UNAVAILABLE. Alarm remains compatible 0/1/None; no valid-looking zero/false is fabricated |
 | `core/models.py` — `Frame` | Timezone-aware timestamp, run/sequence, `Machine`, boolean `product_event` | Trigger is only boolean; no durable PLC cycle ID or encoder-at-trigger field |
-| `core/models.py` — `Inspection` | Result enum OK/NG/ERROR/TIMEOUT; NG requires `defect_type`; OK forbids it; source SIMULATION/REAL/UNKNOWN | Camera/model defaults are simulation-oriented; no cavity/location or encoder trigger position; `sorted_to` is a separate field |
+| `core/models.py` — `Inspection` | Result enum OK/NG/ERROR/TIMEOUT; NG requires MISSING/BROKEN/WRONG_MODEL; other results forbid a defect; source SIMULATION/REAL/UNKNOWN; camera/model metadata default null | No cavity/location or encoder trigger position; `sorted_to` is separate and is not proof of physical sorting without PLC/sorter feedback |
 | `database/repository.py` | Validates normalized `Frame` and stores telemetry in JSONB; JSON null passes without replacing it with zero/false | Payload object is NOT NULL, but individual JSON values may be null; no schema migration is required |
 | `database/products.py` | Durable product trigger precedes terminal inspection; preserves source and rejects conflicting retry payload | Useful hardware boundary; result association still depends on robust product/cycle correlation supplied upstream |
 | `database/service.py` | Snapshot/API/AI return null normalized fields; alarm assessment stays UNKNOWN when RUN/speed/alarm input is unavailable | FRESH describes sample/transport freshness, not completeness, machine safety or NORMAL state |
@@ -160,7 +160,10 @@ Routing concept:
 - OK: pass through conveyor.
 - MISSING: Bin 1.
 - BROKEN: Bin 2.
-- MISALIGNED: Bin 3.
+- WRONG_MODEL: Bin 3.
+
+`WRONG_MODEL` means a different blister/product model on the single-model line. The former `MISALIGNED` label is superseded; pose/alignment/tracking faults are not mapped to this class.
+
 User-confirmed final motion concept:
 
 - conveyor direction is the primary product-travel direction;

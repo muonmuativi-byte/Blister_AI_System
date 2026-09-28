@@ -29,11 +29,11 @@ class Inspection(Model):
     source: Literal['SIMULATION','REAL','UNKNOWN'] = 'UNKNOWN'
     result: Literal['OK','NG','ERROR','TIMEOUT']
     sorted_to: Literal['OK','NG','UNKNOWN'] = 'UNKNOWN'
-    defect_type: str | None = None
+    defect_type: Literal['MISSING','BROKEN','WRONG_MODEL'] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     inspection_time: float = Field(ge=0)
-    camera_id: str = 'CAM01'
-    model_version: str = 'simulation-v2'
+    camera_id: str | None = None
+    model_version: str | None = None
     image_path: str | None = None
 
     @model_validator(mode='after')
@@ -44,8 +44,8 @@ class Inspection(Model):
             raise ValueError('Failed inspection cannot confirm a sort')
         if self.result == 'NG' and not self.defect_type:
             raise ValueError('NG requires defect type')
-        if self.result == 'OK' and self.defect_type:
-            raise ValueError('OK cannot have a defect')
+        if self.result != 'NG' and self.defect_type:
+            raise ValueError('Only NG can have a defect type')
         return self
 
 class Frame(Model):

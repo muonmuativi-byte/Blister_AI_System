@@ -22,15 +22,7 @@ def generate_vision_result(product_id=None):
         raise ValueError("product_id must contain 1 to 50 characters")
 
 
-    defects = [
-
-        "Missing tablet",
-
-        "Crack blister",
-
-        "Wrong position"
-
-    ]
+    defects = ["MISSING", "BROKEN", "WRONG_MODEL"]
 
 
     result = random.choice(
@@ -45,7 +37,7 @@ def generate_vision_result(product_id=None):
 
     if result == "OK":
 
-        defect_type = "None"
+        defect_type = None
 
         confidence = round(
             random.uniform(

@@ -12,7 +12,18 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-H1C PLC RUNTIME SOURCE SELECTION & REAL-MODE GUARD (chưa commit)
+## Trạng thái mới nhất — SW-V1A VISION CONTRACT & DEFECT SEMANTICS (chưa commit)
+
+- Bắt đầu từ HEAD sạch `f291265` (SW-H1C đã commit). Audit xác nhận `VisionInterface.inspect(product_id) -> Inspection` vẫn là boundary phù hợp: caller cấp Product ID, adapter phải giữ nguyên ID, trả đúng một normalized result và không ghi database.
+- Taxonomy ghi mới được chuẩn hóa thành `OK`, `MISSING`, `BROKEN`, `WRONG_MODEL`: OK → result OK/defect null; ba defect → result NG/mã tương ứng. `WRONG_MODEL` là một model vỉ/sản phẩm khác lẫn vào line một model; không phải sai pose/alignment/rotation/tracking. `MISALIGNED` bị supersede và không còn là class production hiện hành.
+- `Inspection.defect_type` giới hạn ba mã NG; NG thiếu defect và mọi kết quả không-NG có defect đều bị reject. `camera_id`/`model_version` mặc định null để REAL adapter tương lai không thừa hưởng `CAM01`/`simulation-v2`; SimulatedVision khai báo metadata mô phỏng riêng và luôn source SIMULATION.
+- SimulatedVision phát deterministic canonical NG codes, vẫn hỗ trợ OK/NG/ERROR/TIMEOUT. Kết quả inspect giữ `sorted_to=UNKNOWN`; `simulate_sorting()` vẫn là acknowledgement mô phỏng được gọi riêng, không phải bằng chứng sort thật.
+- `defect_type` được lưu trong JSONB không có enum/check SQL, nên không cần migration. Dữ liệu lịch sử có thể chứa `MISALIGNED` hoặc prose cũ; phase này không truy cập/viết lại DB. API/export vẫn có thể đọc lịch sử đó như dữ liệu legacy.
+- Bin concept hiện hành: MISSING→BIN 1, BROKEN→BIN 2, WRONG_MODEL→BIN 3, OK tiếp tục conveyor. Không triển khai control/sort acknowledgement thật.
+- Focused Vision/product/regression **35/35 PASS**; full Python **139/139 PASS**; AST **PASS**. Frontend source/test không đổi nên JavaScript **NOT REQUIRED / NOT RUN**.
+- Không camera/VisionPro/PLC/hardware access, không selector/REAL guard/VisionProAdapter/Basler/handshake/Cycle ID/encoder correlation, không frontend hoặc schema change.
+
+## Mốc — SW-H1C PLC RUNTIME SOURCE SELECTION & REAL-MODE GUARD (đã commit `f291265`)
 
 - Bắt đầu từ HEAD sạch `7856710` (SW-H1B đã commit). Cơ chế cấu hình hiện hữu vẫn là `core/settings.py`: đọc `.env` UTF-8 khi import, environment process ưu tiên và key project dùng prefix `BLISTER_`.
 - Thêm đúng một key `BLISTER_PLC_SOURCE`, chấp nhận chính xác `SIMULATION` hoặc `REAL`. Key không tồn tại mặc định SIMULATION; key có mặt nhưng rỗng/sai/case khác trả `PLCConfigurationError`, không fallback.
@@ -21,7 +32,7 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Vision vẫn tạo riêng bằng `SimulatedVision()` và không có shared PLC/Vision source flag. Vì `process_frame()` hiện là simulation runner và chủ động từ chối REAL trigger, future REAL-PLC + SIM-Vision không bị cờ config mới khóa nhưng vẫn cần một phase orchestration/contract riêng trước khi vận hành.
 - `.env.example` ghi accepted values/default/REAL guard, không credential. Không MitsubishiPLC/MC Protocol/library, Device Map, reconnect, heartbeat, command/write, frontend, schema/migration, database/network hoặc hardware access.
 - Focused PLC runtime/contract/product/run **40/40 PASS**; full Python **131/131 PASS**. Frontend không đổi nên JS không required/not run; AST/diff check thực hiện cuối phase.
-- Còn lại: MitsubishiPLC adapter và giao tiếp REAL, reconnect policy, ladder heartbeat, Device Map integration, independent Vision runtime selection, VisionPro adapter, Product/Cycle ID và conveyor encoder correlation. Không đánh dấu SW-H1 hoàn tất.
+- Còn lại: MitsubishiPLC adapter và giao tiếp REAL, reconnect policy, ladder heartbeat, Device Map integration, independent Vision runtime selection, VisionPro adapter, Product/Cycle ID và conveyor encoder correlation.
 
 ## Mốc — H0-HW ELECTRICAL & WIRING DESIGN FREEZE (đã commit `3add357`)
 
@@ -32,7 +43,7 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Motor assignment user-confirmed: X=HF-KP23, Y=HG-KR13, Z=HG-KR13B, conveyor=HG-KR13. Z motor/brake cable và SSCNET cable available; exact cable part numbers, Z ballscrew pitch/travel, conveyor pulley/gearbox/ratio và encoder scaling vẫn TBD. Không invent servo parameters.
 - H1 read-only PLC connection được hoãn cho tới khi minimum safe PLC-only wiring có evidence PASS cho C0–C4, device/network read scope được review và người dùng cho phép riêng.
 - Power/sensor update: 24 VDC PSU available, rated 5 A, exact model TBD; 5 VDC PSU available nhưng final requirement TBD/possibly not required. OPTEX FA FASTUS Z3D-100N available/model confirmed: diffuse-reflective, NPN, 10–30 VDC, ≤500 µs; intended inspection trigger, chưa có QX42 address/terminal/wiring.
-- Motion concept: X song song conveyor cho future flying pick, Y ngang conveyor tới fixed bins, Z vertical vacuum; MISSING→BIN 1, BROKEN→BIN 2, MISALIGNED→BIN 3, OK đi tiếp. Đây là design concept, chưa mechanical/commissioning verified.
+- Motion concept: X song song conveyor cho future flying pick, Y ngang conveyor tới fixed bins, Z vertical vacuum; MISSING→BIN 1, BROKEN→BIN 2, WRONG_MODEL→BIN 3, OK đi tiếp. H0-HW trước đây gọi class thứ tư là `MISALIGNED`; SW-V1A đã supersede nhãn đó. Đây là design concept, chưa mechanical/commissioning verified.
 - Safety blockers: E-stop architecture, safety relay/controller, main contactor, STO wiring/components, main isolator và PE terminal arrangement đều TBD/not verified; complete machine energization chưa được phép.
 
 ## Mốc — H0-SW HARDWARE CONTRACT & DEVICE MAP SANITATION (đã commit `15aca4d`)

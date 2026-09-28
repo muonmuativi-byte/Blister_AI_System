@@ -1,6 +1,15 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-H1C PLC Runtime Source Selection & REAL-Mode Guard (chưa commit)
+## 2026-09-28 — SW-V1A Vision Contract Audit & Defect Semantic Normalization (chưa commit)
+
+- HEAD đầu lượt `f291265`, working tree clean. Audit path VisionInterface → SimulatedVision/Gateway → Inspection → JSONB persistence → API/SCADA/export/AI; không gọi database/network/hardware.
+- Chuẩn hóa class mới thành OK/MISSING/BROKEN/WRONG_MODEL. WRONG_MODEL là model vỉ/sản phẩm khác bị lẫn vào line một model; nhãn cũ MISALIGNED bị supersede, không dùng cho pose/alignment/rotation/tracking.
+- `Inspection` chỉ nhận ba defect code cho NG; NG thiếu defect và non-NG có defect bị reject. camera_id/model_version mặc định null, tránh REAL adapter kế thừa metadata mô phỏng. Không cần DB migration vì defect_type nằm trong JSONB free text; historical legacy values không bị rewrite.
+- SimulatedVision giữ Product ID/source SIMULATION/OK-NG-ERROR-TIMEOUT, phát canonical NG codes và metadata mô phỏng explicit. Raw inspection chưa xác nhận sort; `simulate_sorting()` là acknowledgement simulation-only riêng.
+- Routing concept: MISSING→BIN 1, BROKEN→BIN 2, WRONG_MODEL→BIN 3, OK tiếp tục conveyor. Không triển khai real sorting, Vision selector/guard, VisionPro/Basler, handshake, Cycle ID hoặc encoder correlation.
+- Focused Vision/product/regression 35/35 PASS; full Python 139/139 PASS; AST PASS. Frontend source/test unchanged nên JS not required/not run.
+
+## 2026-09-28 — SW-H1C PLC Runtime Source Selection & REAL-Mode Guard (đã commit `f291265`)
 
 - HEAD đầu lượt `7856710`, working tree clean. Reuse config pattern `.env` + environment precedence + `BLISTER_` prefix; thêm duy nhất `BLISTER_PLC_SOURCE=SIMULATION|REAL` vào `.env.example`.
 - Missing key mặc định SIMULATION để giữ startup cũ. Giá trị present nhưng rỗng/sai không được normalize/fallback; trả lỗi chỉ rõ hai giá trị hợp lệ. SIMULATION tạo FakePLC qua factory tập trung.
@@ -39,7 +48,7 @@
 - Final fact reconciliation: Mitsubishi Transition Handbook xác nhận HF-KP23 + MR-J4W3-444B được hỗ trợ khi software amplifier D0 hoặc mới hơn; actual revision vẫn TBD/not verified. Y=HG-KR13 user-confirmed. Z=HG-KR13B và brake cable available; SSCNET cable available; exact part numbers/physical wiring chưa verified.
 - Power update: 24 VDC PSU available/rated 5 A nhưng exact model và load adequacy TBD; 5 VDC PSU available nhưng final requirement TBD/possibly not required.
 - Sensor update: OPTEX FA FASTUS Z3D-100N available/model confirmed, diffuse-reflective/NPN/10–30 VDC/≤500 µs, intended inspection trigger. Không gán QX address/terminal; cable type, QX42 common/polarity và wiring vẫn unverified.
-- Motion concept user-confirmed: X song song conveyor, Y ngang conveyor tới bins, Z vertical vacuum; BIN1=MISSING, BIN2=BROKEN, BIN3=MISALIGNED, OK đi tiếp. Ballscrew pitch/travel, pulley, gearbox/ratio, encoder scaling và servo parameters vẫn TBD.
+- Motion concept user-confirmed: X song song conveyor, Y ngang conveyor tới bins, Z vertical vacuum; BIN1=MISSING, BIN2=BROKEN, BIN3=WRONG_MODEL, OK đi tiếp. H0-HW từng ghi MISALIGNED; SW-V1A supersede nhãn cũ. Ballscrew pitch/travel, pulley, gearbox/ratio, encoder scaling và servo parameters vẫn TBD.
 - Safety blockers giữ nguyên: E-stop architecture, safety relay/controller, main contactor, STO wiring/components, main isolator và PE terminal arrangement TBD/not verified. H1 postponed tới C0–C4 evidence và authorization riêng.
 
 ## 2026-09-26 — H0-SW Hardware Contract & Device Map Sanitation (đã commit `15aca4d`)

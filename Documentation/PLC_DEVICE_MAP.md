@@ -84,7 +84,7 @@ No previous IP address or protocol example is current configuration evidence.
 | Vision Done | TBD | TBD | TBD; no write approved | TBD | TBD | Vision terminal response available | PLC/Vision boundary | TBD | Does not mean sorting succeeded |
 | Vision Error | TBD | TBD | TBD; no write approved | TBD | TBD | Vision handshake/inspection failed | PLC/Vision boundary | TBD | Define reset, timeout and terminal behavior |
 | Vision Error Code | TBD | TBD | TBD; no write approved | TBD | TBD | Diagnostic code for Vision Error | PLC/Vision boundary | TBD | Code list and unknown-code behavior TBD |
-| Vision Result/Class | TBD | TBD | TBD; no write approved | TBD | TBD | Normalized classification OK/MISSING/BROKEN/MISALIGNED or error state | Vision classification; PLC consumes reviewed result | TBD | Encoding and error/timeout separation TBD |
+| Vision Result/Class | TBD | TBD | TBD; no write approved | TBD | TBD | Normalized classification OK/MISSING/BROKEN/WRONG_MODEL or error state | Vision classification; PLC consumes reviewed result | TBD | WRONG_MODEL means a different product model; encoding and error/timeout separation TBD |
 | Vision Current Product ID | TBD | TBD | TBD; no write approved | TBD | TBD | Correlation identity for current trigger/result | PLC/Vision/Gateway contract | TBD | Encoding/length and lifecycle TBD |
 | Axis X Position | TBD | TBD | TBD; no write approved | TBD | TBD | Actual X position, not a motion command | PLC/motion | TBD | Feedback source, sign, unit, origin and scaling TBD |
 | Axis Y Position | TBD | TBD | TBD; no write approved | TBD | TBD | Actual Y position, not a motion command | PLC/motion | TBD | Axis Y hardware remains TBD |
@@ -94,7 +94,7 @@ No previous IP address or protocol example is current configuration evidence.
 | Blow-off Command | TBD | TBD | TBD; no write approved | TBD | TBD | Request to release product subject to PLC interlocks | PLC sequence/safety | TBD | Command ownership, pulse/level semantics and feedback TBD |
 | Pick Request | TBD | TBD | TBD; no write approved | TBD | TBD | Request/queue item for a tracked defect pick | PLC sequence/motion | TBD | Must include correlation and pick window; not an immediate motion bit |
 | Pick Complete | TBD | TBD | TBD; no write approved | TBD | TBD | Confirmed terminal outcome of a pick cycle | PLC sequence/motion | TBD | Success/failure/cancel states and cycle ID TBD |
-| Target Bin | TBD | TBD | TBD; no write approved | TBD | TBD | Requested/confirmed destination bin for classified defect | PLC sequence | TBD | Encoding: Missing/Broken/Misaligned bins must be reviewed |
+| Target Bin | TBD | TBD | TBD; no write approved | TBD | TBD | Requested/confirmed destination bin for classified defect | PLC sequence | TBD | Encoding: MISSING/BROKEN/WRONG_MODEL bins must be reviewed |
 | Alarm Code | TBD | TBD | TBD; no write approved | TBD | TBD | Current/latched equipment diagnostic code | PLC/safety/drive owner | TBD | Codebook, severity, raise/clear and latch/reset behavior TBD |
 | Heartbeat | TBD | TBD | TBD; no write approved | TBD | TBD | Communication/liveness sequence with quality and age | PLC/Gateway contract | TBD | Direction, counter width, rollover, interval and timeout TBD |
 

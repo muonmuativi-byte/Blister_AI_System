@@ -205,7 +205,7 @@ product_id:"BL001",
 
 result:"NG",
 
-defect_type:"Missing tablet",
+defect_type:"MISSING",
 
 confidence:0.95
 

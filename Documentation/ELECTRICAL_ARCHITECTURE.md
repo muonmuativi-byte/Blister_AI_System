@@ -145,7 +145,7 @@ Z axis: vertical vacuum pickup axis
 OK          -> continues on conveyor untouched
 MISSING     -> BIN 1
 BROKEN      -> BIN 2
-MISALIGNED  -> BIN 3
+WRONG_MODEL -> BIN 3
 ```
 
 This is a design concept. Mechanical geometry, travel, ballscrew pitch, gearing, speed, acceleration, tracking accuracy, reach and safe motion have not been physically or commissioning verified. Do not derive servo parameters or encoder scaling from this concept.

@@ -1,10 +1,10 @@
 # Vision Hardware Contract
 
-**Phase:** H0-SW — documentation/contract preparation only
-**Status:** PROPOSED / NOT IMPLEMENTED / NOT COMMISSIONED
-**Updated:** 2026-09-26 (Asia/Saigon)
+**Phase:** SW-V1A — contract normalization; real integration deferred
+**Status:** NORMALIZED SOFTWARE CONTRACT / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
+**Updated:** 2026-09-28 (Asia/Saigon)
 
-This document defines the intended normalized boundary for a future VisionPro/Basler adapter. It does not change the runtime model, database schema, PLC program or vision job.
+This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A tightens the Python inspection contract only; it does not change the database schema, PLC program or vision job.
 
 ## 1. Current source contract
 
@@ -13,7 +13,7 @@ Current source provides:
 - `VisionInterface.inspect(product_id: str) -> Inspection`;
 - preservation of the supplied product ID;
 - normalized results `OK`, `NG`, `ERROR`, `TIMEOUT`;
-- `defect_type`, optional `confidence`, `inspection_time`, `camera_id`, `model_version` and `image_path` in `Inspection`;
+- canonical defect codes `MISSING`, `BROKEN`, `WRONG_MODEL` for NG; optional `confidence`, `camera_id`, `model_version` and `image_path` in `Inspection`;
 - source values `SIMULATION`, `REAL`, `UNKNOWN`;
 - a simulator that has no real image and whose time/result/sort acknowledgement are synthetic.
 
@@ -23,21 +23,23 @@ Current gaps relevant to real hardware:
 - no adapter health/ready/busy contract;
 - no defect cavity/location field;
 - no encoder/product position at trigger;
-- simulator defaults such as `CAM01`, `simulation-v2` and zero inspection time must never leak into REAL metadata;
+- `camera_id` and `model_version` default to null so a REAL adapter cannot inherit simulation metadata; the simulator supplies its own explicit simulation identity;
 - no VisionPro/Basler adapter or REAL runner exists.
 
-## 2. Proposed business classification
+## 2. Canonical business classification
 
 | Business class | Normalized `result` | Normalized `defect_type` | Routing concept |
 | --- | --- | --- | --- |
 | OK | `OK` | `null` | Pass through conveyor |
 | MISSING | `NG` | `MISSING` | Bin 1 |
 | BROKEN | `NG` | `BROKEN` | Bin 2 |
-| MISALIGNED | `NG` | `MISALIGNED` | Bin 3 |
+| WRONG_MODEL | `NG` | `WRONG_MODEL` | Bin 3 |
 
 `ERROR` and `TIMEOUT` are terminal inspection outcomes but are not defect classes and must not be converted to OK/NG. The actual error disposition, stop/retry/manual-review policy remains TBD and must be owned by reviewed PLC/machine logic.
 
-This classification is a proposed business vocabulary. It becomes production-authoritative only after the VisionPro job labels, samples and acceptance criteria are reviewed.
+`WRONG_MODEL` means a different blister/product model is mixed into a line intended for one target model. It does not mean misalignment, bad pose, rotation or conveyor tracking error. The former `MISALIGNED` class is superseded and is not part of the current production taxonomy.
+
+The business meaning remains subject to VisionPro job labels, samples and acceptance criteria before real commissioning. New normalized writes enforce this vocabulary. Historical JSONB payloads or legacy records may still contain old free-text values; SW-V1A does not rewrite them.
 
 ## 3. Desired normalized durable Inspection
 
@@ -53,13 +55,15 @@ Field naming in current Python is lower snake case. The business labels below de
 | Confidence | `confidence`, optional 0..1 | Record only if calibrated/meaningful; otherwise null |
 | Defect location / cavity | Not present | Optional normalized cavity/index/coordinates with coordinate system and units defined |
 | Inspection time | `inspection_time`, required nonnegative | Define start/end and unit; simulation value is not a machine benchmark |
-| Camera ID | `camera_id`, currently has a simulation-oriented default | Explicit configured real camera identity; no inherited simulation default |
-| Model/job version | `model_version`, currently has a simulation-oriented default | Explicit VisionPro job/model/version and controlled deployment revision |
+| Camera ID | `camera_id`, optional and null by default | Explicit configured real camera identity; no inherited simulation default |
+| Model/job version | `model_version`, optional and null by default | Explicit VisionPro job/model/version and controlled deployment revision |
 | Encoder/product position at trigger | Not present | Optional verified position/counter with unit, scaling and rollover metadata |
 | Image reference | `image_path`, optional | Storage/retention/access policy required; no arbitrary local path exposure |
 | Sort acknowledgement | `sorted_to`, currently separate in `Inspection` | Must originate from verified sorter/PLC feedback, never from vision classification alone |
 
-A future contract may split inspection and sort acknowledgement into separate domain records. H0-SW does not decide the schema.
+A future contract may split inspection and sort acknowledgement into separate domain records. SW-V1A does not change that schema.
+
+The current `simulate_sorting()` helper produces an explicit simulation-only acknowledgement for test/runtime simulation. The `Inspection` returned directly by `SimulatedVision.inspect()` keeps `sorted_to=UNKNOWN`; classification alone is not evidence of physical sorting.
 
 ## 4. Transient handshake contract
 
@@ -135,7 +139,7 @@ Photoelectric trigger
 - OK products pass through.
 - MISSING defects target Bin 1.
 - BROKEN defects target Bin 2.
-- MISALIGNED defects target Bin 3.
+- WRONG_MODEL defects target Bin 3.
 - Tracking must use verified encoder position and product identity, not a delay timer.
 - Queue/order, encoder rollover, acceleration/slip, restart recovery, missed pick and multiple products in flight must be designed and tested.
 - No pick-station sensor is assumed. Adding one remains a commissioning decision based on measured tracking reliability and failure modes.
