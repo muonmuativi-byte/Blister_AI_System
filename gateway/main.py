@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone
 import psycopg2
 from core.models import Frame, Inspection
+from core.product_tracking import ProductTracking
 from core.settings import POLL_SECONDS
 from database.repository import create_run, finish_run, record_frame
 from database.products import pending_product_events, record_inspection
@@ -30,13 +31,16 @@ def build_frame(run_id, seq, plc: PLCInterface, vision=None):
 
 
 def process_frame(frame, vision: VisionInterface, inspection_cache=None):
+    """Process pending products and return their runtime-only final tracking states."""
     cache = inspection_cache if inspection_cache is not None else {}
+    completed_tracking = []
     record_frame(frame)  # Commits sample, machine transition and product trigger first.
     for event in pending_product_events(frame.id):
         pid = event['product_id']
         if event['source'] != 'SIMULATION':
             raise ValueError('Simulation runner cannot inspect a REAL trigger')
         if pid not in cache:
+            tracking = ProductTracking(product_id=pid).begin_inspection()
             try:
                 inspection = vision.inspect(pid)
             except TimeoutError:
@@ -45,9 +49,14 @@ def process_frame(frame, vision: VisionInterface, inspection_cache=None):
                 inspection = Inspection(product_id=pid, source='SIMULATION', result='ERROR')
             if inspection.product_id != pid or inspection.source != 'SIMULATION':
                 raise ValueError('Vision must preserve product ID and source')
-            cache[pid] = simulate_sorting(inspection)
-        record_inspection(frame.id, cache[pid])
+            tracking = tracking.complete_inspection(inspection)
+            # Keep domain state and synthetic acknowledgement only across this frame's DB retry.
+            cache[pid] = (tracking, simulate_sorting(inspection))
+        tracking, acknowledged_inspection = cache[pid]
+        record_inspection(frame.id, acknowledged_inspection)
+        completed_tracking.append(tracking)
     cache.clear()
+    return completed_tracking
 
 
 def run(count=None, interval=POLL_SECONDS):

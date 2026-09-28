@@ -1,6 +1,14 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-P1B Product Tracking State Machine (chưa commit)
+## 2026-09-28 — SW-P1C Tracking State Simulation Pipeline Integration (chưa commit)
+
+- HEAD đầu lượt `351a1f0`, working tree clean. Audit xác nhận flow cũ là durable trigger → Vision → `simulate_sorting()` → persistence, chưa gọi P1B state contract; schema không có process-state field riêng.
+- Gateway nay khởi tạo `CREATED`, chuyển `INSPECTION_PENDING`, gọi Vision bằng exact Product ID, apply raw Inspection có `sorted_to=UNKNOWN`, sau đó mới gọi synthetic `simulate_sorting()` và persist theo behavior simulation cũ.
+- OK → NO_ACTION_REQUIRED; ba defect NG → ACTION_PENDING; ERROR/TIMEOUT → EXCEPTION. State không mang target/bin, không xác nhận exit/reject vật lý và không phụ thuộc synthetic acknowledgement.
+- Cache retry theo frame giữ cặp final tracking + acknowledged Inspection; DB retry không gọi lại Vision/transition. Cache xóa sau success, không global registry và không durable qua restart. Không migration, frontend, hardware, encoder/scaling, Cycle ID, routing/bin hoặc REAL acknowledgement.
+- Focused product/tracking/regression/PLC/Vision 71/71 PASS; full Python 158/158 PASS; AST PASS — 77 files. JavaScript không required vì frontend unchanged.
+
+## 2026-09-28 — SW-P1B Product Tracking State Machine (đã commit `351a1f0`)
 
 - HEAD đầu lượt `8086c41`, working tree clean. Audit durable product event/Inspection/sorted_to/Gateway/history xác nhận chỉ có implicit pending/completed lifecycle; không có process-state model sẵn để mở rộng.
 - Thêm pure-domain `ProductTracking` với top-level frozen: CREATED → INSPECTION_PENDING → NO_ACTION_REQUIRED (OK), ACTION_PENDING (NG), EXCEPTION (ERROR/TIMEOUT). Result/defect không bị copy thành state; NO_ACTION_REQUIRED không phải xác nhận product đã rời conveyor.

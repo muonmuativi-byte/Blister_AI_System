@@ -1,6 +1,6 @@
 # Vision Hardware Contract
 
-**Phase:** SW-P1B — product process-state contract; real integration deferred
+**Phase:** SW-P1C — simulation process-state integration; real integration deferred
 **Status:** NORMALIZED RESULT/METADATA CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
 **Updated:** 2026-09-28 (Asia/Saigon)
 
@@ -9,6 +9,8 @@ This document defines the normalized boundary for the current simulator and a fu
 SW-P1A confirms that Product ID is assigned outside Vision and remains the durable software identity of one physical blister. A future Trigger/Cycle ID is a separate machine correlation identity; neither value may be inferred from “the latest product,” and they must not be assumed identical.
 
 SW-P1B keeps process stage separate from Vision semantics: `NO_ACTION_REQUIRED` corresponds only to OK and does not prove physical conveyor exit, `ACTION_PENDING` corresponds to NG without proving any route or sort, and `EXCEPTION` carries ERROR/TIMEOUT through its Inspection. Defect codes remain Inspection data and never become tracking-state names.
+
+SW-P1C enforces this contract in the active simulation Gateway: ProductTracking enters INSPECTION_PENDING before `VisionInterface.inspect(product_id)`, completes from the raw Inspection while `sorted_to=UNKNOWN`, and only then permits `simulate_sorting()` to create the legacy synthetic acknowledgement for persistence. The tracking state is runtime-only, kept solely across a same-frame database retry, and is not durable or physical machine feedback.
 
 ## 1. Current source contract
 

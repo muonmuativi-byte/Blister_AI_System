@@ -1,11 +1,11 @@
 # Hardware Integration Handoff
 
 **Updated:** 2026-09-28 (Asia/Saigon)
-**Phase:** SW-P1B — Product Tracking State Machine
+**Phase:** SW-P1C — Tracking State Simulation Pipeline Integration
 **Status:** SOFTWARE REFACTOR ONLY / NO MITSUBISHI DRIVER / NO HARDWARE ACCESS / NOT COMMISSIONED
-**Git state inspected:** `8086c41` (`refactor: enforce product identity ownership`)
+**Git state inspected:** `351a1f0` (`feat: add product tracking state contract`)
 
-H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`; SW-P1A is complete at `8086c41`. SW-P1B adds a pure-domain product process-state contract without runtime/persistence integration. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
+H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`; SW-P1A is complete at `8086c41`; SW-P1B is complete at `351a1f0`. SW-P1C integrates its pure-domain state contract into the synchronous simulation product path without durable state persistence. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
 
 Read these H0-HW documents before any physical work:
 
@@ -126,13 +126,21 @@ Trigger/Cycle ID is a separate machine-side correlation concept. It must not be 
 
 `ProductTracking` is a top-level frozen pure-domain contract with five process stages: CREATED (durable identity exists), INSPECTION_PENDING (inspection requested/waiting), NO_ACTION_REQUIRED (valid OK classification requires no reject action, but does not confirm physical conveyor exit), ACTION_PENDING (valid NG classification requires later machine action), and EXCEPTION (ERROR/TIMEOUT left unresolved). Product ID never changes through its transition methods, while result and defect remain solely in the attached `Inspection`.
 
-The contract has no routing destination, encoder data or physical-completion state. It only accepts an Inspection whose `sorted_to` remains UNKNOWN. Repeated identical begin/complete transitions are deterministic no-ops; mismatch, conflict, skipped pending state and backward transition are rejected. `simulate_sorting()` remains a separate synthetic SIMULATION acknowledgement and cannot be treated as routing intent or REAL sorter feedback. SW-P1B is not wired into Gateway/database; focused tests passed 70/70 and full Python passed 157/157.
+The contract has no routing destination, encoder data or physical-completion state. It only accepts an Inspection whose `sorted_to` remains UNKNOWN. Repeated identical begin/complete transitions are deterministic no-ops; mismatch, conflict, skipped pending state and backward transition are rejected. `simulate_sorting()` remains a separate synthetic SIMULATION acknowledgement and cannot be treated as routing intent or REAL sorter feedback. SW-P1B focused tests passed 70/70 and full Python passed 157/157.
+
+### SW-P1C Simulation runtime integration
+
+For each durable pending product event, `process_frame()` now constructs `ProductTracking` from the exact Product ID, enters INSPECTION_PENDING before calling Vision, applies the raw Inspection while `sorted_to` is UNKNOWN, and only then calls `simulate_sorting()` for the existing simulation-only acknowledgement and persistence. OK, NG and ERROR/TIMEOUT therefore resolve respectively to NO_ACTION_REQUIRED, ACTION_PENDING and EXCEPTION before synthetic sorting occurs.
+
+The final tracking object and acknowledged Inspection live only in the existing same-frame database-retry cache. A retry reuses both and does not call Vision or advance the process state again; the cache is cleared after successful persistence. There is no global registry and process state does not survive a process restart. The existing schema has no separate process-state persistence field, so SW-P1C deliberately adds no migration and makes no durability claim.
+
+Focused product/tracking/regression/PLC/Vision tests passed 71/71; full Python passed 158/158 and AST parsing passed for 77 Python files. Frontend remained unchanged, so JavaScript regression was not required.
 
 Remaining gaps:
 
 1. PLC and Vision source selection are explicit and independent, but the only functional adapter for each is SIMULATION. `process_frame()` is still simulation-only and future REAL/hybrid commissioning needs implemented adapters and reviewed orchestration.
 2. No MitsubishiPLC adapter, communication library/protocol, functional REAL runner or Device Map integration exists.
-3. Product ID and the pure-domain process states are defined. `ProductEvent` is still only the trigger marker; state persistence/runtime integration, a separate verified Trigger/Cycle ID, encoder position, edge/retry semantics and hardware correlation remain future work.
+3. Product ID and runtime process-state ordering are defined. `ProductEvent` is still only the trigger marker; durable/cross-frame tracking, a separate verified Trigger/Cycle ID, encoder position and hardware correlation remain future work.
 4. Adapter communication health and unavailable values are defined. PLC ladder heartbeat, diagnostic taxonomy and reconnect policy remain future work; never fabricate zero/false/NORMAL/READY.
 5. `Inspection` lacks a reviewed structured error code/detail for ERROR/TIMEOUT, optional defect location/cavity and encoder-at-trigger context. Diagnostic prose must not be placed in `defect_type`.
 6. Real sort acknowledgement must come from verified PLC/actuator feedback, never from vision classification or `Vision Done`.

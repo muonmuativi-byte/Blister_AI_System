@@ -7,6 +7,7 @@ from uuid import uuid4
 from backend.main import app, monitoring, get_snapshot, production_summary, vision_result
 from core.models import Frame, Inspection
 from core.product_manager import product_manager
+from core.product_tracking import ProductTracking
 from database.repository import create_run, record_frame, finish_run
 from database.products import pending_product_events, record_inspection
 from database.service import snapshot
@@ -177,6 +178,58 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual([row[6].adapted['defect_type'] for row in self.db.products[2:]],
                          ['MISSING','BROKEN','WRONG_MODEL'])
 
+    def test_runtime_tracking_precedes_simulated_ack_for_all_result_paths(self):
+        self.vision = SimulatedVision(results=('OK','NG','NG','NG','ERROR','TIMEOUT'))
+        self.feed(False)
+        events = []
+        original_begin = ProductTracking.begin_inspection
+        original_complete = ProductTracking.complete_inspection
+        original_inspect = self.vision.inspect
+
+        def begin(tracking):
+            events.append(('begin', tracking.state))
+            pending = original_begin(tracking)
+            events.append(('pending', pending.state))
+            return pending
+
+        def inspect(product_id):
+            events.append(('vision', product_id))
+            return original_inspect(product_id)
+
+        def complete(tracking, inspection):
+            events.append(('complete', tracking.state, inspection.sorted_to))
+            return original_complete(tracking, inspection)
+
+        def sort(inspection):
+            events.append(('sort', inspection.result, inspection.sorted_to))
+            return simulate_sorting(inspection)
+
+        tracked = []
+        with patch.object(ProductTracking, 'begin_inspection', begin), \
+             patch.object(ProductTracking, 'complete_inspection', complete), \
+             patch.object(self.vision, 'inspect', side_effect=inspect), \
+             patch('gateway.main.simulate_sorting', side_effect=sort):
+            for _ in range(6):
+                tracked.extend(process_frame(self.frame(True,True),self.vision))
+
+        self.assertEqual([item.state for item in tracked],
+                         ['NO_ACTION_REQUIRED','ACTION_PENDING','ACTION_PENDING',
+                          'ACTION_PENDING','EXCEPTION','EXCEPTION'])
+        self.assertEqual([item.inspection.result for item in tracked],
+                         ['OK','NG','NG','NG','ERROR','TIMEOUT'])
+        self.assertEqual([item.inspection.defect_type for item in tracked[1:4]],
+                         ['MISSING','BROKEN','WRONG_MODEL'])
+        self.assertTrue(all(item.inspection.sorted_to == 'UNKNOWN' for item in tracked))
+        for index in range(0, len(events), 5):
+            step = events[index:index + 5]
+            self.assertEqual([item[0] for item in step],
+                             ['begin','pending','vision','complete','sort'])
+            self.assertEqual((step[0][1],step[1][1],step[3][1],step[3][2],step[4][2]),
+                             ('CREATED','INSPECTION_PENDING','INSPECTION_PENDING','UNKNOWN','UNKNOWN'))
+        self.assertEqual([row[5] for row in self.db.products],
+                         ['OK','NG','NG','NG','UNKNOWN','UNKNOWN'])
+        self.assertTrue(all(not hasattr(item, 'target_bin') for item in tracked))
+
     def test_no_product_id_before_confirmed_run_or_without_event(self):
         with patch.object(product_manager,'generate_product_id',wraps=product_manager.generate_product_id) as ids:
             self.feed(True,True)  # No observed STOP->RUN yet.
@@ -239,10 +292,15 @@ class ProductLifecycleTests(unittest.TestCase):
             with self.assertRaises(OperationalError):
                 process_frame(frame,self.vision,cache)
         pid = next(iter(cache))
+        tracking, acknowledged = cache[pid]
+        self.assertEqual(tracking.state,'NO_ACTION_REQUIRED')
+        self.assertEqual(tracking.inspection.sorted_to,'UNKNOWN')
+        self.assertEqual(acknowledged.sorted_to,'OK')
         self.assertEqual(len(self.db.events),1)
         self.assertEqual(self.vision.count,1)
         self.assertEqual(snapshot(self.rid)['vision_status']['pending_count'],1)
-        process_frame(frame,self.vision,cache)
+        completed = process_frame(frame,self.vision,cache)
+        self.assertIs(completed[0],tracking)
         self.assertEqual(self.db.products[0][0],pid)
         self.assertEqual(self.vision.count,1)
         self.assertEqual(cache,{})
@@ -262,7 +320,10 @@ class ProductLifecycleTests(unittest.TestCase):
         self.feed(False)
         for exc,status in ((TimeoutError(),'TIMEOUT'),(RuntimeError(),'ERROR')):
             frame = self.frame(True,True)
-            process_frame(frame,Mock(inspect=Mock(side_effect=exc)))
+            completed = process_frame(frame,Mock(inspect=Mock(side_effect=exc)))
+            self.assertEqual(completed[0].state,'EXCEPTION')
+            self.assertEqual(completed[0].inspection.result,status)
+            self.assertEqual(completed[0].inspection.sorted_to,'UNKNOWN')
             self.assertEqual(self.db.products[-1][4:6],(status,'UNKNOWN'))
         frame = self.frame(True,True)
         wrong = Inspection(product_id='wrong',source='SIMULATION',result='OK',inspection_time=0)

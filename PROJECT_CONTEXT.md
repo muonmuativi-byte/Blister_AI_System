@@ -12,14 +12,23 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-P1B PRODUCT TRACKING STATE MACHINE (chưa commit)
+## Trạng thái mới nhất — SW-P1C TRACKING STATE SIMULATION PIPELINE INTEGRATION (chưa commit)
+
+- Bắt đầu từ HEAD sạch `351a1f0` (SW-P1B complete). Gateway simulation nay tạo `ProductTracking` cho từng durable pending Product ID, chuyển `CREATED` → `INSPECTION_PENDING` trước khi gọi Vision, rồi apply raw Inspection có `sorted_to=UNKNOWN` để ra `NO_ACTION_REQUIRED`, `ACTION_PENDING` hoặc `EXCEPTION`.
+- Chỉ sau khi process state hoàn tất, Gateway mới gọi `simulate_sorting()` và persist synthetic SIMULATION acknowledgement theo behavior cũ. Tracking không phụ thuộc `sorted_to`, không xác nhận exit/reject thật và không chứa target/bin.
+- Tracking state chỉ runtime/domain-only: cặp final tracking + acknowledged Inspection được giữ trong cache retry của cùng frame, không có global registry và bị xóa sau persistence thành công. Không durable qua process restart; schema hiện không có process-state field riêng nên không migration trong P1C.
+- Retry DB dùng lại cùng Product ID, tracking result và synthetic acknowledgement; không gọi Vision hoặc advance state lần hai. Product ID/source mismatch vẫn bị reject và durable event giữ pending.
+- Không Cycle ID, encoder/position/scaling, routing/bin, pick window, PLC/Vision handshake, REAL acknowledgement, frontend, hardware hoặc database schema change.
+- Focused product/tracking/regression/PLC/Vision **71/71 PASS**; full Python **158/158 PASS**; AST **PASS — 77 files**. JavaScript không required vì frontend unchanged.
+
+## Mốc — SW-P1B PRODUCT TRACKING STATE MACHINE (đã commit `351a1f0`)
 
 - Bắt đầu từ HEAD sạch `8086c41` (SW-P1A complete). Audit xác nhận durable lifecycle hiện chỉ ngầm có pending trigger (`product_events`) và terminal Inspection (`products`); chưa có explicit process/tracking state machine để mở rộng.
 - Thêm pure-domain `ProductTracking` với top-level frozen, chưa nối Gateway/database: `CREATED` → `INSPECTION_PENDING` → `NO_ACTION_REQUIRED` cho OK, `ACTION_PENDING` cho NG, hoặc `EXCEPTION` cho ERROR/TIMEOUT. `NO_ACTION_REQUIRED` không xác nhận product đã rời conveyor.
 - State chỉ mô tả software process stage. Product ID giữ nguyên; result/defect vẫn nằm trong `Inspection`. `ACTION_PENDING` không chứa target bin và không xác nhận sort. ERROR/TIMEOUT không biến thành NG.
 - Chỉ nhận raw Inspection có `sorted_to=UNKNOWN`. `simulate_sorting()` vẫn tạo synthetic SIMULATION acknowledgement bằng cách đổi `sorted_to`; acknowledgement này nằm ngoài P1B contract và không phải routing intent hoặc REAL machine feedback.
 - Transition cùng loại được idempotent: begin lại khi pending và complete lại bằng cùng Inspection trả cùng state; conflicting result, sai Product ID, skip pending, đi lùi hoặc đưa sort acknowledgement vào completion đều bị reject.
-- Không migration/persistence/runtime/frontend change; tracking-state persistence và simulation pipeline integration để SW-P1C. Không Cycle ID, encoder/position/scaling, target/pick window, handshake, REAL acknowledgement hoặc motion.
+- Không migration/persistence/runtime/frontend change trong P1B; simulation pipeline integration được thực hiện sau ở SW-P1C. Không Cycle ID, encoder/position/scaling, target/pick window, handshake, REAL acknowledgement hoặc motion.
 - Focused tracking/product/regression/PLC/Vision **70/70 PASS**; full Python **157/157 PASS**; AST **PASS — 77 files** và `git diff --check` **PASS**. JS không required.
 
 ## Mốc — SW-P1A PRODUCT / CYCLE IDENTITY CONTRACT (đã commit `8086c41`)
