@@ -1,10 +1,10 @@
 # Vision Hardware Contract
 
-**Phase:** SW-V1B — runtime source boundary; real integration deferred
-**Status:** NORMALIZED SOFTWARE CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
+**Phase:** SW-V1C — real-result and failure semantics; real integration deferred
+**Status:** NORMALIZED RESULT/METADATA CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
 **Updated:** 2026-09-28 (Asia/Saigon)
 
-This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A tightens the Python inspection contract only; it does not change the database schema, PLC program or vision job.
+This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A established the inspection taxonomy, SW-V1B added strict runtime source selection, and SW-V1C finalizes nullable metadata and failure semantics. These phases do not change the database schema, PLC program or vision job.
 
 ## 1. Current source contract
 
@@ -38,7 +38,7 @@ The Gateway resolves PLC and Vision source configuration independently, creates 
 | BROKEN | `NG` | `BROKEN` | Bin 2 |
 | WRONG_MODEL | `NG` | `WRONG_MODEL` | Bin 3 |
 
-`ERROR` and `TIMEOUT` are terminal inspection outcomes but are not defect classes and must not be converted to OK/NG. The actual error disposition, stop/retry/manual-review policy remains TBD and must be owned by reviewed PLC/machine logic.
+`ERROR` and `TIMEOUT` are terminal inspection outcomes but are not defect classes and must not be converted to OK/NG. Both keep `defect_type=null` and `sorted_to=UNKNOWN`. The actual error disposition, stop/retry/manual-review policy remains TBD and must be owned by reviewed PLC/machine logic.
 
 `WRONG_MODEL` means a different blister/product model is mixed into a line intended for one target model. It does not mean misalignment, bad pose, rotation or conveyor tracking error. The former `MISALIGNED` class is superseded and is not part of the current production taxonomy.
 
@@ -54,10 +54,10 @@ Field naming in current Python is lower snake case. The business labels below de
 | Timestamp | `timestamp`, optional and timezone-aware when present | Capture acquisition/result timestamp semantics and clock source |
 | Source | `source` | `REAL` only from validated adapter; otherwise UNKNOWN/NOT_AVAILABLE at boundary |
 | Result | `result` = OK/NG/ERROR/TIMEOUT | Keep terminal result separate from handshake flags |
-| Defect_Type | `defect_type` | Use controlled vocabulary; required for NG, null for OK |
+| Defect_Type | `defect_type` | Controlled vocabulary; required for NG, null for OK/ERROR/TIMEOUT |
 | Confidence | `confidence`, optional 0..1 | Record only if calibrated/meaningful; otherwise null |
 | Defect location / cavity | Not present | Optional normalized cavity/index/coordinates with coordinate system and units defined |
-| Inspection time | `inspection_time`, required nonnegative | Define start/end and unit; simulation value is not a machine benchmark |
+| Inspection time | `inspection_time`, optional nonnegative | Null means unavailable; measured `0.0` remains valid. Define start/end and unit before REAL integration |
 | Camera ID | `camera_id`, optional and null by default | Explicit configured real camera identity; no inherited simulation default |
 | Model/job version | `model_version`, optional and null by default | Explicit VisionPro job/model/version and controlled deployment revision |
 | Encoder/product position at trigger | Not present | Optional verified position/counter with unit, scaling and rollover metadata |
@@ -67,6 +67,12 @@ Field naming in current Python is lower snake case. The business labels below de
 A future contract may split inspection and sort acknowledgement into separate domain records. SW-V1A does not change that schema.
 
 The current `simulate_sorting()` helper produces an explicit simulation-only acknowledgement for test/runtime simulation. The `Inspection` returned directly by `SimulatedVision.inspect()` keeps `sorted_to=UNKNOWN`; classification alone is not evidence of physical sorting.
+
+Unknown optional metadata uses null: `confidence`, `inspection_time`, `camera_id`, `model_version` and `image_path`. Numeric zero is not a missing-value sentinel: measured `confidence=0.0` or `inspection_time=0.0` is preserved. Empty or whitespace-only identity/path strings are invalid because they falsely look like supplied metadata. The simulator may expose explicit simulator identity, but it does not fabricate a measured inspection duration.
+
+The current contract has no structured Vision error code/detail field. A future REAL adapter needs a reviewed diagnostic contract for `ERROR` and `TIMEOUT`; until then, do not overload `defect_type`, `camera_id`, or another business field with diagnostic prose.
+
+The old standalone `vision/vision_simulator.py` → `vision/vision_trigger.py` → `vision/vision_logger.py` utility is not imported by the Gateway and is not the normalized runtime adapter. It remains an OK/NG-only legacy/manual path and must not be reused as the REAL adapter or treated as evidence for ERROR/TIMEOUT handling.
 
 ## 4. Transient handshake contract
 
@@ -173,4 +179,4 @@ Before implementing the real adapter:
 9. add focused normalized-contract tests before hardware E2E;
 10. retain SimulatedVision for comparison and offline regression.
 
-SW-V1B adds only source selection and an unsupported-REAL guard. No runtime schema or REAL adapter implementation is authorized by this document.
+SW-V1B added source selection and an unsupported-REAL guard. SW-V1C makes unavailable Vision metadata explicit, preserves measured zero, and finalizes the separation between OK/NG classification, ERROR/TIMEOUT failure outcomes and sorting acknowledgement. JSONB already supports nullable metadata, so no schema migration is needed. No REAL adapter implementation is authorized by this document.

@@ -31,7 +31,7 @@ class Inspection(Model):
     sorted_to: Literal['OK','NG','UNKNOWN'] = 'UNKNOWN'
     defect_type: Literal['MISSING','BROKEN','WRONG_MODEL'] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
-    inspection_time: float = Field(ge=0)
+    inspection_time: float | None = Field(default=None, ge=0)
     camera_id: str | None = None
     model_version: str | None = None
     image_path: str | None = None
@@ -46,6 +46,9 @@ class Inspection(Model):
             raise ValueError('NG requires defect type')
         if self.result != 'NG' and self.defect_type:
             raise ValueError('Only NG can have a defect type')
+        if any(value is not None and not value.strip() for value in (
+                self.camera_id, self.model_version, self.image_path)):
+            raise ValueError('Unknown Vision metadata must be null, not an empty string')
         return self
 
 class Frame(Model):

@@ -1,6 +1,15 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-V1B Vision Runtime Source Selection & REAL-Mode Guard (chưa commit)
+## 2026-09-28 — SW-V1C Real Vision Result & Failure Semantics (chưa commit)
+
+- HEAD đầu lượt `986b807`, working tree clean. Audit interface → simulator/Gateway → Inspection → JSONB → API/SCADA/export; không gọi database/network/hardware.
+- Giữ bốn kết quả terminal tách biệt: OK không defect; NG bắt buộc MISSING/BROKEN/WRONG_MODEL; ERROR/TIMEOUT không defect, không NG và không xác nhận sort. Không phát hiện nhánh production ép non-OK thành NG.
+- `inspection_time` nay optional nonnegative. Unknown time/confidence/camera/model/image dùng null; measured zero vẫn hợp lệ. Metadata text rỗng/whitespace bị reject.
+- Simulator và Gateway exception fallback bỏ thời gian giả 0; inspection ban đầu vẫn `sorted_to=UNKNOWN`, còn `simulate_sorting()` chỉ là acknowledgement mô phỏng riêng.
+- JSONB/API/frontend/export hiện hành hỗ trợ null và phân biệt bốn result nên không migration/frontend change. Structured error code/detail vẫn là future REAL-adapter gap, không dùng `defect_type` thay thế.
+- Focused Vision/product 28/28 PASS; full Python 148/148 PASS; AST và `git diff --check` PASS. JS not required vì frontend unchanged.
+
+## 2026-09-28 — SW-V1B Vision Runtime Source Selection & REAL-Mode Guard (đã commit `986b807`)
 
 - HEAD đầu lượt `6ac8f07`, working tree clean. Reuse exact PLC factory/config style nhưng giữ `VisionSource` độc lập; không tạo global machine mode hoặc sửa PLC behavior.
 - Thêm `BLISTER_VISION_SOURCE=SIMULATION|REAL`: absent mặc định SIMULATION; invalid/rỗng/case sai là lỗi, không fallback. SIMULATION tạo normalized SimulatedVision; REAL fail fast rõ ràng và không trả simulator.

@@ -144,7 +144,7 @@ class ProductLifecycleTests(unittest.TestCase):
             self.assertEqual(product['collection_run_id'],self.rid)
             self.assertEqual(product['source'],'SIMULATION')
             self.assertEqual(product['result'],product['sorted_to'])
-            self.assertEqual(product['inspection_time'],0)
+            self.assertIsNone(product['inspection_time'])
         endpoints = {r.path:r.endpoint for r in monitoring.routes if hasattr(r,'endpoint')}
         production = endpoints['/production-summary'](machine_run_id=mid)
         vision = endpoints['/vision-summary'](machine_run_id=mid)

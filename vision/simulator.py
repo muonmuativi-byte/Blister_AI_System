@@ -23,7 +23,7 @@ class SimulatedVision(VisionInterface):
             self.ng_count += 1
         # Synthetic values and no image file: these are NOT measured performance/confidence.
         return Inspection(product_id=product_id, timestamp=datetime.now(timezone.utc), source='SIMULATION', result=status,
-                          defect_type=defect_type, confidence=None, inspection_time=0, sorted_to='UNKNOWN',
+                          defect_type=defect_type, confidence=None, inspection_time=None, sorted_to='UNKNOWN',
                           camera_id='SIMULATED_CAMERA', model_version='simulation-v2')
 
 

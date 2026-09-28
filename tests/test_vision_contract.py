@@ -41,11 +41,30 @@ class VisionContractTests(unittest.TestCase):
             Inspection(product_id='ng-without-defect', result='NG', inspection_time=0)
         for result in ('ERROR', 'TIMEOUT'):
             with self.subTest(result=result):
-                item = Inspection(product_id=f'product-{result.lower()}', result=result, inspection_time=0)
+                item = Inspection(product_id=f'product-{result.lower()}', result=result)
                 self.assertEqual((item.result, item.defect_type, item.sorted_to), (result, None, 'UNKNOWN'))
+                with self.assertRaises(ValidationError):
+                    Inspection(product_id=f'{result.lower()}-with-defect', result=result,
+                               defect_type='BROKEN')
+
+    def test_metadata_unknown_and_measured_zero_are_distinct(self):
+        unknown = Inspection(product_id='unknown-metadata', source='REAL', result='OK')
+        self.assertIsNone(unknown.confidence)
+        self.assertIsNone(unknown.inspection_time)
+        self.assertIsNone(unknown.camera_id)
+        self.assertIsNone(unknown.model_version)
+        self.assertIsNone(unknown.image_path)
+        measured_zero = Inspection(product_id='measured-zero', source='REAL', result='OK',
+                                   confidence=0.0, inspection_time=0.0)
+        self.assertEqual(measured_zero.confidence, 0.0)
+        self.assertEqual(measured_zero.inspection_time, 0.0)
+        for field in ('camera_id', 'model_version', 'image_path'):
+            for value in ('', '   '):
+                with self.subTest(field=field, value=value), self.assertRaises(ValidationError):
+                    Inspection(product_id=f'invalid-{field}', source='REAL', result='OK', **{field:value})
 
     def test_real_metadata_does_not_inherit_simulation_defaults(self):
-        result = Inspection(product_id='real-result', source='REAL', result='OK', inspection_time=1)
+        result = Inspection(product_id='real-result', source='REAL', result='OK')
         self.assertIsNone(result.camera_id)
         self.assertIsNone(result.model_version)
 
@@ -56,7 +75,18 @@ class VisionContractTests(unittest.TestCase):
         self.assertEqual(acknowledged.sorted_to, 'NG')
         self.assertEqual(inspected.sorted_to, 'UNKNOWN')
         with self.assertRaisesRegex(ValueError, 'SIMULATION'):
-            simulate_sorting(Inspection(product_id='real-sort', source='REAL', result='OK', inspection_time=1))
+            simulate_sorting(Inspection(product_id='real-sort', source='REAL', result='OK'))
+
+    def test_simulator_error_timeout_are_unclassified_and_unsorted(self):
+        vision = SimulatedVision(results=('ERROR', 'TIMEOUT'))
+        results = [vision.inspect('simulation-error'), vision.inspect('simulation-timeout')]
+        self.assertEqual([item.result for item in results], ['ERROR', 'TIMEOUT'])
+        for item in results:
+            self.assertIsNone(item.defect_type)
+            self.assertIsNone(item.inspection_time)
+            self.assertEqual(item.sorted_to, 'UNKNOWN')
+            self.assertEqual(simulate_sorting(item).sorted_to, 'UNKNOWN')
+            self.assertEqual(item.source, 'SIMULATION')
 
     def test_legacy_simulator_emits_only_canonical_defect_codes(self):
         for _ in range(100):

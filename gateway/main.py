@@ -40,9 +40,9 @@ def process_frame(frame, vision: VisionInterface, inspection_cache=None):
             try:
                 inspection = vision.inspect(pid)
             except TimeoutError:
-                inspection = Inspection(product_id=pid, source='SIMULATION', result='TIMEOUT', inspection_time=0)
+                inspection = Inspection(product_id=pid, source='SIMULATION', result='TIMEOUT')
             except RuntimeError:
-                inspection = Inspection(product_id=pid, source='SIMULATION', result='ERROR', inspection_time=0)
+                inspection = Inspection(product_id=pid, source='SIMULATION', result='ERROR')
             if inspection.product_id != pid or inspection.source != 'SIMULATION':
                 raise ValueError('Vision must preserve product ID and source')
             cache[pid] = simulate_sorting(inspection)

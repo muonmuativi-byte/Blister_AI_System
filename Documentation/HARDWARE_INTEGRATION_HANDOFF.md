@@ -1,11 +1,11 @@
 # Hardware Integration Handoff
 
 **Updated:** 2026-09-28 (Asia/Saigon)
-**Phase:** SW-H1C — PLC Runtime Source Selection & REAL-Mode Guard
+**Phase:** SW-V1C — Real Vision Result & Failure Semantics
 **Status:** SOFTWARE REFACTOR ONLY / NO MITSUBISHI DRIVER / NO HARDWARE ACCESS / NOT COMMISSIONED
-**Git state inspected:** `7856710` (`refactor: support unavailable plc telemetry`)
+**Git state inspected:** `986b807` (`refactor: add vision runtime source selection`)
 
-H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`. SW-H1C adds explicit PLC source selection and a fail-fast REAL guard. No Mitsubishi communication/driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
+H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`. SW-V1C finalizes normalized Vision result, nullable metadata and failure semantics before any REAL adapter. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
 
 Read these H0-HW documents before any physical work:
 
@@ -90,10 +90,10 @@ Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibili
 | `gateway/main.py` | Rejects non-SIMULATION triggers/results and uses synthetic `simulate_sorting()` | Correct guard for simulation, but not an implementation path for real inspection/sort acknowledgement |
 | `vision/interface.py` | `VisionInterface.inspect(product_id: str) -> Inspection` | Stronger than PLC contract; still lacks explicit trigger context/cycle ID and adapter health contract |
 | `vision/factory.py` | `BLISTER_VISION_SOURCE` resolves to SIMULATION/REAL independently of PLC; missing defaults SIMULATION; invalid/REAL fail without simulator fallback | VisionProAdapter/REAL acquisition remains unimplemented |
-| `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and canonical MISSING/BROKEN/WRONG_MODEL defects; synthetic sorting acknowledgement is an explicit separate helper | `inspection_time=0`, explicit simulation metadata and sort acknowledgement are simulation-only; no image or real performance evidence |
+| `vision/simulator.py` | Produces normalized OK/NG/ERROR/TIMEOUT and canonical MISSING/BROKEN/WRONG_MODEL defects; unknown inspection time is null; synthetic sorting acknowledgement is an explicit separate helper | Explicit simulation identity and sort acknowledgement are simulation-only; no image or real performance evidence |
 | `core/models.py` — `Machine` | All seven keys remain required; six live values may be null, while `connected` remains bool. Disconnected snapshots with known live values are rejected | `None` means UNKNOWN/UNAVAILABLE. Alarm remains compatible 0/1/None; no valid-looking zero/false is fabricated |
 | `core/models.py` — `Frame` | Timezone-aware timestamp, run/sequence, `Machine`, boolean `product_event` | Trigger is only boolean; no durable PLC cycle ID or encoder-at-trigger field |
-| `core/models.py` — `Inspection` | Result enum OK/NG/ERROR/TIMEOUT; NG requires MISSING/BROKEN/WRONG_MODEL; other results forbid a defect; source SIMULATION/REAL/UNKNOWN; camera/model metadata default null | No cavity/location or encoder trigger position; `sorted_to` is separate and is not proof of physical sorting without PLC/sorter feedback |
+| `core/models.py` — `Inspection` | Result enum OK/NG/ERROR/TIMEOUT; NG requires MISSING/BROKEN/WRONG_MODEL; OK/ERROR/TIMEOUT forbid a defect; optional confidence/time/camera/model/image use null when unknown and preserve numeric 0.0; `sorted_to` is separate | No structured error code/detail, cavity/location or encoder trigger position; sorting still requires PLC/sorter feedback |
 | `database/repository.py` | Validates normalized `Frame` and stores telemetry in JSONB; JSON null passes without replacing it with zero/false | Payload object is NOT NULL, but individual JSON values may be null; no schema migration is required |
 | `database/products.py` | Durable product trigger precedes terminal inspection; preserves source and rejects conflicting retry payload | Useful hardware boundary; result association still depends on robust product/cycle correlation supplied upstream |
 | `database/service.py` | Snapshot/API/AI return null normalized fields; alarm assessment stays UNKNOWN when RUN/speed/alarm input is unavailable | FRESH describes sample/transport freshness, not completeness, machine safety or NORMAL state |
@@ -108,14 +108,21 @@ SW-H1C introduces one validated PLC source key and a centralized adapter factory
 
 Focused Vision/config/V1A/PLC/product tests passed 33/33; full Python regression passed 146/146; AST passed. Frontend was unchanged, so JavaScript regression was not required.
 
+### SW-V1C Vision result and failure semantics
+
+The normalized contract now treats `OK` and `NG` as completed classifications, while `ERROR` and `TIMEOUT` are terminal failures without a defect class. ERROR/TIMEOUT remain visible, keep `defect_type=null` and `sorted_to=UNKNOWN`, and are never counted or routed as NG. New inspections begin with unknown sorting outcome; only the separate simulation helper can create simulated sorting acknowledgement.
+
+Unknown `confidence`, `inspection_time`, `camera_id`, `model_version` and `image_path` are null. Measured numeric `0.0` remains valid, while empty identity/path strings are rejected. SimulatedVision and Gateway failure fallback no longer fabricate `inspection_time=0`. Existing JSONB/API/SCADA/export paths already support null and distinguish all four result values, so no migration or frontend change is required. Focused Vision/product tests passed 28/28 and full Python regression passed 148/148.
+
 Remaining gaps:
 
 1. PLC and Vision source selection are explicit and independent, but the only functional adapter for each is SIMULATION. `process_frame()` is still simulation-only and future REAL/hybrid commissioning needs implemented adapters and reviewed orchestration.
 2. No MitsubishiPLC adapter, communication library/protocol, functional REAL runner or Device Map integration exists.
 3. `ProductEvent` is only the current trigger marker; verified Product/Cycle ID, encoder position, edge/retry semantics and hardware correlation remain future work.
 4. Adapter communication health and unavailable values are defined. PLC ladder heartbeat, diagnostic taxonomy and reconnect policy remain future work; never fabricate zero/false/NORMAL/READY.
-5. `Inspection` lacks optional defect location/cavity and encoder-at-trigger context.
+5. `Inspection` lacks a reviewed structured error code/detail for ERROR/TIMEOUT, optional defect location/cavity and encoder-at-trigger context. Diagnostic prose must not be placed in `defect_type`.
 6. Real sort acknowledgement must come from verified PLC/actuator feedback, never from vision classification or `Vision Done`.
+7. The standalone legacy `vision_simulator`/`vision_trigger`/`vision_logger` utility is outside the Gateway contract and supports only OK/NG; do not promote it into the REAL runtime path.
 
 ## 4. Normalized source and quality rules
 

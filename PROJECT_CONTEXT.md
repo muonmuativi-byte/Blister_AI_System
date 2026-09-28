@@ -12,7 +12,17 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-V1B VISION RUNTIME SOURCE SELECTION (chưa commit)
+## Trạng thái mới nhất — SW-V1C REAL VISION RESULT & FAILURE SEMANTICS (chưa commit)
+
+- Bắt đầu từ HEAD sạch `986b807` (SW-V1B đã commit). Audit toàn đường Vision interface/simulator/Gateway/domain/persistence/API/SCADA/export xác nhận bốn result đã được xử lý riêng: `OK`, `NG`, `ERROR`, `TIMEOUT`; không có nhánh production biến mọi non-OK thành NG.
+- Contract cuối: OK có `defect_type=null`; NG bắt buộc đúng một mã `MISSING`/`BROKEN`/`WRONG_MODEL`; ERROR/TIMEOUT có `defect_type=null`, không phải defect class và không được xem là sản phẩm đã phân loại thành NG.
+- `inspection_time` chuyển thành optional nonnegative. Không biết thời gian/confidence/camera/model/image thì dùng `None`; giá trị đo thật `0.0` vẫn được giữ. Chuỗi metadata rỗng/whitespace bị reject để không giả dạng dữ liệu đã biết.
+- `SimulatedVision` và fallback exception của Gateway không còn gán `inspection_time=0` giả; metadata nhận dạng simulator vẫn explicit và source luôn SIMULATION. Raw inspection luôn `sorted_to=UNKNOWN`; `simulate_sorting()` vẫn là bước simulation-only riêng, không phải physical acknowledgement.
+- JSONB hiện tại lưu được null nên không cần schema migration. API/SCADA/history/export đã phân biệt đủ bốn result và xử lý an toàn khi inspection time bị thiếu; frontend không đổi. Contract chưa có structured error code/detail cho ERROR/TIMEOUT; đây là gap của REAL adapter tương lai và không được nhét vào `defect_type`.
+- Focused Vision/product **28/28 PASS**; full Python **148/148 PASS**; AST và `git diff --check` **PASS**. Frontend không đổi nên JavaScript **NOT REQUIRED / NOT RUN**.
+- Không VisionProAdapter/Basler/REAL acquisition, hardware, camera/PLC address, handshake/Cycle ID/encoder, physical sort acknowledgement, database access/migration hoặc frontend change.
+
+## Mốc — SW-V1B VISION RUNTIME SOURCE SELECTION (đã commit `986b807`)
 
 - Bắt đầu từ HEAD sạch `6ac8f07` (SW-V1A đã commit). Thêm cấu hình độc lập `BLISTER_VISION_SOURCE`, chỉ chấp nhận chính xác `SIMULATION` hoặc `REAL`; key không tồn tại mặc định SIMULATION, còn rỗng/sai/case khác trả `VisionConfigurationError` và không fallback.
 - `vision/factory.py` tập trung `VisionSource`, config parsing và adapter creation. SIMULATION tạo normalized `SimulatedVision`; REAL fail fast vì adapter thật chưa implement/configure và không khởi tạo simulator thay thế.
