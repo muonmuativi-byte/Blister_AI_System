@@ -12,7 +12,17 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-P1A PRODUCT / CYCLE IDENTITY CONTRACT (chưa commit)
+## Trạng thái mới nhất — SW-P1B PRODUCT TRACKING STATE MACHINE (chưa commit)
+
+- Bắt đầu từ HEAD sạch `8086c41` (SW-P1A complete). Audit xác nhận durable lifecycle hiện chỉ ngầm có pending trigger (`product_events`) và terminal Inspection (`products`); chưa có explicit process/tracking state machine để mở rộng.
+- Thêm pure-domain `ProductTracking` với top-level frozen, chưa nối Gateway/database: `CREATED` → `INSPECTION_PENDING` → `NO_ACTION_REQUIRED` cho OK, `ACTION_PENDING` cho NG, hoặc `EXCEPTION` cho ERROR/TIMEOUT. `NO_ACTION_REQUIRED` không xác nhận product đã rời conveyor.
+- State chỉ mô tả software process stage. Product ID giữ nguyên; result/defect vẫn nằm trong `Inspection`. `ACTION_PENDING` không chứa target bin và không xác nhận sort. ERROR/TIMEOUT không biến thành NG.
+- Chỉ nhận raw Inspection có `sorted_to=UNKNOWN`. `simulate_sorting()` vẫn tạo synthetic SIMULATION acknowledgement bằng cách đổi `sorted_to`; acknowledgement này nằm ngoài P1B contract và không phải routing intent hoặc REAL machine feedback.
+- Transition cùng loại được idempotent: begin lại khi pending và complete lại bằng cùng Inspection trả cùng state; conflicting result, sai Product ID, skip pending, đi lùi hoặc đưa sort acknowledgement vào completion đều bị reject.
+- Không migration/persistence/runtime/frontend change; tracking-state persistence và simulation pipeline integration để SW-P1C. Không Cycle ID, encoder/position/scaling, target/pick window, handshake, REAL acknowledgement hoặc motion.
+- Focused tracking/product/regression/PLC/Vision **70/70 PASS**; full Python **157/157 PASS**; AST **PASS — 77 files** và `git diff --check` **PASS**. JS không required.
+
+## Mốc — SW-P1A PRODUCT / CYCLE IDENTITY CONTRACT (đã commit `8086c41`)
 
 - Bắt đầu từ HEAD sạch `6a0b2dd` (Vision software foundation đã complete). Audit trigger → Product ID → Vision → persistence → simulated sorting xác nhận Product ID hiện được tạo đúng một lần khi trigger sample hợp lệ được lưu trong active machine run.
 - Product ID là durable software/domain identity của một physical blister, hiện có dạng `BL` + UUID và được khóa bởi `blister.product_events.id`/`blister.products.id`. Cùng ID đi vào Vision, phải được Inspection trả lại nguyên vẹn và được dùng cho retry/idempotency; Vision/PLC adapter không được tự thay ID.

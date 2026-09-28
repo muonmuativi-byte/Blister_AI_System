@@ -1,12 +1,14 @@
 # Vision Hardware Contract
 
-**Phase:** SW-P1A — product/cycle identity contract; real integration deferred
+**Phase:** SW-P1B — product process-state contract; real integration deferred
 **Status:** NORMALIZED RESULT/METADATA CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
 **Updated:** 2026-09-28 (Asia/Saigon)
 
 This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A established the inspection taxonomy, SW-V1B added strict runtime source selection, and SW-V1C finalizes nullable metadata and failure semantics. These phases do not change the database schema, PLC program or vision job.
 
 SW-P1A confirms that Product ID is assigned outside Vision and remains the durable software identity of one physical blister. A future Trigger/Cycle ID is a separate machine correlation identity; neither value may be inferred from “the latest product,” and they must not be assumed identical.
+
+SW-P1B keeps process stage separate from Vision semantics: `NO_ACTION_REQUIRED` corresponds only to OK and does not prove physical conveyor exit, `ACTION_PENDING` corresponds to NG without proving any route or sort, and `EXCEPTION` carries ERROR/TIMEOUT through its Inspection. Defect codes remain Inspection data and never become tracking-state names.
 
 ## 1. Current source contract
 
@@ -69,6 +71,8 @@ Field naming in current Python is lower snake case. The business labels below de
 A future contract may split inspection and sort acknowledgement into separate domain records. SW-V1A does not change that schema.
 
 The current `simulate_sorting()` helper produces an explicit simulation-only acknowledgement for test/runtime simulation. The `Inspection` returned directly by `SimulatedVision.inspect()` keeps `sorted_to=UNKNOWN`; classification alone is not evidence of physical sorting.
+
+The SW-P1B state contract accepts only raw `sorted_to=UNKNOWN` Inspection objects. Synthetic acknowledgement from `simulate_sorting()` is deliberately outside the process-state transition and remains incompatible with future REAL acknowledgement until a reviewed sorter-feedback contract exists.
 
 Unknown optional metadata uses null: `confidence`, `inspection_time`, `camera_id`, `model_version` and `image_path`. Numeric zero is not a missing-value sentinel: measured `confidence=0.0` or `inspection_time=0.0` is preserved. Empty or whitespace-only identity/path strings are invalid because they falsely look like supplied metadata. The simulator may expose explicit simulator identity, but it does not fabricate a measured inspection duration.
 

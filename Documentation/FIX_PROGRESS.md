@@ -1,6 +1,14 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-28 — SW-P1A Product / Cycle Identity Contract (chưa commit)
+## 2026-09-28 — SW-P1B Product Tracking State Machine (chưa commit)
+
+- HEAD đầu lượt `8086c41`, working tree clean. Audit durable product event/Inspection/sorted_to/Gateway/history xác nhận chỉ có implicit pending/completed lifecycle; không có process-state model sẵn để mở rộng.
+- Thêm pure-domain `ProductTracking` với top-level frozen: CREATED → INSPECTION_PENDING → NO_ACTION_REQUIRED (OK), ACTION_PENDING (NG), EXCEPTION (ERROR/TIMEOUT). Result/defect không bị copy thành state; NO_ACTION_REQUIRED không phải xác nhận product đã rời conveyor.
+- Product ID phải giữ nguyên. Raw Inspection phải còn `sorted_to=UNKNOWN`; ACTION_PENDING không mang target bin và không phải physical completion. Same transition/result là no-op; mismatch/conflict/skip/backward/acknowledged input bị reject.
+- `simulate_sorting()` giữ nguyên là synthetic SIMULATION acknowledgement, nằm ngoài state-machine contract. Không runtime/database/frontend integration, migration, Cycle ID, encoder/scaling, pick window, PLC/Vision handshake hoặc motion.
+- Focused tracking/product/regression/PLC/Vision 70/70 PASS; full Python 157/157 PASS; AST PASS — 77 files và `git diff --check` PASS. JS not required.
+
+## 2026-09-28 — SW-P1A Product / Cycle Identity Contract (đã commit `8086c41`)
 
 - HEAD đầu lượt `6a0b2dd`, working tree clean. Audit ProductManager/ProductEvent/Gateway/product persistence/Vision/sorting/API consumers; không gọi database/network/hardware.
 - Giữ Product ID hiện tại (`BL` + UUID): tạo một lần trong durable trigger row, giữ nguyên qua Vision/Inspection/persistence và làm idempotency key. Primary/unique constraints và retry checks hiện tại đã đủ cho lifecycle mô phỏng, không migration.
