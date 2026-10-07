@@ -1,8 +1,8 @@
 # Vision Hardware Contract
 
-**Phase:** SW-SIM-MVP — simulation routing intent; real integration deferred
+**Phase:** SW-HW-SYNC-01 — HW-R02 contract reconciliation
 **Status:** NORMALIZED RESULT/METADATA CONTRACT + SOURCE GUARD / REAL ADAPTER NOT IMPLEMENTED / NOT COMMISSIONED
-**Updated:** 2026-09-29 (Asia/Saigon)
+**Updated:** 2026-10-05 (Asia/Saigon)
 
 This document defines the normalized boundary for the current simulator and a future VisionPro/Basler adapter. SW-V1A established the inspection taxonomy, SW-V1B added strict runtime source selection, and SW-V1C finalizes nullable metadata and failure semantics. These phases do not change the database schema, PLC program or vision job.
 
@@ -50,7 +50,7 @@ The Gateway resolves PLC and Vision source configuration independently, creates 
 
 Both map to routing intent `UNRESOLVED`; this does not choose a bin, reject action, stop command or other machine policy. PASS_THROUGH does not prove conveyor exit, and BIN intents do not prove arrival or successful sorting.
 
-`WRONG_MODEL` means a different blister/product model is mixed into a line intended for one target model. It does not mean misalignment, bad pose, rotation or conveyor tracking error. The former `MISALIGNED` class is superseded and is not part of the current production taxonomy.
+`WRONG_MODEL` means a different blister/product model is mixed into a line intended for one target model. It does not mean misalignment, bad pose, rotation or conveyor tracking error. The former `MISALIGNED` class is superseded and is not part of the current production taxonomy. Any HW-R02 entry that still uses `MISALIGNED` is **STALE CROSS-TEAM SEMANTIC / REQUIRES HARDWARE CHECKPOINT CORRECTION**; software and Web SCADA remain on OK/MISSING/BROKEN/WRONG_MODEL.
 
 The business meaning remains subject to VisionPro job labels, samples and acceptance criteria before real commissioning. New normalized writes enforce this vocabulary. Historical JSONB payloads or legacy records may still contain old free-text values; SW-V1A does not rewrite them.
 
@@ -99,6 +99,7 @@ Handshake state is transient control/coordination data, not durable inspection h
 | Vision Error Code | Diagnostic detail | None | Code list, unknown code and severity policy |
 | Current Product ID | Associates handshake with durable product | Method argument only | Encoding, lifetime and mismatch behavior |
 | Trigger Sequence / Cycle ID | Prevents duplicate/mis-associated results | None | Width, rollover, persistence, restart and retry semantics |
+| Defect Location | Optional cavity/coordinate for the correlated product | None | Coordinate system, unit, null behavior and VisionPro output mapping |
 
 Conceptual state flow:
 

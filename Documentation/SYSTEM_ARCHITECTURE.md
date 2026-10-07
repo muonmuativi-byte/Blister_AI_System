@@ -95,67 +95,27 @@ Final system architecture:
 
 # 3. Automation Layer
 
-
 ## PLC System
 
+Current hardware authority is checkpoint **HW-R02 (2026-10-05)**:
 
-Hardware:
+- Base: Mitsubishi Q33B.
+- Rack order: Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4.
+- Motion module: **QD75MH4 FINAL for HW-R02**.
+- XYZ amplifier: MR-J4W3-444B; conveyor amplifier: MR-J4-10B.
+- Axes: X=HF-KP23, Y=HG-KRO53B, Z=HG-KR13B, conveyor=HG-KR13.
 
+The exact Y model string comes from HW-R02 and must not be silently renamed. QD77MS4, Q03UDV, QD75D2N, HC-MFS13 and prior sample mappings are **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**.
 
-PLC:
+GX Works2 final I/O Assignment, PLC IP/communication settings and every physical X/Y/M/D address remain TBD/UNVERIFIED. Default module ranges are reference-only. The active semantic template is `PLC_DEVICE_MAP.md`.
 
-Mitsubishi Q03UDV
+PLC responsibilities:
 
+- conveyor and servo motion control;
+- machine sequence, sensor processing, interlocks and alarm handling;
+- realtime safety-related permissives and reviewed actuator commands.
 
-Motion:
-
-
-QD75D2N
-
-QD75MH4
-
-
-Servo:
-
-Mitsubishi HC-MFS13
-
-
-
-Software:
-
-GX Works2
-
-
-
-PLC Responsibilities:
-
-
-- Conveyor control
-
-- Servo positioning
-
-- Sorting mechanism
-
-- Sensor processing
-
-- Machine sequence control
-
-- Alarm handling
-
-
-
-Important rule:
-
-
-PLC remains responsible for:
-
-REAL-TIME CONTROL
-
-
-
-AI Agent must NOT directly control safety critical PLC operations.
-
-
+PLC remains the realtime authority. Web SCADA is supervisory, and the AI Agent must not directly control safety-critical PLC operations. No real PLC driver, write allowlist or hardware commissioning is complete.
 
 ---
 
@@ -186,13 +146,13 @@ Responsibilities:
 
 - Detect missing tablets
 
-- Detect wrong position
+- Detect broken blister/tablet conditions
 
-- Detect blister defects
+- Detect a different blister/product model on a single-model line
 
-- Classify OK / NG products
+- Classify canonical OK / MISSING / BROKEN / WRONG_MODEL outcomes
 
-- Calculate confidence
+- Report confidence and defect location only when available and verified
 
 
 
@@ -688,35 +648,19 @@ Simulation modules can be replaced by real hardware modules.
 
 # 13. Current Development Status
 
+Completed software foundation:
 
-Completed:
+- PostgreSQL/domain/backend/Web SCADA/Auth/Event/Alarm/History/reporting/email foundation.
+- PLCInterface and VisionInterface simulation boundaries.
+- unavailable/UNKNOWN telemetry semantics and PLC adapter health.
+- independent PLC/Vision SIMULATION/REAL source selection with unsupported REAL fail-fast.
+- canonical Inspection semantics, Product ID ownership, ProductTracking and RoutingIntent.
+- simulation tracking MVP at commit `b90d9c4`.
 
+Current physical integration status:
 
-[x] Database architecture
+- HW-R02 documentation reconciled; QD75MH4 is current motion authority.
+- Mitsubishi PLC, QD75MH4, servo system, VisionPro/camera and vacuum hardware are **NOT INTEGRATED / NOT COMMISSIONED**.
+- Physical addresses, PLC network/protocol, per-axis telemetry, vacuum/safety feedback, Vision handshake, encoder correlation and real sort acknowledgement remain future verified work.
 
-[x] Backend API
-
-[x] Gateway simulation
-
-
-
-Developing:
-
-
-Vision Analytics
-
-
-
-Future:
-
-
-[ ] Real PLC communication
-
-[ ] VisionPro integration
-
-[ ] Dashboard
-
-[ ] AI Agent
-
-[ ] Deployment
-
+No simulation parameter is evidence of real machine performance or safety.

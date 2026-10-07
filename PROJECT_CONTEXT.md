@@ -1,10 +1,10 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-09-29 (Asia/Saigon).
+Cập nhật: 2026-10-05 (Asia/Saigon).
 
-Last context reconciliation: 2026-09-23 (Asia/Saigon).
+Last context reconciliation: 2026-10-05 (Asia/Saigon).
 
-Context reconciled from Git state at: `da3d127`. Git/source must be re-verified before treating status statements as current.
+Context reconciled from Git state at: `b90d9c4`. Git/source must be re-verified before treating status statements as current.
 
 ## Project state authority
 
@@ -12,7 +12,18 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-SIM-MVP SIMULATION TRACKING MVP & SOFTWARE FREEZE (chưa commit)
+## Trạng thái mới nhất — SW-HW-SYNC-01 RECONCILE HARDWARE CHECKPOINT HW-R02 (chưa commit)
+
+- Đối chiếu Git/source tại HEAD `b90d9c4`; working tree sạch trước phase. Đây là audit hợp đồng/tài liệu, không truy cập phần cứng, không sửa runtime hoặc database.
+- Authority phần cứng hiện tại là HW-R02 ngày 2026-10-05: rack Q33B theo thứ tự Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4. `QD75MH4` là motion module final của revision này; `QD77MS4` là **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**.
+- Motion assignment current: X=`HF-KP23`, Y=`HG-KRO53B` (giữ nguyên exact checkpoint string), Z=`HG-KR13B`, conveyor=`HG-KR13`; XYZ amplifier=`MR-J4W3-444B`, conveyor amplifier=`MR-J4-10B`.
+- Mọi Mitsubishi X/Y/M/D address, PLC IP, datatype, units và scaling vẫn `TBD / UNVERIFIED`. Không coi range mặc định QY42P/QX42, `Y00` hoặc `X40` là mapping final; không có write allowlist hay Web SCADA command path được phê duyệt.
+- Vacuum concept: QY42P → relay K1 → 4V210-08 → vacuum generator → suction cup; semantic software là `VACUUM_CMD`, feedback là `VACUUM_OK`, future `BLOW_OFF_CMD`. Address/polarity/interlock/feedback wiring vẫn TBD.
+- Canonical Vision taxonomy giữ `OK/MISSING/BROKEN/WRONG_MODEL`; `WRONG_MODEL` là model vỉ/sản phẩm khác lẫn vào line một model. `MISALIGNED` trong HW-R02 là **STALE CROSS-TEAM SEMANTIC / REQUIRES HARDWARE CHECKPOINT CORRECTION**, không được đưa trở lại runtime.
+- Software foundation đã sẵn sàng ở mức contract/simulation: PLCInterface, FakePLC/future adapter boundary, nullable unavailable values, AdapterHealth, independent PLC/Vision source selection với REAL fail-fast, VisionInterface, inspection semantics, Product ID ownership, ProductTracking, RoutingIntent và simulation tracking MVP. Chưa có real PLC/Vision/hardware integration.
+- Runtime normalized model còn thiếu per-axis ready/position/speed/running/alarm, vacuum command/feedback, safety states, transient Vision handshake, defect location, real conveyor encoder, Cycle/Trigger correlation và real sort acknowledgement; không triển khai các field đó trong phase này.
+
+## Mốc — SW-SIM-MVP SIMULATION TRACKING MVP & SOFTWARE FREEZE (đã commit `b90d9c4`)
 
 - Bắt đầu từ HEAD sạch `0337b02` (SW-P1C complete). `ProductTracking` nay có `routing_intent` tách khỏi process state và `sorted_to`: OK → `PASS_THROUGH`; MISSING/BROKEN/WRONG_MODEL → `BIN_1`/`BIN_2`/`BIN_3`; ERROR/TIMEOUT → `UNRESOLVED`.
 - Runtime order được khóa bằng test: raw Inspection → process-state completion → routing intent → `simulate_sorting()` → persistence. PASS_THROUGH/bin chỉ là desired action, không phải xác nhận product đã rời conveyor/đến bin; UNRESOLVED không tự áp policy máy.
@@ -97,8 +108,8 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 - Bắt đầu từ HEAD sạch `15aca4d`. Chỉ tạo tài liệu thiết kế/pre-commissioning; không access PLC/camera, không thay đổi wiring, không cấp điện lưới, không force output, servo ON, motion, runtime, migration hoặc database.
 - Tạo `Documentation/ELECTRICAL_ARCHITECTURE.md`: kiến trúc logic 1 pha 220 VAC, các nhánh PLC/Q61P, 24 VDC, MR-J4W3, MR-J4-10B, PE/bonding, phân tách AC/control/I/O/motor/encoder/SSCNET/Ethernet/camera/safety. Không có terminal-level wiring hoặc rating bảo vệ tự đoán.
 - Tạo `Documentation/HARDWARE_BOM_STATUS.md`, `Documentation/WIRING_CHECKLIST.md`, `Documentation/COMMISSIONING_CHECKLIST.md`: mọi phần vật lý chưa chứng minh giữ TBD/UNVERIFIED/NOT VERIFIED; commissioning chia C0–C15 và không cho phép full speed.
-- Manual-backed: Q61P nhận 100–240 VAC và cấp 5 VDC nội bộ cho rack; QD77MS4 là 4-axis SSCNET III/H; MR-J4W3-444B/MR-J4-10B có dải nguồn 200–240 VAC; EKI-2728 dùng 12–48 VDC và không PoE. Mitsubishi Transition Handbook xác nhận HF-KP23 + MR-J4W3-444B được hỗ trợ khi software amplifier D0 hoặc mới hơn; revision trên amplifier thật vẫn TBD/not verified.
-- Motor assignment user-confirmed: X=HF-KP23, Y=HG-KR13, Z=HG-KR13B, conveyor=HG-KR13. Z motor/brake cable và SSCNET cable available; exact cable part numbers, Z ballscrew pitch/travel, conveyor pulley/gearbox/ratio và encoder scaling vẫn TBD. Không invent servo parameters.
+- Historical H0-HW note: QD77MS4 từng được ghi là 4-axis SSCNET III/H nhưng HW-R02 nay phân loại module này **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**. Các manual facts còn lại về Q61P, amplifier supply và EKI-2728 không phải final wiring evidence.
+- Historical H0-HW assignment từng ghi Y=HG-KR13; HW-R02 supersede bằng exact model string Y=HG-KRO53B. X=HF-KP23, Z=HG-KR13B và conveyor=HG-KR13; ballscrew/stroke/pulley/gearbox/ratio/scaling vẫn TBD. Không invent servo parameters.
 - H1 read-only PLC connection được hoãn cho tới khi minimum safe PLC-only wiring có evidence PASS cho C0–C4, device/network read scope được review và người dùng cho phép riêng.
 - Power/sensor update: 24 VDC PSU available, rated 5 A, exact model TBD; 5 VDC PSU available nhưng final requirement TBD/possibly not required. OPTEX FA FASTUS Z3D-100N available/model confirmed: diffuse-reflective, NPN, 10–30 VDC, ≤500 µs; intended inspection trigger, chưa có QX42 address/terminal/wiring.
 - Motion concept: X song song conveyor cho future flying pick, Y ngang conveyor tới fixed bins, Z vertical vacuum; MISSING→BIN 1, BROKEN→BIN 2, WRONG_MODEL→BIN 3, OK đi tiếp. H0-HW trước đây gọi class thứ tư là `MISALIGNED`; SW-V1A đã supersede nhãn đó. Đây là design concept, chưa mechanical/commissioning verified.
@@ -108,7 +119,7 @@ Context reconciled from Git state at: `da3d127`. Git/source must be re-verified 
 
 - H0-SW đã tạo/sanitize `Documentation/PLC_DEVICE_MAP.md`, `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` và `Documentation/VISION_HARDWARE_CONTRACT.md`; contract simulation-first, normalized domain, source/quality và H1–H12 roadmap được giữ nguyên.
 - Commit chỉ có 5 file tài liệu/context; không kết nối/ghi PLC, force output, servo ON, motion, cài driver, sửa runtime, migration hoặc truy cập database/hardware.
-- Hardware checkpoint tại thời điểm H0-SW còn ghi Y=TBD; H0-HW fact reconciliation sau đó xác nhận Y=HG-KR13 và điều kiện HF-KP23/MR-J4W3-444B là amplifier software D0 hoặc mới hơn. Hệ thống vẫn chưa wired/commissioned và not safe to run.
+- Hardware checkpoint tại thời điểm H0-SW còn ghi Y=TBD; historical H0-HW reconciliation từng ghi Y=HG-KR13, nay superseded bởi exact HW-R02 string Y=HG-KRO53B. Hệ thống vẫn chưa wired/commissioned và not safe to run.
 
 ## Mốc — PHASE C3 DEFERRED / OPTIONAL (đã ghi nhận tại commit `da3d127`)
 
@@ -318,9 +329,9 @@ Mốc xác minh: đọc code/tài liệu, kiểm tra cú pháp và tái hiện l
 - Người dùng yêu cầu duy trì context và quy tắc cộng tác trong dự án. Xem `AGENTS.md`.
 
 ## 2. Phần cứng và bối cảnh được bàn giao
-- Current H0-HW checkpoint: Mitsubishi Q33B, Q61P, Q04UDEHCPU, QD77MS4 (4-axis Simple Motion, SSCNET III/H), QX42 và QY42P; servo topology, available cables/PSUs và sensor xem `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` và `Documentation/HARDWARE_BOM_STATUS.md`.
-- Axis assignment hiện tại: X=HF-KP23, Y=HG-KR13, Z=HG-KR13B, conveyor=HG-KR13. Manual hỗ trợ HF-KP23/MR-J4W3-444B với software D0 trở lên; revision thật chưa verified. Hệ thống chưa wired/commissioned và không safe-to-run.
-- Q03UDV, QD75D2N, QD75MH4, HC-MFS13, IP cũ và mapping cũ là **LEGACY / UNVERIFIED / DO NOT USE FOR COMMISSIONING**. Active device map chỉ nằm trong `Documentation/PLC_DEVICE_MAP.md`; mọi address/protocol/IP hiện vẫn TBD.
+- Current HW-R02 checkpoint: Mitsubishi Q33B với rack order Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4. `QD75MH4` là motion module final cho revision này; servo topology và verification gaps xem `Documentation/HARDWARE_INTEGRATION_HANDOFF.md` và `Documentation/PLC_DEVICE_MAP.md`.
+- Axis assignment hiện tại: X=HF-KP23, Y=HG-KRO53B, Z=HG-KR13B, conveyor=HG-KR13; XYZ amplifier=MR-J4W3-444B và conveyor amplifier=MR-J4-10B. Hệ thống chưa wired/commissioned và không safe-to-run.
+- Q03UDV, QD75D2N, QD77MS4, HC-MFS13, IP cũ và mapping cũ là **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**. Active device map chỉ nằm trong `Documentation/PLC_DEVICE_MAP.md`; mọi address/protocol/IP hiện vẫn TBD/UNVERIFIED.
 - Chưa có Mitsubishi driver hoặc VisionPro/Basler adapter trong source. Không chọn MC Protocol/library/IP từ ví dụ lịch sử; phải xác minh ở H1 trước khi triển khai.
 - PLC giữ điều khiển thời gian thực/an toàn; AI chỉ hỗ trợ. Chưa có bằng chứng về năng suất hoặc độ chính xác trên máy thật.
 ## 3. Kiến trúc đang có trong code

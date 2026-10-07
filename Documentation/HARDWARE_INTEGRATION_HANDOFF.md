@@ -1,11 +1,11 @@
 # Hardware Integration Handoff
 
-**Updated:** 2026-09-29 (Asia/Saigon)
-**Phase:** SW-SIM-MVP — Simulation Tracking MVP & Software Freeze
+**Updated:** 2026-10-05 (Asia/Saigon)
+**Phase:** SW-HW-SYNC-01 — reconcile hardware checkpoint HW-R02
 **Status:** SOFTWARE REFACTOR ONLY / NO MITSUBISHI DRIVER / NO HARDWARE ACCESS / NOT COMMISSIONED
-**Git state inspected:** `0337b02` (`feat: integrate product tracking lifecycle`)
+**Git state inspected:** `b90d9c4` (`feat: complete simulation tracking mvp`)
 
-H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`; SW-P1A is complete at `8086c41`; SW-P1B is complete at `351a1f0`; SW-P1C is complete at `0337b02`. SW-SIM-MVP adds runtime-only routing intent and freezes hardware-independent tracking work. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
+H0-SW is complete at `15aca4d`; H0-HW is complete at `3add357`; SW-H1A is complete at `38a43d8`; SW-H1B is complete at `7856710`; SW-H1C is complete at `f291265`; SW-V1A is complete at `6ac8f07`; SW-V1B is complete at `986b807`; SW-V1C is complete at `6a0b2dd`; SW-P1A is complete at `8086c41`; SW-P1B is complete at `351a1f0`; SW-P1C is complete at `0337b02`; SW-SIM-MVP is complete at `b90d9c4` and freezes hardware-independent tracking work. HW-R02 is the current hardware documentation authority. No Mitsubishi/VisionPro communication or driver, functional REAL runner, Device Map consumption, PLC/camera connection, wiring change, mains energization, output force, servo enable, motion, dependency installation, database migration or hardware/database access was performed.
 
 Read these H0-HW documents before any physical work:
 
@@ -50,13 +50,14 @@ These models combine the H0-SW checkpoint and the H0-HW fact reconciliation supp
 | Base | Mitsubishi Q33B | Recorded; installation evidence TBD |
 | PLC power | Mitsubishi Q61P | Recorded; wiring/ratings TBD |
 | CPU | Mitsubishi Q04UDEHCPU | Recorded; active project/firmware/network TBD |
-| Motion | Mitsubishi QD77MS4 | 4-axis Simple Motion, SSCNET III/H; not commissioned |
-| Digital input | Mitsubishi QX42 | Wiring and terminal assignment TBD |
-| Digital output | Mitsubishi QY42P | Wiring and terminal assignment TBD; no force/output write approved |
+| Rack order | Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4 | Current HW-R02 order; slot/I/O assignment evidence remains TBD |
+| Motion | Mitsubishi QD75MH4 | **FINAL for HW-R02**; parameters, addresses and commissioning evidence TBD |
+| Digital input | Mitsubishi QX42 | Wiring and terminal/device assignment TBD/UNVERIFIED |
+| Digital output | Mitsubishi QY42P | Wiring and terminal/device assignment TBD/UNVERIFIED; no force/output write approved |
 | XYZ amplifier | Mitsubishi MR-J4W3-444B | Available; actual software revision TBD. HF-KP23 requires D0 or later |
 | Conveyor amplifier | Mitsubishi MR-J4-10B | Recorded; compatibility and parameters TBD |
 | X motor | Mitsubishi HF-KP23 | Available/user-confirmed; official transition handbook supports MR-J4W3-444B with software D0 or later; physical revision unverified |
-| Y motor | Mitsubishi HG-KR13 | User-confirmed assignment; physical nameplate/cable/commissioning unverified |
+| Y motor | Mitsubishi HG-KRO53B | Exact HW-R02 checkpoint string; do not silently rename; physical nameplate/cable/commissioning evidence TBD |
 | Z motor | Mitsubishi HG-KR13B | Motor and brake cable available; cable identity/brake design, ballscrew pitch and travel TBD |
 | Conveyor motor | Mitsubishi HG-KR13 | User-confirmed; pulley diameter and gear ratio TBD; gearbox likely present but unverified |
 | 24 VDC PSU | Exact model TBD | Available/user-confirmed: 24 VDC, rated 5 A; load adequacy and wiring unverified |
@@ -65,18 +66,20 @@ These models combine the H0-SW checkpoint and the H0-HW fact reconciliation supp
 | Motion cable | SSCNET III/H, exact part TBD | Available; part number/length/condition/station order unverified |
 
 ```text
-QD77MS4
+QD75MH4
   |
   +-- MR-J4W3-444B
   |     +-- X = HF-KP23
-  |     +-- Y = HG-KR13
+  |     +-- Y = HG-KRO53B
   |     +-- Z = HG-KR13B
   |
   +-- MR-J4-10B
         +-- Conveyor = HG-KR13
 ```
 
-Axis Y is user-confirmed as **HG-KR13**. HF-KP23/MR-J4W3-444B manual compatibility is supported only when the amplifier software is D0 or later; the installed revision remains TBD. The system is not wired or commissioned and must be treated as **not safe to run**.
+Axis Y is recorded exactly as **HG-KRO53B** in HW-R02. Do not normalize this string without newer evidence. QD77MS4 and the earlier Y=HG-KR13 assignment are **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**. The system is not wired or commissioned and must be treated as **not safe to run**.
+
+Vacuum hardware concept: `QY42P → relay K1 → 4V210-08 → vacuum generator → suction cup`. Software-facing command is `VACUUM_CMD`; feedback is `VACUUM_OK`; `BLOW_OFF_CMD` is future. Physical address, polarity, interlocks, pressure threshold and feedback wiring remain TBD/UNVERIFIED. No output write or Web SCADA command path is approved.
 
 ## 3. Current software contract verified from source
 
@@ -162,6 +165,22 @@ Remaining gaps:
 6. Real sort acknowledgement must come from verified PLC/actuator feedback, never from vision classification or `Vision Done`.
 7. The standalone legacy `vision_simulator`/`vision_trigger`/`vision_logger` utility is outside the Gateway contract and supports only OK/NG; do not promote it into the REAL runtime path.
 
+### HW-R02 normalized-contract gap audit
+
+The current software foundation already provides PLC/Vision adapter boundaries, unavailable-value semantics, adapter health, independent SIMULATION/REAL source selection with REAL fail-fast guards, canonical Inspection semantics, durable Product ID ownership, ProductTracking, RoutingIntent and the simulation tracking MVP.
+
+The current normalized runtime models still need future reviewed extension for:
+
+- per-axis X/Y/Z/Conveyor ready, position, speed, running and alarm;
+- vacuum command state and vacuum feedback state;
+- emergency-stop, safety-ready, servo-ready/alarm, air-pressure, FLS, RLS, DOG/home, STO and main-control-power states;
+- transient Vision trigger/busy/done/error correlation and defect location;
+- real conveyor encoder position and verified units/scaling;
+- independent Cycle/Trigger correlation; and
+- real sorter acknowledgement from PLC/actuator feedback.
+
+These are documented gaps only. The current aggregate `MachineSnapshot` fields must not be relabeled as verified per-axis or safety data, and unavailable input must remain `None`/`UNKNOWN`/`NOT_AVAILABLE`, never fabricated as zero, false, READY or NORMAL.
+
 ## 4. Normalized source and quality rules
 
 SCADA/API/domain values must carry source semantics:
@@ -178,15 +197,21 @@ SW-H1B completed the reviewed nullable model evolution without a schema migratio
 
 Use `PLC_DEVICE_MAP.md` as the only active map template. Before implementation, confirm:
 
-- physical model/nameplate and module slot order;
-- active GX Works project/revision and owner;
-- communication path, PLC/PC network configuration, protocol/library and reconnect behavior;
-- exact devices, datatype/signedness/width, byte/word order, scaling, units and rollover;
-- RUN/mode/safety/servo semantics and behavior during disconnect/restart;
-- product trigger edge, product/cycle ID, encoder position and retry/reset behavior;
-- heartbeat and quality rules;
-- alarm codebook and raise/clear/latch semantics;
-- read ownership and a separately reviewed command allowlist.
+- physical model/nameplate and final rack/slot evidence for HW-R02;
+- final GX Works2 I/O Assignment and active project/revision;
+- verified PLC IP/communication configuration, protocol/library and reconnect behavior;
+- final X/Y/M/D Device Map, datatype/signedness/width and byte/word order;
+- confirmed `VACUUM_CMD` and `VACUUM_OK` addresses, polarity, interlocks and feedback;
+- final FLS/RLS/DOG mapping and servo status/alarm mapping;
+- ballscrew leads, axis strokes, conveyor pulley diameter and conveyor scaling;
+- engineering units/scaling, limits and rollover;
+- final product trigger sensor and edge/debounce behavior;
+- final Vision trigger wiring and PLC/Vision handshake;
+- Product/Cycle ID, encoder position and retry/reset behavior;
+- heartbeat, quality and alarm raise/clear/latch semantics;
+- commissioning PASS/FAIL evidence.
+
+There is no approved write allowlist. Any future command design requires a separate safety/interlock review; this phase does not create one.
 
 No PLC write is approved in H0-SW, H0-HW, SW-H1A, SW-H1B or SW-H1C. Hardware H1 read-only access is postponed until the minimum safe PLC-only wiring has documented C0–C4 evidence and the user authorizes H1 separately.
 
@@ -214,7 +239,7 @@ Routing concept:
 - BROKEN: Bin 2.
 - WRONG_MODEL: Bin 3.
 
-`WRONG_MODEL` means a different blister/product model on the single-model line. The former `MISALIGNED` label is superseded; pose/alignment/tracking faults are not mapped to this class.
+`WRONG_MODEL` means a different blister/product model on the single-model line. HW-R02 entries using `MISALIGNED` are **STALE CROSS-TEAM SEMANTIC / REQUIRES HARDWARE CHECKPOINT CORRECTION**. `MISALIGNED` is not the current production taxonomy; pose/alignment/tracking faults are not mapped to `WRONG_MODEL`.
 
 User-confirmed final motion concept:
 

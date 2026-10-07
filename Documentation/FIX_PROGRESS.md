@@ -1,6 +1,16 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-09-29 — SW-SIM-MVP Simulation Tracking MVP & Software Freeze (chưa commit)
+## 2026-10-05 — SW-HW-SYNC-01 Reconcile Hardware Checkpoint HW-R02 (chưa commit)
+
+- Bắt đầu từ HEAD sạch `b90d9c4`; chỉ audit source và đồng bộ tài liệu, không sửa Python/JavaScript/SQL, không database migration/write và không access hardware.
+- Current rack authority: Q33B; Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4. QD75MH4 final cho HW-R02; QD77MS4 bị quarantine là **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**.
+- Current motion assignment: X=HF-KP23, Y=HG-KRO53B, Z=HG-KR13B, conveyor=HG-KR13; amplifiers MR-J4W3-444B và MR-J4-10B. Không chuẩn hóa lại model string `HG-KRO53B` khi chưa có evidence mới.
+- Device map giữ toàn bộ physical address/IP/datatype/unit/scaling ở TBD/UNVERIFIED. Đã thêm semantic groups cho per-axis motion, vacuum, Vision và safety/auxiliary nhưng không gán X/Y/M/D address, không thêm write allowlist hoặc machine command.
+- Vacuum concept được ghi QY42P → relay K1 → 4V210-08 → vacuum generator → suction cup; software semantics `VACUUM_CMD`, `VACUUM_OK`, future `BLOW_OFF_CMD`.
+- `MISALIGNED` trong checkpoint HW-R02 được ghi là **STALE CROSS-TEAM SEMANTIC / REQUIRES HARDWARE CHECKPOINT CORRECTION**. Software giữ OK/MISSING/BROKEN/WRONG_MODEL và routing PASS_THROUGH/BIN_1/BIN_2/BIN_3/UNRESOLVED.
+- Audit xác nhận software foundation hiện có nhưng normalized runtime models chưa có per-axis state, vacuum, safety, Vision handshake, defect location, real encoder, Cycle/Trigger correlation hoặc real sort acknowledgement. Các gap chỉ được ghi nhận, không implement.
+
+## 2026-09-29 — SW-SIM-MVP Simulation Tracking MVP & Software Freeze (đã commit `b90d9c4`)
 
 - HEAD đầu lượt `0337b02`, working tree clean. Audit xác nhận chưa có routing intent runtime; `sorted_to` là synthetic acknowledgement nên không được overload.
 - Thêm `routing_intent` riêng trong runtime-only `ProductTracking`: OK→PASS_THROUGH; MISSING→BIN_1; BROKEN→BIN_2; WRONG_MODEL→BIN_3; ERROR/TIMEOUT→UNRESOLVED. State vẫn là NO_ACTION_REQUIRED/ACTION_PENDING/EXCEPTION và defect vẫn thuộc Inspection.
@@ -94,8 +104,8 @@
 - Tạo `ELECTRICAL_ARCHITECTURE.md`: logical power tree 1 pha 220 VAC, PE/bonding, 24 V/5 V decision, motion SSCNET, Ethernet và cable-domain separation; không terminal/pin, protection rating hoặc conductor size tự đoán.
 - Tạo `HARDWARE_BOM_STATUS.md`: recorded equipment, cable/connector/manual/physical/commissioning status. `AVAILABLE` không đồng nghĩa physical/compatible/safe; mọi gap giữ TBD/UNVERIFIED/NOT VERIFIED.
 - Tạo `WIRING_CHECKLIST.md` và `COMMISSIONING_CHECKLIST.md`: physical checklist theo nhóm và stage C0–C15, tất cả ban đầu NOT VERIFIED/TBD; không full-speed authorization.
-- Manual review xác nhận giới hạn nêu trong architecture: Q61P 100–240 VAC và rack 5 VDC; QD77MS4 bốn trục SSCNET III/H; amplifier supply ranges; EKI-2728 12–48 VDC/no PoE. Không biến các facts thành final wiring design.
-- Final fact reconciliation: Mitsubishi Transition Handbook xác nhận HF-KP23 + MR-J4W3-444B được hỗ trợ khi software amplifier D0 hoặc mới hơn; actual revision vẫn TBD/not verified. Y=HG-KR13 user-confirmed. Z=HG-KR13B và brake cable available; SSCNET cable available; exact part numbers/physical wiring chưa verified.
+- Historical H0-HW review từng ghi QD77MS4 bốn trục SSCNET III/H; HW-R02 nay phân loại QD77MS4 là **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**. Manual review vẫn ghi Q61P 100–240 VAC và rack 5 VDC; amplifier supply ranges; EKI-2728 12–48 VDC/no PoE. Không biến các facts thành final wiring design.
+- Final fact reconciliation: Mitsubishi Transition Handbook xác nhận HF-KP23 + MR-J4W3-444B được hỗ trợ khi software amplifier D0 hoặc mới hơn; actual revision vẫn TBD/not verified. Y=HG-KR13 là historical H0-HW assignment, đã superseded bởi exact HW-R02 string Y=HG-KRO53B. Z=HG-KR13B và brake cable available; SSCNET cable available; exact part numbers/physical wiring chưa verified.
 - Power update: 24 VDC PSU available/rated 5 A nhưng exact model và load adequacy TBD; 5 VDC PSU available nhưng final requirement TBD/possibly not required.
 - Sensor update: OPTEX FA FASTUS Z3D-100N available/model confirmed, diffuse-reflective/NPN/10–30 VDC/≤500 µs, intended inspection trigger. Không gán QX address/terminal; cable type, QX42 common/polarity và wiring vẫn unverified.
 - Motion concept user-confirmed: X song song conveyor, Y ngang conveyor tới bins, Z vertical vacuum; BIN1=MISSING, BIN2=BROKEN, BIN3=WRONG_MODEL, OK đi tiếp. H0-HW từng ghi MISALIGNED; SW-V1A supersede nhãn cũ. Ballscrew pitch/travel, pulley, gearbox/ratio, encoder scaling và servo parameters vẫn TBD.
@@ -104,7 +114,7 @@
 ## 2026-09-26 — H0-SW Hardware Contract & Device Map Sanitation (đã commit `15aca4d`)
 
 - H0-SW đã commit 5 file tài liệu/context. Không PLC/camera connection, write/force/servo/motion, driver/library, runtime, migration hoặc database/hardware access.
-- H0-SW hardware checkpoint ban đầu còn ghi Y TBD và HF-KP23/MR-J4W3 là compatibility question; H0-HW reconciliation sau đó xác nhận Y=HG-KR13 và manual support có điều kiện D0-or-later. Chưa wired/commissioned, not safe to run.
+- H0-SW hardware checkpoint ban đầu còn ghi Y TBD và HF-KP23/MR-J4W3 là compatibility question; historical H0-HW reconciliation từng ghi Y=HG-KR13, nay superseded bởi HW-R02 Y=HG-KRO53B và manual support có điều kiện D0-or-later. Chưa wired/commissioned, not safe to run.
 - `PLC_DEVICE_MAP.md` là template commissioning, mọi device/type/scaling/read-write TBD, no write approved; legacy hardware/IP/mappings bị quarantine.
 - `HARDWARE_INTEGRATION_HANDOFF.md` ghi runtime gaps; `VISION_HARDWARE_CONTRACT.md` ghi normalized classification/handshake/encoder tracking và roadmap H1–H12.
 

@@ -1,127 +1,168 @@
 # PLC Device Map — Real Hardware Template
 
-**Phase:** H0-SW — documentation/contract preparation only
+**Phase:** SW-HW-SYNC-01 — HW-R02 documentation/contract audit only
 **Status:** NOT VERIFIED / NOT COMMISSIONED / NOT SAFE TO RUN
-**Updated:** 2026-09-26 (Asia/Saigon)
+**Updated:** 2026-10-05 (Asia/Saigon)
 
-> Đây là template thu thập và xác minh device map. Không có PLC device address hoặc lệnh ghi nào được phê duyệt trong tài liệu này. Mọi ô `TBD` phải được xác minh từ hardware label, GX Works project đang chạy, electrical drawing và test commissioning có kiểm soát.
+> Đây là semantic map template, không phải Mitsubishi physical Device Map. Mọi physical X/Y/M/D address, datatype, unit và scaling giữ `TBD / UNVERIFIED` cho tới khi được đối chiếu với GX Works2 I/O Assignment, electrical drawing và commissioning evidence. Không có PLC write nào được phê duyệt.
 
-## 1. Current hardware checkpoint
+## 1. Current hardware checkpoint — HW-R02
 
-Các model dưới đây được ghi nhận từ checkpoint H0-SW của người dùng; hệ thống chưa được đấu dây hoặc commissioning nên đây chưa phải bằng chứng vận hành.
-
-| Function | Recorded hardware | Status / notes |
+| Function | Current recorded hardware | Status / notes |
 | --- | --- | --- |
-| Base | Mitsubishi Q33B | Recorded; physical installation evidence TBD |
-| PLC power | Mitsubishi Q61P | Recorded; wiring/ratings TBD |
-| CPU | Mitsubishi Q04UDEHCPU | Recorded; firmware/project/communication settings TBD |
-| Motion | Mitsubishi QD77MS4 | 4-axis Simple Motion, SSCNET III/H; parameters and axis assignment not commissioned |
+| Base | Mitsubishi Q33B | Current HW-R02; installation evidence TBD |
+| PLC power | Mitsubishi Q61P | Current HW-R02; wiring/ratings TBD |
+| CPU | Mitsubishi Q04UDEHCPU | Current HW-R02; firmware/project/communication settings TBD |
+| Digital output | Mitsubishi QY42P | Terminal/wiring/device assignment TBD; no output forcing/write approved |
 | Digital input | Mitsubishi QX42 | Terminal/wiring/device assignment TBD |
-| Digital output | Mitsubishi QY42P | Terminal/wiring/device assignment TBD; no output is approved for forcing |
-| Multi-axis servo amplifier | Mitsubishi MR-J4W3-444B | Recorded; X/Y/Z assignment below requires manual/electrical verification |
-| Conveyor servo amplifier | Mitsubishi MR-J4-10B | Recorded; parameters and wiring TBD |
-| Axis X motor | Mitsubishi HF-KP23 | Recorded; **compatibility with MR-J4W3-444B must be verified from Mitsubishi manuals/nameplates before power or commissioning** |
-| Axis Y motor | **TBD — likely Mitsubishi HG-KR13** | Candidate only; do not treat as confirmed |
-| Axis Z motor | Mitsubishi HG-KR13B | Recorded; brake wiring/control and compatibility TBD |
-| Conveyor motor | Mitsubishi HG-KR13 | Recorded; compatibility, gearing and scaling TBD |
+| Motion | Mitsubishi QD75MH4 | **FINAL for HW-R02**; parameters, axis/device assignment and commissioning evidence TBD |
+| XYZ amplifier | Mitsubishi MR-J4W3-444B | Current assignment; electrical/parameter verification TBD |
+| Conveyor amplifier | Mitsubishi MR-J4-10B | Current assignment; electrical/parameter verification TBD |
+| Axis X motor | Mitsubishi HF-KP23 | Current assignment; physical nameplate/cable/commissioning evidence TBD |
+| Axis Y motor | Mitsubishi HG-KRO53B | Exact HW-R02 string; do not silently rename; physical evidence TBD |
+| Axis Z motor | Mitsubishi HG-KR13B | Current assignment; brake/wiring/commissioning evidence TBD |
+| Conveyor motor | Mitsubishi HG-KR13 | Current assignment; gearing/scaling/commissioning evidence TBD |
 
-### Motion topology checkpoint
+Rack order:
 
 ```text
-Mitsubishi QD77MS4
-  |
-  +-- Mitsubishi MR-J4W3-444B
-  |     +-- X = Mitsubishi HF-KP23
-  |     +-- Y = TBD, likely Mitsubishi HG-KR13
-  |     +-- Z = Mitsubishi HG-KR13B
-  |
-  +-- Mitsubishi MR-J4-10B
-        +-- Conveyor = Mitsubishi HG-KR13
+Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4
 ```
 
-Axis Y remains **TBD**. This topology is a recorded planning checkpoint, not proof of correct wiring, parameterization or safe operation.
+Motion assignment:
 
-## 2. Communication checkpoint
+```text
+QD75MH4
+  |
+  +-- MR-J4W3-444B
+  |     +-- X = HF-KP23
+  |     +-- Y = HG-KRO53B
+  |     +-- Z = HG-KR13B
+  |
+  +-- MR-J4-10B
+        +-- Conveyor = HG-KR13
+```
+
+The recorded topology is not proof of correct wiring, parameterization, compatibility or safe operation.
+
+## 2. Communication and physical-address checkpoint
 
 | Item | Current value |
 | --- | --- |
-| PLC communication method/module | TBD |
-| Protocol/library | TBD |
-| PLC IP/port | TBD |
-| Industrial PC NIC/IP/subnet | TBD |
-| GX Works project/version | TBD |
-| Byte/word order | TBD |
-| Reconnect/timeout policy | TBD |
-| Read polling rate | TBD |
+| GX Works2 final I/O Assignment | TBD / UNVERIFIED |
+| PLC communication method/module | TBD / UNVERIFIED |
+| Protocol/library | TBD / UNVERIFIED |
+| PLC IP/port | TBD / UNVERIFIED |
+| Industrial PC NIC/IP/subnet | TBD / UNVERIFIED |
+| X/Y/M/D devices | TBD / UNVERIFIED |
+| Datatype, signedness and width | TBD / UNVERIFIED |
+| Byte/word order | TBD / UNVERIFIED |
+| Units/scaling/rollover | TBD / UNVERIFIED |
+| Reconnect/timeout policy | TBD / UNVERIFIED |
+| Read polling rate | TBD / UNVERIFIED |
 | Write allowlist | **NONE APPROVED** |
 
-No previous IP address or protocol example is current configuration evidence.
+Possible default ranges for QY42P/QX42 are reference-only until the live GX Works2 I/O Assignment is verified. Labels such as `Y00` or `X40` are not final confirmed addresses and must not be placed in runtime configuration.
 
-## 3. Authority and safety rules
+## 3. Authority, unknown and safety rules
 
-- PLC owns realtime sequence, motion, interlock and safety.
-- QD77MS4/servo system owns motion execution according to reviewed PLC/motion logic.
-- Web SCADA is supervisory only and consumes normalized API/domain data.
-- AI is advisory and must not write PLC or issue machine motion.
-- Every future write requires a reviewed semantic command, explicit allowlist, role/policy, PLC interlock, acknowledgement and timeout behavior.
-- A row in this table does **not** grant permission to read or write it.
-- Missing device values remain `TBD`, `UNKNOWN` or `NOT_AVAILABLE`; they must not be replaced with `0`, `false`, `NORMAL` or `READY`.
+- PLC owns realtime sequence, motion, interlock and safety; QD75MH4/servo logic owns motion execution after reviewed commissioning.
+- Web SCADA consumes normalized API/domain data and has no approved machine-control path.
+- AI is advisory and must not write PLC or issue motion.
+- A row below does not grant permission to read or write a device.
+- Unconfirmed/unavailable does not mean `0`, `false`, `READY` or `NORMAL`; use `None`, `UNKNOWN` or `NOT_AVAILABLE` according to the software contract.
+- No command allowlist is created by HW-R02 documentation.
 
-## 4. Real device map template
+## 4. Semantic device map — all physical mappings TBD
 
-| Semantic Signal | PLC Device | Data Type | Read/Write | Unit | Scaling | Meaning | Safety Ownership | Verification Status | Verification Evidence / Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Machine Running | TBD | TBD | TBD; no write approved | TBD | TBD | Normalized machine running state | PLC sequence | TBD | Confirm semantics, transitions and behavior on disconnect |
-| Machine Mode | TBD | TBD | TBD; no write approved | TBD | TBD | AUTO/MANUAL/SETUP or actual mode vocabulary | PLC sequence/safety | TBD | Mode set and encoding must come from active PLC project |
-| Emergency/Safety State | TBD | TBD | TBD; no write approved | TBD | TBD | Safety chain/emergency state without inferring safe from missing data | Safety circuit/PLC | TBD | Confirm fail-safe polarity and source; SCADA is observation only |
-| Servo System Ready | TBD | TBD | TBD; no write approved | TBD | TBD | Aggregate ready/fault/unavailable state | PLC/motion/servo | TBD | Define whether all axes are included and distinguish unavailable |
-| Conveyor Position | TBD | TBD | TBD; no write approved | TBD | TBD | Conveyor encoder/current position | PLC/motion | TBD | Counter width, rollover, origin and physical unit TBD |
-| Conveyor Speed | TBD | TBD | TBD; no write approved | TBD | TBD | Actual conveyor speed | PLC/motion | TBD | Actual vs command, sign, unit and scaling TBD |
-| Product Trigger | TBD | TBD | TBD; no write approved | TBD | TBD | Edge/event indicating a new blister at inspection reference | PLC sequence/sensor | TBD | Edge polarity, debounce, hold and acknowledgement TBD |
-| Product Sequence / Cycle ID | TBD | TBD | TBD; no write approved | TBD | TBD | Correlation ID that survives retry and prevents duplicate products | PLC/Gateway contract | TBD | Width, rollover and reset behavior TBD |
-| Vision Ready | TBD | TBD | TBD; no write approved | TBD | TBD | Vision path able to accept a trigger | PLC/Vision boundary | TBD | Handshake direction and failure semantics TBD |
-| Vision Busy | TBD | TBD | TBD; no write approved | TBD | TBD | Vision processing in progress for correlated cycle | PLC/Vision boundary | TBD | Must correlate to cycle/product ID |
-| Vision Done | TBD | TBD | TBD; no write approved | TBD | TBD | Vision terminal response available | PLC/Vision boundary | TBD | Does not mean sorting succeeded |
-| Vision Error | TBD | TBD | TBD; no write approved | TBD | TBD | Vision handshake/inspection failed | PLC/Vision boundary | TBD | Define reset, timeout and terminal behavior |
-| Vision Error Code | TBD | TBD | TBD; no write approved | TBD | TBD | Diagnostic code for Vision Error | PLC/Vision boundary | TBD | Code list and unknown-code behavior TBD |
-| Vision Result/Class | TBD | TBD | TBD; no write approved | TBD | TBD | Normalized classification OK/MISSING/BROKEN/WRONG_MODEL or error state | Vision classification; PLC consumes reviewed result | TBD | WRONG_MODEL means a different product model; encoding and error/timeout separation TBD |
-| Vision Current Product ID | TBD | TBD | TBD; no write approved | TBD | TBD | Correlation identity for current trigger/result | PLC/Vision/Gateway contract | TBD | Encoding/length and lifecycle TBD |
-| Axis X Position | TBD | TBD | TBD; no write approved | TBD | TBD | Actual X position, not a motion command | PLC/motion | TBD | Feedback source, sign, unit, origin and scaling TBD |
-| Axis Y Position | TBD | TBD | TBD; no write approved | TBD | TBD | Actual Y position, not a motion command | PLC/motion | TBD | Axis Y hardware remains TBD |
-| Axis Z Position | TBD | TBD | TBD; no write approved | TBD | TBD | Actual Z position, not a motion command | PLC/motion | TBD | Brake/release and safe-height semantics TBD |
-| Vacuum ON Command | TBD | TBD | TBD; no write approved | TBD | TBD | Request to energize vacuum subject to PLC interlocks | PLC sequence/safety | TBD | Command ownership, permissives and reset TBD |
-| Vacuum OK Feedback | TBD | TBD | TBD; no write approved | TBD | TBD | Verified vacuum reached/maintained | PLC/sensor | TBD | Sensor type, polarity, threshold and timeout TBD |
-| Blow-off Command | TBD | TBD | TBD; no write approved | TBD | TBD | Request to release product subject to PLC interlocks | PLC sequence/safety | TBD | Command ownership, pulse/level semantics and feedback TBD |
-| Pick Request | TBD | TBD | TBD; no write approved | TBD | TBD | Request/queue item for a tracked defect pick | PLC sequence/motion | TBD | Must include correlation and pick window; not an immediate motion bit |
-| Pick Complete | TBD | TBD | TBD; no write approved | TBD | TBD | Confirmed terminal outcome of a pick cycle | PLC sequence/motion | TBD | Success/failure/cancel states and cycle ID TBD |
-| Target Bin | TBD | TBD | TBD; no write approved | TBD | TBD | Requested/confirmed destination bin for classified defect | PLC sequence | TBD | Encoding: MISSING/BROKEN/WRONG_MODEL bins must be reviewed |
-| Alarm Code | TBD | TBD | TBD; no write approved | TBD | TBD | Current/latched equipment diagnostic code | PLC/safety/drive owner | TBD | Codebook, severity, raise/clear and latch/reset behavior TBD |
-| Heartbeat | TBD | TBD | TBD; no write approved | TBD | TBD | Communication/liveness sequence with quality and age | PLC/Gateway contract | TBD | Direction, counter width, rollover, interval and timeout TBD |
+Every `PLC Device`, datatype, unit and scaling cell remains TBD until verified evidence exists.
 
-## 5. Verification evidence required per row
+| Semantic signal | PLC Device | Data Type | R/W | Unit / Scaling | Meaning / verification requirement |
+| --- | --- | --- | --- | --- | --- |
+| X_READY | TBD | TBD | TBD; no write approved | TBD | Axis X ready/available; polarity and fault behavior TBD |
+| Y_READY | TBD | TBD | TBD; no write approved | TBD | Axis Y ready/available; polarity and fault behavior TBD |
+| Z_READY | TBD | TBD | TBD; no write approved | TBD | Axis Z ready/available; polarity and fault behavior TBD |
+| CONVEYOR_READY | TBD | TBD | TBD; no write approved | TBD | Conveyor ready/available; polarity and fault behavior TBD |
+| X_POSITION | TBD | TBD | TBD; no write approved | TBD | Actual X position; origin/sign/scaling TBD |
+| Y_POSITION | TBD | TBD | TBD; no write approved | TBD | Actual Y position; origin/sign/scaling TBD |
+| Z_POSITION | TBD | TBD | TBD; no write approved | TBD | Actual Z position; origin/sign/scaling TBD |
+| CONVEYOR_POSITION | TBD | TBD | TBD; no write approved | TBD | Real conveyor encoder position; width/rollover/scaling TBD |
+| X_SPEED | TBD | TBD | TBD; no write approved | TBD | Actual X speed; unit/sign/source TBD |
+| Y_SPEED | TBD | TBD | TBD; no write approved | TBD | Actual Y speed; unit/sign/source TBD |
+| Z_SPEED | TBD | TBD | TBD; no write approved | TBD | Actual Z speed; unit/sign/source TBD |
+| CONVEYOR_SPEED | TBD | TBD | TBD; no write approved | TBD | Actual conveyor speed; unit/scaling TBD |
+| X_RUNNING | TBD | TBD | TBD; no write approved | TBD | Axis X running state; unavailable must remain unknown |
+| Y_RUNNING | TBD | TBD | TBD; no write approved | TBD | Axis Y running state; unavailable must remain unknown |
+| Z_RUNNING | TBD | TBD | TBD; no write approved | TBD | Axis Z running state; unavailable must remain unknown |
+| CONVEYOR_RUNNING | TBD | TBD | TBD; no write approved | TBD | Conveyor running state; unavailable must remain unknown |
+| X_ALARM | TBD | TBD | TBD; no write approved | TBD | Axis X alarm/status code; codebook/latch/reset TBD |
+| Y_ALARM | TBD | TBD | TBD; no write approved | TBD | Axis Y alarm/status code; codebook/latch/reset TBD |
+| Z_ALARM | TBD | TBD | TBD; no write approved | TBD | Axis Z alarm/status code; codebook/latch/reset TBD |
+| CONVEYOR_ALARM | TBD | TBD | TBD; no write approved | TBD | Conveyor alarm/status code; codebook/latch/reset TBD |
+| VACUUM_CMD | TBD | TBD | TBD; no write approved | TBD | Request to energize vacuum under PLC interlocks; no Web SCADA command approval |
+| VACUUM_OK | TBD | TBD | TBD; no write approved | TBD | Verified vacuum feedback; sensor/polarity/threshold/timeout TBD |
+| BLOW_OFF_CMD | TBD | TBD | TBD; no write approved | TBD | Future release command; behavior/interlocks TBD |
+| PRODUCT_DETECTED | TBD | TBD | TBD; no write approved | TBD | Product sensor state/edge; final sensor/wiring/debounce TBD |
+| VISION_TRIGGER | TBD | TBD | TBD; no write approved | TBD | Correlated trigger request; ownership/edge/ack TBD |
+| VISION_BUSY | TBD | TBD | TBD; no write approved | TBD | Vision processing in progress; correlation TBD |
+| VISION_DONE | TBD | TBD | TBD; no write approved | TBD | Terminal result available; not proof of sorting |
+| VISION_ERROR | TBD | TBD | TBD; no write approved | TBD | Vision handshake/acquisition failure; reset/code TBD |
+| PRODUCT_RESULT | TBD | TBD | TBD; no write approved | TBD | OK/MISSING/BROKEN/WRONG_MODEL or distinct ERROR/TIMEOUT encoding TBD |
+| CONFIDENCE | TBD | TBD | TBD; no write approved | TBD | Optional measured confidence; null when unavailable |
+| DEFECT_LOCATION | TBD | TBD | TBD; no write approved | TBD | Optional cavity/coordinate; coordinate system/unit TBD |
+| PRODUCT_ID | TBD | TBD | TBD; no write approved | TBD | Durable product identity transport/encoding TBD |
+| CYCLE_TRIGGER_ID | TBD | TBD | TBD; no write approved | TBD | Independent cycle correlation; width/rollover/restart TBD |
+| EMERGENCY_STOP_STATUS | TBD | TBD | TBD; no write approved | TBD | Observed safety status; safety circuit/PLC remains authority |
+| SAFETY_READY | TBD | TBD | TBD; no write approved | TBD | Reviewed aggregate safety readiness; never infer from missing data |
+| SERVO_READY | TBD | TBD | TBD; no write approved | TBD | Servo system/axis readiness semantics TBD |
+| SERVO_ALARM | TBD | TBD | TBD; no write approved | TBD | Servo diagnostic/alarm mapping TBD |
+| AIR_PRESSURE_OK | TBD | TBD | TBD; no write approved | TBD | Pneumatic pressure feedback; sensor/threshold/polarity TBD |
+| FLS | TBD | TBD | TBD; no write approved | TBD | Forward limit switch mapping/polarity TBD |
+| RLS | TBD | TBD | TBD; no write approved | TBD | Reverse limit switch mapping/polarity TBD |
+| DOG_HOME_STATUS | TBD | TBD | TBD; no write approved | TBD | DOG/home state and axis ownership TBD |
+| STO_STATE | TBD | TBD | TBD; no write approved | TBD | Observed STO state; safety ownership remains external/PLC |
+| MAIN_CONTROL_POWER_STATE | TBD | TBD | TBD; no write approved | TBD | Observed main control power state; source/polarity TBD |
+| MACHINE_RUNNING | TBD | TBD | TBD; no write approved | TBD | Normalized aggregate machine running state |
+| MACHINE_MODE | TBD | TBD | TBD; no write approved | TBD | Actual mode vocabulary/encoding from active PLC project |
+| SORT_ACKNOWLEDGEMENT | TBD | TBD | TBD; no write approved | TBD | Verified physical sort outcome; not Vision classification |
+| HEARTBEAT | TBD | TBD | TBD; no write approved | TBD | PLC/Gateway liveness with quality/age/rollover semantics TBD |
 
-A row may move from `TBD` only after recording:
+`VACUUM_OK` appears in both vacuum and safety/auxiliary discussions but represents one feedback semantic until the verified electrical/device map proves otherwise.
 
-1. hardware/electrical source and revision;
-2. GX Works symbol/device and active project revision;
-3. datatype, signedness, width, byte/word order;
-4. engineering unit, scaling, limits and rollover;
-5. read/write owner and any allowed command semantics;
-6. behavior at startup, disconnect, timeout, reset and PLC restart;
-7. witnessed read-only result first, then separately approved write/handshake test where applicable;
-8. reviewer/date in the Evidence / Notes column or linked commissioning record.
+## 5. Vacuum concept
 
-## 6. Legacy quarantine
+```text
+QY42P → relay K1 → 4V210-08 → vacuum generator → suction cup
+```
 
-The previous document contained `Q03UDV`, `QD75D2N`, `QD75MH4`, `HC-MFS13`, a historical PLC IP, and sample M/D mappings. They are classified:
+This is a hardware concept only. `VACUUM_CMD` and `VACUUM_OK` have no confirmed physical address. Relay coil/interface ratings, flyback/suppression, output common/polarity, valve voltage, pneumatic design, interlock and feedback remain TBD/UNVERIFIED.
 
-**LEGACY / UNVERIFIED / DO NOT USE FOR COMMISSIONING**
+## 6. Vision taxonomy reconciliation
 
-- They are not evidence for the current Q04UDEHCPU/QD77MS4 hardware checkpoint.
-- The old sample addresses have been removed from the active template to prevent accidental use.
-- Historical details remain recoverable from Git history only for traceability.
-- Do not copy the former IP, addresses, datatypes, units or scaling into configuration without independent verification.
+Canonical software/Web SCADA production taxonomy:
 
-## 7. Commissioning gate
+- OK → PASS_THROUGH
+- MISSING → BIN_1
+- BROKEN → BIN_2
+- WRONG_MODEL → BIN_3
+- ERROR/TIMEOUT → UNRESOLVED
 
-This map is not approved for implementation until critical rows have verified devices and evidence, the read-only path has passed H1–H4, and a separate H5 review approves any command allowlist. Full-speed operation is prohibited until the staged hardware roadmap and safety review are complete.
+`WRONG_MODEL` means a different blister/product model mixed into the single-model line. Any `MISALIGNED` entry in HW-R02 is **STALE CROSS-TEAM SEMANTIC / REQUIRES HARDWARE CHECKPOINT CORRECTION** and must not be implemented as the current production taxonomy.
+
+## 7. Verification evidence required
+
+A row may move from TBD only after recording the hardware/electrical source and revision, live GX Works2 project/device, datatype/width/order, units/scaling/limits, owner/direction, startup/disconnect/reset behavior, controlled read-only evidence and reviewer/date. Commissioning PASS/FAIL evidence is still required.
+
+Remaining hardware blockers include final GX Works2 I/O Assignment; verified PLC IP/communication; final X/Y/M/D map; VACUUM_CMD/VACUUM_OK; FLS/RLS/DOG; servo status/alarm; ballscrew leads; strokes; pulley diameter; conveyor scaling; units/scaling; final product trigger sensor; Vision trigger wiring/handshake; and commissioning evidence.
+
+## 8. Legacy quarantine
+
+`Q03UDV`, `QD75D2N`, `QD77MS4`, `HC-MFS13`, the previous Y=HG-KR13 axis assignment, historical IPs and sample device mappings are:
+
+**LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**
+
+They are not evidence for current HW-R02. Historical details remain in Git for traceability and must not be copied into configuration without independent verification.
+
+## 9. Commissioning gate
+
+This map is not approved for implementation until critical rows have verified evidence, the read-only path has passed staged review, and a separate safety review approves any future command contract. Full-speed operation remains prohibited until the hardware roadmap and safety review are complete.
