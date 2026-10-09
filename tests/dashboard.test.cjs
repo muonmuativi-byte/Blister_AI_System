@@ -25,8 +25,8 @@ function harness(initial={}) {
   remove(){}
  }
  const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
- const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],downloads:[],now:1000,...initial};
- const context={URL:{createObjectURL(){return 'blob:test';},revokeObjectURL(){}},URLSearchParams,AbortController,console,setInterval(){},setTimeout(){return 1;},clearTimeout(){},performance:{now:()=>h.now},
+ const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],downloads:[],sockets:[],timeouts:[],now:1000,...initial};
+ const context={Date:class extends Date {static now(){return h.wallNow ?? Date.parse('2026-09-10T09:00:00Z')+h.now-1000;}},URL:{createObjectURL(){return 'blob:test';},revokeObjectURL(){}},URLSearchParams,AbortController,console,setInterval(){},setTimeout(fn,delay){const item={fn,delay,active:true};h.timeouts.push(item);return item;},clearTimeout(item){if(item)item.active=false;},performance:{now:()=>h.now},
  document:{body:new Element(),getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();},createElementNS(){return new Element();}},
  fetch:async(url,options)=>{
   h.calls.push({url,options});
@@ -68,6 +68,16 @@ function harness(initial={}) {
   }
   throw new Error('Unexpected endpoint '+url);
  }};
+ if(h.withWebSocket){
+  context.location={protocol:h.protocol || 'https:',host:'scada.example'};
+  context.WebSocket=class {
+   constructor(url){this.url=url;this.readyState=0;this.closeCode=null;h.sockets.push(this);}
+   open(){this.readyState=1;this.onopen?.({});}
+   message(value){this.onmessage?.({data:typeof value==='string' ? value : JSON.stringify(value)});}
+   close(code=1000){this.readyState=3;this.closeCode=code;const handler=this.onclose;handler?.({code});}
+   serverClose(code=1006){this.close(code);}
+  };
+ }
  vm.createContext(context);vm.runInContext(source,context);
  return {state:h,e:elements,c:context};
 }
@@ -541,5 +551,87 @@ test('Excel expired session returns Login; late download cannot survive logout o
   if(mode==='logout')h.c.showLogin('logout');else {h.e['event-category'].value='SYSTEM';await h.c.applyEvents({preventDefault(){}});}
   resolve({ok:true,status:200,headers:{get:()=> 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'},blob:async()=>({})});await pending;
   assert.equal(h.state.downloads.length,0);
+ }
+});
+
+
+test('authenticated WebSocket uses wss and suppresses base REST polling while open',async()=>{
+ const h=harness({withWebSocket:true,runs:[]});await settle();await settle();
+ assert.equal(h.state.sockets.length,1);const socket=h.state.sockets[0];
+ assert.equal(socket.url,'wss://scada.example/ws/snapshot');socket.open();
+ const before=h.state.calls.filter(x=>x.url==='/snapshot').length;
+ await h.c.loadDashboard();
+ assert.equal(h.state.calls.filter(x=>x.url==='/snapshot').length,before);
+ const data=snapshot();data.as_of='2026-09-10T09:00:01Z';data.current_machine.sample.speed=777;
+ socket.message(data);await settle();await settle();
+ assert.equal(h.e['latest-speed'].textContent,'777');
+});
+
+test('WebSocket snapshot rejects out-of-order data',async()=>{
+ const h=harness({withWebSocket:true,runs:[]});await settle();await settle();const socket=h.state.sockets[0];socket.open();
+ const newer=snapshot();newer.as_of='2026-09-10T09:00:05Z';newer.current_machine.sample.speed=555;
+ socket.message(newer);await settle();await settle();
+ const older=snapshot();older.as_of='2026-09-10T09:00:04Z';older.current_machine.sample.speed=444;
+ socket.message(older);await settle();
+ assert.equal(h.e['latest-speed'].textContent,'555');
+});
+
+test('WebSocket close restores REST fallback and schedules bounded reconnect',async()=>{
+ const h=harness({withWebSocket:true,runs:[]});await settle();await settle();const socket=h.state.sockets[0];socket.open();
+ const before=h.state.calls.filter(x=>x.url==='/snapshot').length;
+ h.state.data={...snapshot(),as_of:'2026-09-10T09:00:02Z'};socket.serverClose();await settle();await settle();
+ assert.ok(h.state.calls.filter(x=>x.url==='/snapshot').length>before);
+ const retry=h.state.timeouts.find(x=>x.active && x.delay===1000);assert.ok(retry);retry.fn();
+ assert.equal(h.state.sockets.length,2);
+});
+
+test('logout closes WebSocket and does not reconnect it',async()=>{
+ const h=harness({withWebSocket:true,runs:[]});await settle();await settle();const socket=h.state.sockets[0];socket.open();
+ await h.c.logoutUser();await settle();
+ assert.equal(socket.closeCode,1000);assert.equal(h.e['login-panel'].hidden,false);
+ assert.equal(h.state.sockets.length,1);
+});
+
+test('malformed WebSocket payload is rejected without unsafe rendering',async()=>{
+ const h=harness({withWebSocket:true,runs:[]});await settle();await settle();const socket=h.state.sockets[0];socket.open();
+ socket.message('{not-json');await settle();
+ assert.equal(socket.closeCode,1008);
+ assert.equal(h.e['machine-state'].textContent,'RUN');
+});
+
+
+test('queued WebSocket snapshot ages from receipt even while scoped REST blocks rendering',async()=>{
+ const h=harness({withWebSocket:true});await settle();await settle();const socket=h.state.sockets[0];socket.open();
+ let release;h.state.pendingScoped=new Promise(resolve=>release=resolve);
+ const first=snapshot();first.as_of='2026-09-10T09:00:01Z';socket.message(first);await settle();
+ const queued=snapshot();queued.as_of='2026-09-10T09:00:02Z';socket.message(queued);
+ h.state.now+=10000;h.state.pendingScoped=null;
+ release({ok:true,status:200,json:async()=>({...first,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}})});
+ await settle();await settle();h.c.refreshMachineAge();
+ assert.equal(h.e['connection-status'].textContent,'STALE');
+ assert.equal(h.e['machine-state'].textContent,'UNKNOWN');
+ assert.equal(h.e['latest-speed'].textContent,'—');
+ assert.equal(h.e['prod-total'].textContent,'—');
+});
+
+test('old server as_of cannot become fresh on WebSocket arrival or REST fallback',async()=>{
+ for(const withWebSocket of [false,true]){
+  const h=harness({withWebSocket,runs:[]});await settle();await settle();
+  h.state.wallNow=Date.parse('2026-09-10T09:00:30Z');
+  const old=snapshot();old.as_of='2026-09-10T09:00:01Z';
+  if(withWebSocket){h.state.sockets[0].open();h.state.sockets[0].message(old);}else{h.state.data=old;await h.c.loadDashboard();}
+  await settle();h.c.refreshMachineAge();
+  assert.equal(h.e['connection-status'].textContent,'STALE');assert.equal(h.e['latest-speed'].textContent,'—');
+ }
+});
+
+
+test('silent WebSocket locally ages fresh data; explicit quality never becomes fresh',async()=>{
+ const h=harness({withWebSocket:true,runs:[]});await settle();await settle();const socket=h.state.sockets[0];socket.open();
+ socket.message(snapshot());await settle();h.state.now+=6000;h.c.refreshMachineAge();
+ assert.equal(h.e['connection-status'].textContent,'STALE');assert.equal(h.e['machine-state'].textContent,'UNKNOWN');
+ for(const status of ['STALE','DISCONNECTED','UNKNOWN']){
+  const data=snapshot();data.current_machine.status=status;socket.message(data);await settle();
+  assert.equal(h.e['connection-status'].textContent,status);assert.equal(h.e['latest-speed'].textContent,'—');
  }
 });

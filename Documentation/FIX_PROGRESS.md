@@ -1,6 +1,17 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-10-05 — SW-HW-SYNC-01 Reconcile Hardware Checkpoint HW-R02 (chưa commit)
+## 2026-10-09 — SW-REALTIME-01 Authenticated WebSocket Snapshot (chưa commit; lifecycle/freshness fix)
+
+- HEAD `b95140a`; phase ban đầu từ clean, lượt sửa giữ nguyên 7 file chưa commit, không reset/discard. Endpoint `/ws/snapshot` reuse `database.service.snapshot()` và cookie/session, exact Host/Origin, hai role đọc, recheck 5 giây, reject client command; không thay security/REST/domain contracts.
+- Kết quả 11 realtime/172 Python/58 JS PASS trước final review chưa bao phủ lifecycle/freshness blockers. Red regression bổ sung bắt được 2 reader khi disconnect/reconnect giữa read bị chặn, nhiều reader khi churn; app chưa sở hữu hub/shutdown; hai JS test hiển thị FRESH thay vì STALE. Các test này được chạy FAIL trên implementation cũ trước khi sửa.
+- Sửa hub từ global/lazy-cancel sang `app.state` do FastAPI lifespan start/stop. Chỉ một publisher ổn định, idle khi hết client, không cancel synchronous read khi unsubscribe. New subscriber dùng publisher cũ; tests blocked read + 20 reconnect cycles xác nhận peak reader = 1, không tăng publisher tasks. Startup không phụ thuộc PostgreSQL.
+- Shutdown ngừng subscribe/read mới, publish shutdown signal và release subscription, handler đóng socket 1001, join task con; send/close timeout 2 giây. Reader đang chạy được giữ/chờ hoàn tất, không bị bỏ lại. Sau grace 5 giây ghi warning rồi tiếp tục chờ; cancellation shutdown cũng chờ drain trước khi propagate. Không tuyên bố tổng shutdown bounded: Python không kill được thread và timeout kết nối 3 giây/statement 5 giây không phải deadline toàn snapshot. Test finite blocked-reader xác minh đóng socket trước khi read xong, không schedule read tiếp, cleanup xong sau release; cả cancellation path được kiểm tra.
+- Giữ cap 32 và queue replace-latest maxsize 1. Hai client chia sẻ một read; slow socket timeout giải phóng subscription. Lỗi read phát signal đóng transport, không gửi raw DB diagnostic. Không Redis/executor riêng hoặc infrastructure mới.
+- Frontend bắt monotonic receipt/wall time ngay khi message đến, queue giữ cả payload và receipt; không lấy T2 sau REST chờ làm timestamp mới. Cộng phần độ cũ `as_of` lúc nhận; base/scoped REST dùng mốc bảo thủ tương tự. Giữ source/null/status, ordering, bounded reconnect và fallback; queued/old/silent snapshot không bị làm mới giả. Phần age trước receipt phụ thuộc đồng bộ clock client/server; sau receipt dùng monotonic clock. Chưa thêm heartbeat watchdog cho socket OPEN nhưng im lặng.
+- Kiểm chứng sau sửa: focused realtime **19/19 PASS**; full Python **180/180 PASS**; full JS **61/61 PASS**; AST **79 files PASS**; JS syntax/diff check PASS. DB/network/service/hardware dùng doubles hoặc không gọi; không schema/migration, PLC/Vision runtime, machine commands hoặc dependency changes.
+- Publisher per app/worker, launcher một worker; multi-worker có một publisher mỗi worker. Local ws/HTTPS wss selection giữ nguyên. Cloudflare live WebSocket smoke **NOT TESTED**; không start tunnel. Chưa commit, dừng review.
+
+## 2026-10-05 — SW-HW-SYNC-01 Reconcile Hardware Checkpoint HW-R02 (đã commit `b95140a`)
 
 - Bắt đầu từ HEAD sạch `b90d9c4`; chỉ audit source và đồng bộ tài liệu, không sửa Python/JavaScript/SQL, không database migration/write và không access hardware.
 - Current rack authority: Q33B; Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4. QD75MH4 final cho HW-R02; QD77MS4 bị quarantine là **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**.

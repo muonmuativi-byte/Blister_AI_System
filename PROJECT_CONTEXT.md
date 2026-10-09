@@ -1,10 +1,10 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-10-05 (Asia/Saigon).
+Cập nhật: 2026-10-09 (Asia/Saigon).
 
-Last context reconciliation: 2026-10-05 (Asia/Saigon).
+Last context reconciliation: 2026-10-09 (Asia/Saigon).
 
-Context reconciled from Git state at: `b90d9c4`. Git/source must be re-verified before treating status statements as current.
+Context reconciled from Git state at: `b95140a`. Git/source must be re-verified before treating status statements as current.
 
 ## Project state authority
 
@@ -12,9 +12,20 @@ Context reconciled from Git state at: `b90d9c4`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-HW-SYNC-01 RECONCILE HARDWARE CHECKPOINT HW-R02 (chưa commit)
+## Trạng thái mới nhất — SW-REALTIME-01 AUTHENTICATED WEBSOCKET SNAPSHOT (chưa commit; lifecycle/freshness fix)
 
-- Đối chiếu Git/source tại HEAD `b90d9c4`; working tree sạch trước phase. Đây là audit hợp đồng/tài liệu, không truy cập phần cứng, không sửa runtime hoặc database.
+- Bắt đầu từ HEAD sạch `b95140a`; phase vẫn gồm đúng 7 file source/test/context. `/ws/snapshot` read-only dùng session cookie hiện có, exact Origin/Host, OBSERVER/MANAGER và recheck session 5 giây; không query-token authentication hoặc machine-write path.
+- Final review tìm thấy ba blocker trong implementation chưa commit: cancel coroutine bỏ lại synchronous snapshot thread và reconnect tạo reader chồng; hub global chưa thuộc app lifespan; timestamp freshness ghi sau khi message chờ REST. Regression mới chạy trên bản lỗi xác nhận overlap và hiển thị FRESH sai, trước khi sửa.
+- FastAPI lifespan nay sở hữu hub trong `app.state.snapshot_hub`. Một publisher ổn định, idle khi không có subscriber; unsubscribe không cancel reader. Reconnect dùng lại publisher, chờ read cũ xong trước read tiếp theo; startup không đọc DB. Test blocked-read/reconnect và 20 vòng churn đo peak concurrent reader = 1.
+- Shutdown ngừng nhận client/lập lịch read, báo socket đóng 1001, giải phóng subscriptions và chờ reader đang chạy; không phát snapshot sau khi shutdown bắt đầu. Sau grace 5 giây chưa xong thì log cảnh báo và tiếp tục giữ/chờ task, kể cả cancellation của shutdown. **Không có hard deadline cho toàn bộ shutdown**: Python không thể kill thread đồng bộ; DB connect/statement timeout hiện hữu không bảo đảm deadline toàn snapshot hoặc lỗi mạng bị treo. Không bỏ reader rồi khởi tạo replacement.
+- Queue replace-latest vẫn 1/client, cap 32, send/close timeout 2 giây. Snapshot dùng nguyên `database.service.snapshot()`, không aggregate/schema mới. Shared publisher per app/worker; nhiều uvicorn worker sẽ có nhiều publisher, launcher hiện một worker.
+- Frontend giữ `performance.now()` và wall clock ngay lúc message đến, mang receipt time theo queue; cộng độ cũ từ server `as_of` và giữ age/status server. REST base/scoped cũng dùng mốc bảo thủ, không làm mới freshness sau render. `as_of` cũ không rollback data; STALE/DISCONNECTED/UNKNOWN/null/SIMULATION giữ đúng semantics. Cần đồng hồ client/server đồng bộ để đo phần độ trễ trước receipt chính xác; thời gian chờ sau receipt dùng monotonic clock.
+- Reuse renderer, ws local/wss HTTPS, REST fallback, reconnect 1/2/5/10 giây, logout/unload cleanup; không duplicate base REST polling khi socket mở. Production detail vẫn dùng scoped REST. Silent socket làm dữ liệu đã render tự STALE, chưa có application heartbeat watchdog buộc socket im lặng reconnect. Cloudflare WebSocket live smoke **NOT TESTED**.
+- Sau sửa: focused realtime **19/19 PASS**, full Python **180/180 PASS**, JS **61/61 PASS**, AST **79 files PASS**, JS syntax và diff check PASS. Tests dùng doubles, không PostgreSQL/network/hardware thật; không migration/DB write, PLC/Vision runtime hay machine-command change. Dừng trước commit để review.
+
+## Mốc — SW-HW-SYNC-01 RECONCILE HARDWARE CHECKPOINT HW-R02 (đã commit `b95140a`)
+
+- Đối chiếu Git/source từ HEAD `b90d9c4`; kết quả đã commit tại `b95140a`. Đây là audit hợp đồng/tài liệu, không truy cập phần cứng, không sửa runtime hoặc database.
 - Authority phần cứng hiện tại là HW-R02 ngày 2026-10-05: rack Q33B theo thứ tự Q61P → Q04UDEHCPU → QY42P → QX42 → QD75MH4. `QD75MH4` là motion module final của revision này; `QD77MS4` là **LEGACY / SUPERSEDED / DO NOT USE FOR CURRENT COMMISSIONING**.
 - Motion assignment current: X=`HF-KP23`, Y=`HG-KRO53B` (giữ nguyên exact checkpoint string), Z=`HG-KR13B`, conveyor=`HG-KR13`; XYZ amplifier=`MR-J4W3-444B`, conveyor amplifier=`MR-J4-10B`.
 - Mọi Mitsubishi X/Y/M/D address, PLC IP, datatype, units và scaling vẫn `TBD / UNVERIFIED`. Không coi range mặc định QY42P/QX42, `Y00` hoặc `X40` là mapping final; không có write allowlist hay Web SCADA command path được phê duyệt.

@@ -6,6 +6,9 @@ let authUser = null, csrfToken = null, authGeneration = 0;
 let loginBusy = false, chatBusy = false, dashboardBusy = false, sessionBusy = false;
 let snapshotData = null, requestedAt = 0;
 let activeMachineRun = null, productionData = null, productionRequestedAt = 0;
+let realtimeSocket = null, realtimeConnected = false, realtimeRetryTimer = null, realtimeRetryStep = 0;
+let realtimeGeneration = 0, realtimeApplying = false, pendingRealtimeSnapshot = null, lastSnapshotAsOf = -Infinity;
+const realtimeRetryDelays = [1000, 2000, 5000, 10000];
 const pages = ['home','overview','production','vision','events','alarms','history'];
 function badge(id, value, tone = 'unknown') { text(id, value); byId(id).className = 'badge ' + tone; }
 function timeLabel(v) { return v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString('vi-VN') : 'UNKNOWN TIME'; }
@@ -200,47 +203,122 @@ function renderDetailPages(forcedQuality) {
         if (!Object.keys(distribution).length) defects.textContent='Chưa ghi nhận phân bố lỗi trong collection.';
     } else defects.textContent='Phân bố lỗi chưa khả dụng.';
 }
+function snapshotTimestamp(data) {
+    const value=Date.parse(data?.as_of);
+    return Number.isFinite(value) ? value : null;
+}
+function snapshotReceivedAt(data, receivedAt=performance.now(), wallTime=Date.now()) {
+    // Preserve server age at as_of, plus time already spent in transport.
+    // Monotonic receipt time then includes queue/render delays without renewal.
+    const asOf=snapshotTimestamp(data);
+    return receivedAt-(asOf===null ? 0 : Math.max(0,wallTime-asOf));
+}
+async function applyDashboardSnapshot(data, start, generation=authGeneration) {
+    if (!authUser || generation!==authGeneration || !data || typeof data!=='object') return false;
+    const timestamp=snapshotTimestamp(data);
+    if (timestamp===null || timestamp<lastSnapshotAsOf) return false;
+    lastSnapshotAsOf=timestamp;
+    if (snapshotData?.run?.id !== data.run?.id) { activeMachineRun=null; productionData=null; }
+    snapshotData=data; requestedAt=start;
+    text('machine-run','UNKNOWN');
+    renderSnapshot(data);
+    text('page-message','Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.');
+    if (!data.run?.id) return true;
+    try {
+        const runs=await requestJSON('/machine-runs?collection_run_id='+encodeURIComponent(data.run.id));
+        if (!authUser || generation!==authGeneration || snapshotData!==data) return true;
+        const active = Array.isArray(runs) ? runs.filter(r=>r.status==='ACTIVE' && r.collection_run_id===data.run.id) : [];
+        activeMachineRun = active.length===1 ? active[0] : null;
+        if (machineQuality(data.current_machine)==='FRESH') {
+            text('machine-run',active.length===1 ? active[0].id : active.length===0 && data.current_machine.running===false ? 'NONE — STOP' : 'UNKNOWN');
+        }
+        if (activeMachineRun && machineQuality(data.current_machine)==='FRESH' && data.current_machine.running===true) {
+            const mid=activeMachineRun.id;
+            const scopedStartedAt=performance.now();
+            const scoped=await requestJSON('/snapshot?run_id='+encodeURIComponent(data.run.id)+'&machine_run_id='+encodeURIComponent(mid));
+            if (!authUser || generation!==authGeneration || snapshotData!==data) return true;
+            if (scoped.run?.id!==data.run.id || scoped.product_scope?.machine_run_id!==mid ||
+                scoped.product_scope?.collection_run_id!==data.run.id) throw new Error('Phạm vi production không khớp.');
+            productionData=scoped; productionRequestedAt=Math.min(scopedStartedAt,snapshotReceivedAt(scoped));
+        } else productionData=null;
+        renderDetailPages();
+    } catch (error) {
+        if (authUser && generation===authGeneration && snapshotData===data) {
+            text('machine-run','UNKNOWN'); activeMachineRun=null; productionData=null; renderDetailPages();
+            text('prod-scope','Không xác nhận được phiên/snapshot: '+error.message);
+        }
+    }
+    return true;
+}
 async function loadDashboard() {
-    if (!authUser || dashboardBusy) return;
+    if (!authUser || dashboardBusy || realtimeConnected) return;
     dashboardBusy = true;
     const generation=authGeneration, start=performance.now();
     try {
         const data=await requestJSON('/snapshot');
-        if (!authUser || generation!==authGeneration) return;
-        if (snapshotData?.run?.id !== data.run?.id) { activeMachineRun=null; productionData=null; }
-        snapshotData=data; requestedAt=start;
-        text('machine-run','UNKNOWN');
-        renderSnapshot(data);
-        text('page-message','Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.');
-        if (data.run?.id) {
-            try {
-                const runs=await requestJSON('/machine-runs?collection_run_id='+encodeURIComponent(data.run.id));
-                const active = Array.isArray(runs) ? runs.filter(r=>r.status==='ACTIVE' && r.collection_run_id===data.run.id) : [];
-                activeMachineRun = active.length===1 ? active[0] : null;
-                if (authUser && generation===authGeneration && snapshotData===data && machineQuality(data.current_machine)==='FRESH') {
-                    text('machine-run',active.length===1 ? active[0].id : active.length===0 && data.current_machine.running===false ? 'NONE — STOP' : 'UNKNOWN');
-                }
-                if (activeMachineRun && machineQuality(data.current_machine)==='FRESH' && data.current_machine.running===true) {
-                    const mid=activeMachineRun.id;
-                    const scopedStartedAt=performance.now();
-                    const scoped=await requestJSON('/snapshot?run_id='+encodeURIComponent(data.run.id)+'&machine_run_id='+encodeURIComponent(mid));
-                    if (scoped.run?.id!==data.run.id || scoped.product_scope?.machine_run_id!==mid ||
-                        scoped.product_scope?.collection_run_id!==data.run.id) throw new Error('Phạm vi production không khớp.');
-                    productionData=scoped; productionRequestedAt=scopedStartedAt;
-                } else productionData=null;
-                renderDetailPages();
-            } catch (error) {
-                if (authUser && generation===authGeneration) {
-                    text('machine-run','UNKNOWN'); activeMachineRun=null; productionData=null; renderDetailPages();
-                    text('prod-scope','Không xác nhận được phiên/snapshot: '+error.message);
-                }
-            }
-        }
+        await applyDashboardSnapshot(data,Math.min(start,snapshotReceivedAt(data)),generation);
     } catch (error) {
-        if (generation!==authGeneration) return;
+        if (generation!==authGeneration || realtimeConnected) return;
         snapshotData=null; clearHome('API OFFLINE');
         text('page-message',error.message);
     } finally { dashboardBusy=false; }
+}
+function stopRealtime() {
+    realtimeGeneration++;
+    realtimeConnected=false; pendingRealtimeSnapshot=null; realtimeApplying=false; realtimeRetryStep=0;
+    if (realtimeRetryTimer!==null) { clearTimeout(realtimeRetryTimer); realtimeRetryTimer=null; }
+    const socket=realtimeSocket; realtimeSocket=null;
+    if (socket) {
+        socket.onopen=socket.onmessage=socket.onerror=socket.onclose=null;
+        try { socket.close(1000); } catch (_) {}
+    }
+}
+function scheduleRealtime(generation) {
+    if (!authUser || generation!==authGeneration || realtimeRetryTimer!==null) return;
+    const delay=realtimeRetryDelays[Math.min(realtimeRetryStep,realtimeRetryDelays.length-1)];
+    realtimeRetryStep=Math.min(realtimeRetryStep+1,realtimeRetryDelays.length-1);
+    realtimeRetryTimer=setTimeout(()=>{ realtimeRetryTimer=null; startRealtime(); },delay);
+}
+async function drainRealtime(generation) {
+    if (realtimeApplying) return;
+    realtimeApplying=true;
+    try {
+        while (pendingRealtimeSnapshot && authUser && generation===authGeneration) {
+            const {data,receivedAt}=pendingRealtimeSnapshot; pendingRealtimeSnapshot=null;
+            await applyDashboardSnapshot(data,receivedAt,generation);
+        }
+    } finally { realtimeApplying=false; }
+}
+function queueRealtime(data,generation,receivedAt,wallTime) {
+    if (!data || typeof data!=='object' || snapshotTimestamp(data)===null) return;
+    if (!pendingRealtimeSnapshot || snapshotTimestamp(data)>=snapshotTimestamp(pendingRealtimeSnapshot.data))
+        pendingRealtimeSnapshot={data,receivedAt:snapshotReceivedAt(data,receivedAt,wallTime)};
+    drainRealtime(generation);
+}
+function startRealtime() {
+    if (!authUser || realtimeSocket || typeof WebSocket!=='function' || !globalThis.location?.host) return;
+    const generation=authGeneration, transportGeneration=++realtimeGeneration;
+    const scheme=globalThis.location.protocol==='https:' ? 'wss:' : 'ws:';
+    const socket=new WebSocket(scheme+'//'+globalThis.location.host+'/ws/snapshot');
+    realtimeSocket=socket;
+    socket.onopen=()=>{
+        if (generation!==authGeneration || transportGeneration!==realtimeGeneration) return;
+        realtimeConnected=true; realtimeRetryStep=0;
+    };
+    socket.onmessage=event=>{
+        const receivedAt=performance.now(), wallTime=Date.now();
+        if (generation!==authGeneration || transportGeneration!==realtimeGeneration) return;
+        try { queueRealtime(JSON.parse(event.data),generation,receivedAt,wallTime); }
+        catch (_) { socket.close(1008); }
+    };
+    socket.onerror=()=>{ try { socket.close(); } catch (_) {} };
+    socket.onclose=()=>{
+        if (realtimeSocket===socket) realtimeSocket=null;
+        realtimeConnected=false;
+        if (authUser && generation===authGeneration && transportGeneration===realtimeGeneration) {
+            loadDashboard(); scheduleRealtime(generation);
+        }
+    };
 }
 async function requestJSON(path, options = {}, timeoutMs = 10000) {
     const generation = authGeneration;
@@ -304,7 +382,7 @@ async function askAI() {
 }
 
 function showLogin(message) {
-    authGeneration++; authUser=null; csrfToken=null; snapshotData=null;
+    authGeneration++; stopRealtime(); authUser=null; csrfToken=null; snapshotData=null; lastSnapshotAsOf=-Infinity;
     resetHistoryUI();
     byId('scada-shell').hidden=true; byId('login-panel').hidden=false;
     byId('ai-chat-window').replaceChildren(); byId('aiQuestion').value='';
@@ -317,7 +395,7 @@ function acceptSession(data) {
     const changed=authUser && (authUser.id!==data.user.id || authUser.role!==data.user.role);
     if(changed)resetHistoryUI();
     authUser=data.user; csrfToken=data.csrf_token;
-    syncHistoryRole();
+    syncHistoryRole(); startRealtime();
     if(changed)historyNavigate(historyPage);
     byId('login-panel').hidden=true; byId('scada-shell').hidden=false;
     text('auth-user',authUser.username); badge('auth-role',authUser.role,'info');
@@ -361,6 +439,7 @@ initHistoryUI();
 initRunHistory();
 initExports();
 restoreSession();
-setInterval(loadDashboard,2000);
+setInterval(()=>{ if(!realtimeConnected) loadDashboard(); },2000);
 setInterval(refreshMachineAge,500);
+globalThis.addEventListener?.('beforeunload',stopRealtime);
 setInterval(()=>{ if(authUser) restoreSession(); },30000);
