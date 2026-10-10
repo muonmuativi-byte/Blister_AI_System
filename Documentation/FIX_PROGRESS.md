@@ -1,6 +1,18 @@
 # Tiến độ sửa — các đợt 1 và 2
 
-## 2026-10-09 — SW-REALTIME-01 Authenticated WebSocket Snapshot (chưa commit; lifecycle/freshness fix)
+## 2026-10-10 — SW-MC-01 UDP MC read-only probe (OFFLINE COMPLETE; live chưa được duyệt)
+
+- Baseline `2c8144ad2527719cffe52c849b9e6a6db864c368`, working tree CLEAN; source xác nhận SIMULATION mặc định và REAL fail-fast. Git xác nhận WebSocket đã commit, sửa nhãn handoff cũ.
+- Trước chưa có UDP probe; nay thêm `scripts/mc_udp_probe.py` và `tests/test_mc_udp_probe.py`: stdlib-only, độc lập runtime, mặc định offline preview. Live cần đầy đủ evidence/approval, duy nhất một read `0401/0000`, 1/2 D words, timeout hữu hạn, không retry/poll hoặc API command/write.
+- Validate toàn frame/sender/end code/size; raw hex + signed/unsigned integer + scaling có evidence + GX expected match/mismatch. Frame valid/match không tự chứng minh hardware PASS. Unsupported datatype phải review riêng.
+- Đối chiếu official Mitsubishi SH-080811ENG-Y §5.1 và SH-080008-AB §5/Appendix 7; CPU bỏ qua monitoring timer nên dùng Python socket timeout. Không cài TCP-only library.
+- Ghi cấu hình ảnh do người dùng bàn giao vào device map: CPU `192.168.0.10:5040` DEC, Connection 2 UDP/MC/Binary, Start XY 0000H/0040H/0080H. Không nâng thành active/commissioned; D100 còn unverified, không có approved device.
+- Focused 21/21 PASS; full Python 201/201 PASS; AST 81 files PASS; CLI help/diff check PASS. Lần đầu 4 CLI tests lỗi Temp permission; thay filesystem temp bằng JSON mock, chạy lại toàn bộ PASS. Không hardware/DB/network thật trong tests; không chạy service/generator/migration. JS không required.
+- Live access NO, PLC writes NO, end code thật N/A; Gateway/PLCInterface/factory/settings/frontend/WebSocket/database/dependencies không đổi.
+- Final verify sau user review: source/tests giữ nguyên; tái sử dụng 21/201/81 PASS theo yêu cầu, chỉ chốt tài liệu. Phạm vi commit đúng 6 tệp SW-MC-01, message `feat: add read-only udp mc protocol probe` (tra hash trong Git log); không tag/push. Rà source xác nhận chỉ 0401/0000, offline mặc định, live cần operator approval/evidence, 1 request hữu hạn và đầy đủ sender/frame validation; không có hidden network khi import/tests.
+- Còn thiếu: current Ladder/HMI readback mapping và datatype/words/sign/order/scale/unit; GX Device Monitor value/timestamp; active MC setting và PC network evidence. Bước tiếp theo: review, bổ sung bằng chứng, trình cấu hình cụ thể và chờ approval riêng trước một bounded live read. Hướng dẫn/bằng chứng/giới hạn: `Documentation/MC_UDP_PROBE.md`.
+
+## 2026-10-09 — SW-REALTIME-01 Authenticated WebSocket Snapshot (đã commit `2c8144a`; lifecycle/freshness fix)
 
 - HEAD `b95140a`; phase ban đầu từ clean, lượt sửa giữ nguyên 7 file chưa commit, không reset/discard. Endpoint `/ws/snapshot` reuse `database.service.snapshot()` và cookie/session, exact Host/Origin, hai role đọc, recheck 5 giây, reject client command; không thay security/REST/domain contracts.
 - Kết quả 11 realtime/172 Python/58 JS PASS trước final review chưa bao phủ lifecycle/freshness blockers. Red regression bổ sung bắt được 2 reader khi disconnect/reconnect giữa read bị chặn, nhiều reader khi churn; app chưa sở hữu hub/shutdown; hai JS test hiển thị FRESH thay vì STALE. Các test này được chạy FAIL trên implementation cũ trước khi sửa.

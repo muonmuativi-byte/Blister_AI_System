@@ -1,10 +1,10 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-10-09 (Asia/Saigon).
+Cập nhật: 2026-10-10 (Asia/Saigon).
 
-Last context reconciliation: 2026-10-09 (Asia/Saigon).
+Last context reconciliation: 2026-10-10 (Asia/Saigon).
 
-Context reconciled from Git state at: `b95140a`. Git/source must be re-verified before treating status statements as current.
+Context reconciled from Git state at: `2c8144ad2527719cffe52c849b9e6a6db864c368`. Git/source must be re-verified before treating status statements as current.
 
 ## Project state authority
 
@@ -12,7 +12,17 @@ Context reconciled from Git state at: `b95140a`. Git/source must be re-verified 
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-REALTIME-01 AUTHENTICATED WEBSOCKET SNAPSHOT (chưa commit; lifecycle/freshness fix)
+## Trạng thái mới nhất — SW-MC-01 UDP MC READ-ONLY PROBE (OFFLINE COMPLETE; live chưa được duyệt)
+
+- HEAD đầu lượt `2c8144a`, working tree CLEAN. Đã audit code: SIMULATION mặc định, REAL fail-fast trước persistence; WebSocket phase trước đã commit tại HEAD, ghi chú chưa commit bên dưới là lịch sử lúc review.
+- Thêm `scripts/mc_udp_probe.py` độc lập stdlib, default offline preview; live yêu cầu evidence + approval, 1 request `0401/0000` qua UDP Binary 3E, D integer16/32 (1/2 words), timeout mặc định 3s mỗi socket operation, không retry/poll/write/generic command API. Kiểm tra sender/header/route/length/end code/payload; xuất raw + decoded + GX expected comparison, không tự đánh dấu hardware PASS.
+- Manual chính thức SH-080811ENG-Y §5.1 và SH-080008-AB §5/Appendix 7 đã đối chiếu. Built-in CPU bỏ qua monitoring timer, Python timeout là giới hạn chờ. Không dùng client TCP cho setting UDP.
+- Người dùng bàn giao ảnh GX: Q04UDEHCPU, `192.168.0.10:5040` DEC, Connection 2 UDP/MC/Binary; Start XY QY42P=0000H/QX42=0040H/QD75MH4=0080H. Chỉ xác nhận cấu hình trên ảnh theo người dùng; active PLC status chưa biết. Device map đã phân biệt hai mức evidence.
+- **Approved read device NO**: D100 chưa xác minh, thiếu Ladder/HMI mapping, datatype/word count/signedness/scaling và GX Device Monitor value/timestamp. Không có live request/end code thật; không xin approval gửi khi cấu hình còn thiếu. Bước tiếp theo: review rồi cung cấp evidence, trình cấu hình cụ thể và chờ explicit approval trước live.
+- Focused **21/21 PASS**, full Python **201/201 PASS**, AST **81 files PASS**, CLI help/diff check PASS; offline fixtures/mocks, không DB/hardware. 4 test CLI ban đầu vướng Temp permission, đã dùng JSON memory mock và chạy lại PASS. JS không required. Không Gateway/PLCInterface/factory/settings/.env/frontend/WebSocket/database/dependency change. Chi tiết: `Documentation/MC_UDP_PROBE.md`, `Documentation/FIX_PROGRESS.md`.
+- Final verify: người dùng đã review và yêu cầu commit đúng 6 tệp với message `feat: add read-only udp mc protocol probe`. Source/tests không đổi trong lượt chốt; tái sử dụng kết quả kiểm thử trên theo yêu cầu, chỉ cập nhật trạng thái tài liệu và kiểm tra diff/staged scope. Commit hash tra Git log theo message này; không tag/push/live access. Offline complete không phải hardware PASS. Bước tiếp theo: xác minh GX Works2 read device rồi xin approval riêng cho lần live read đầu tiên.
+
+## Mốc — SW-REALTIME-01 AUTHENTICATED WEBSOCKET SNAPSHOT (đã commit `2c8144a`; lifecycle/freshness fix)
 
 - Bắt đầu từ HEAD sạch `b95140a`; phase vẫn gồm đúng 7 file source/test/context. `/ws/snapshot` read-only dùng session cookie hiện có, exact Origin/Host, OBSERVER/MANAGER và recheck session 5 giây; không query-token authentication hoặc machine-write path.
 - Final review tìm thấy ba blocker trong implementation chưa commit: cancel coroutine bỏ lại synchronous snapshot thread và reconnect tạo reader chồng; hub global chưa thuộc app lifespan; timestamp freshness ghi sau khi message chờ REST. Regression mới chạy trên bản lỗi xác nhận overlap và hiển thị FRESH sai, trước khi sửa.

@@ -1,8 +1,8 @@
 # PLC Device Map — Real Hardware Template
 
-**Phase:** SW-HW-SYNC-01 — HW-R02 documentation/contract audit only
+**Phase:** SW-MC-01 — standalone read-only probe; runtime map chưa duyệt
 **Status:** NOT VERIFIED / NOT COMMISSIONED / NOT SAFE TO RUN
-**Updated:** 2026-10-05 (Asia/Saigon)
+**Updated:** 2026-10-10 (Asia/Saigon)
 
 > Đây là semantic map template, không phải Mitsubishi physical Device Map. Mọi physical X/Y/M/D address, datatype, unit và scaling giữ `TBD / UNVERIFIED` cho tới khi được đối chiếu với GX Works2 I/O Assignment, electrical drawing và commissioning evidence. Không có PLC write nào được phê duyệt.
 
@@ -49,10 +49,10 @@ The recorded topology is not proof of correct wiring, parameterization, compatib
 
 | Item | Current value |
 | --- | --- |
-| GX Works2 final I/O Assignment | TBD / UNVERIFIED |
-| PLC communication method/module | TBD / UNVERIFIED |
-| Protocol/library | TBD / UNVERIFIED |
-| PLC IP/port | TBD / UNVERIFIED |
+| GX Works2 I/O Assignment trên ảnh theo bàn giao SW-MC-01 | QY42P Start XY `0000H`; QX42 `0040H`; QD75MH4 `0080H`; active PLC status chưa xác minh |
+| PLC communication method/module | Q04UDEHCPU built-in Ethernet theo bàn giao; chưa communication test |
+| Protocol/library | Connection No. 2: UDP / MC Protocol / Binary trên ảnh theo người dùng; standalone stdlib socket probe, không runtime adapter |
+| PLC IP/port | `192.168.0.10:5040` DEC theo ảnh người dùng xác nhận; chưa xác minh active/response |
 | Industrial PC NIC/IP/subnet | TBD / UNVERIFIED |
 | X/Y/M/D devices | TBD / UNVERIFIED |
 | Datatype, signedness and width | TBD / UNVERIFIED |
@@ -63,6 +63,8 @@ The recorded topology is not proof of correct wiring, parameterization, compatib
 | Write allowlist | **NONE APPROVED** |
 
 Possible default ranges for QY42P/QX42 are reference-only until the live GX Works2 I/O Assignment is verified. Labels such as `Y00` or `X40` are not final confirmed addresses and must not be placed in runtime configuration.
+
+SW-MC-01 ghi nhận thông tin ảnh do người dùng bàn giao, không tự kiểm tra ảnh/PLC online. Start XY không chứng minh mapping semantic. D100 là ứng viên chưa xác minh, không read allowlist; datatype/word count/signedness/scaling/GX value và trạng thái Open Setting còn thiếu. Xem `MC_UDP_PROBE.md` cho manual evidence, offline validation và live gate. **Chưa truy cập PLC, chưa gửi/ghi lệnh, không đổi runtime SIMULATION.**
 
 ## 3. Authority, unknown and safety rules
 
