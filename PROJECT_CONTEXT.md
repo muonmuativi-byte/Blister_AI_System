@@ -1,10 +1,10 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-10-10 (Asia/Saigon).
+Cập nhật: 2026-10-12 (Asia/Saigon).
 
-Last context reconciliation: 2026-10-10 (Asia/Saigon).
+Last context reconciliation: 2026-10-12 (Asia/Saigon), final SW-MC-02 review.
 
-Context reconciled from Git state at: `2c8144ad2527719cffe52c849b9e6a6db864c368`. Git/source must be re-verified before treating status statements as current.
+Context reconciled from Git state at: `44f9e9dd6f6ee9c7f264a3bbd2ed44151fe4db8e`. Git/source must be re-verified before treating status statements as current.
 
 ## Project state authority
 
@@ -12,7 +12,51 @@ Context reconciled from Git state at: `2c8144ad2527719cffe52c849b9e6a6db864c368`
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — SW-MC-01 UDP MC READ-ONLY PROBE (OFFLINE COMPLETE; live chưa được duyệt)
+## Trạng thái mới nhất — SW-MC-02 reusable read-only adapter (FINAL REVIEW PASS)
+
+- Baseline HEAD `44f9e9dd6f6ee9c7f264a3bbd2ed44151fe4db8e`; context/FIX_PROGRESS đã dirty khi bắt đầu, giữ nguyên lịch sử và mọi thay đổi trước. Final review xác nhận đúng 9 tệp SW-MC-02, không thay đổi ngoài phạm vi. Commit chốt dùng message `feat: add reusable read-only mitsubishi mc udp reader`; hash/trạng thái thực tế xem Git log và báo cáo bàn giao. Không tag/push.
+- Người dùng bàn giao lần read thật thành công: Q04UDEHCPU `192.168.0.10:5040` UDP/Binary/3E/0401-0000, D100 uint16=833, end code 0000, frame valid và GX=833. Đây là **user-reported evidence**; không tự đọc lại hoặc sửa log WinError 10054 của lần trước thành PASS. Phase SW-MC-02 không hardware/network PLC access.
+- Tách config/framing/parser/UDP từ probe vào `gateway/plc/mc_udp.py`: `MCReadConfig`, `MCReadError`, `MitsubishiMCUDPReader(config).preview()/read_once()`. CLI import/reuse, giữ schema/offline default/evidence gate/exit codes; thêm request/sender/transport và error kind. Mỗi explicit read tối đa một send/receive, timeout hữu hạn, không retry/poll/write/generic command; constructor/import/preview không I/O. Config cố định một D scope, không default machine address; đọc 32-bit cần approval cả hai word. Evidence strings không tự xác minh hoặc tự tiêu thụ approval.
+- User observations `(D101=1,D100=833)/10=6636.9` và signed `(D105=-1,D104=-20)/10=-2.0` khớp giả thuyết 32-bit/0.1. Chưa có Ladder/HMI source, axis binding, đơn vị, update consistency; không xác nhận X/Y, không suy luận Z. Chi tiết: `Documentation/MC_UDP_ADAPTER.md`, `Documentation/PLC_DEVICE_MAP.md`.
+- PLCInterface/factory/Gateway/settings/FakePLC giữ nguyên: SIMULATION default, REAL fail-fast. Reader chỉ trả raw/transport, chưa phải normalized MitsubishiPLC. Không gán position/speed/counter/alarm, không nối telemetry thật vào simulation sorting acknowledgement. DB/frontend/WebSocket/Product Sensor/Ladder/parameters và `.runtime` không đổi.
+- Final review chạy lại offline MC **32/32 PASS** (21 cũ + 11 mới), full Python **212/212 PASS**, AST **83 files PASS**, diff check PASS. AST đối chiếu baseline xác nhận builder/parser/config validator không đổi thuật toán. Không đổi logic code/tests sau review; staged check phát hiện blank EOF ở module mới, đã bỏ và chạy lại focused/full/AST/staged check trước commit. Test doubles, không DB/PLC thật.
+- Authorization assessment: Reader không tự load hay gắn với consumed one-shot record; caller truyền config và mọi read đều kiểm tra evidence trước socket. Evidence là declaration, chưa tự enforce expiry/revocation/one-use. Monitoring tương lai cần approval mới theo phiên, endpoint/device range/datatype/tần suất/thời hạn/điều kiện dừng, tầng session kiểm tra quyền trước mỗi read. Tách transport/read spec khỏi diagnostic/GX comparison khi làm integration; không bypass gate, không triển khai polling ở đây. Chi tiết trong `Documentation/MC_UDP_ADAPTER.md`.
+- Bước tiếp: bổ sung current Ladder cross-reference/QD75 parameter/HMI binding trước Device Map; review authorization/normalized MitsubishiPLC ở phase riêng, giữ REAL disabled. Không live request mới được thực hiện hoặc tự cấp quyền.
+
+## Mốc trước — SW-MC-LIVE-01 EXECUTE FIRST REAL READ (TRANSPORT FAIL; không retry)
+
+- HEAD vẫn `44f9e9d`; giữ mọi thay đổi trước, không runtime source/DB/Gateway/frontend change hoặc commit. Người dùng đã explicit confirm máy đứng yên, safe test condition, không motion/JOG/HOME/ABS/GO, không người trong vùng nguy hiểm; operator báo active MC setting/network/Device Monitor PASS. Đây là operator declarations, không độc lập kiểm tra safety/parameter readback.
+- Theo yêu cầu mới, expected_raw=5904 được phép làm **tham chiếu lịch sử** từ ảnh GX user báo ngày 2026-10-10 ~17:04; không yêu cầu khớp số cũ để kết luận transport. Identity 1/0/raw_word, semantic UNKNOWN. Existing validator không đổi; require_live_evidence và offline preview PASS, D100/uint16/1 word/0401-0000/timeout3s/max1.
+- **Đã chạy đúng 1 live invocation**, tool-call window 2026-10-10 17:32:13–17:32:17 Asia/Saigon (không phải timestamp packet capture), 1 sendto attempt theo source, 0 retry. Request `50 00 00 ff ff 03 00 0c 00 10 00 01 04 00 00 64 00 00 a8 01 00` tới 192.168.0.10:5040.
+- Kết quả CLI exit 1, READ_FAILED: `UDP socket error: [WinError 10054] An existing connection was forcibly closed by the remote host`. Response hex/sender/end code/decoded D100 đều N/A; không có frame để validate. Transport FAIL cho lần thử; value comparison INCONCLUSIVE. Không timeout 3s. CLI không chỉ ra socket operation nào lỗi; không packet capture nên không kết luận nguyên nhân mạng hoặc packet đã tới PLC.
+- Full output/tool timing lưu `.runtime/mc_live_20261010_173213.json` ignored; config ghi approval đã dùng. **Không dùng lại approval này để tự retry.** PLC writes NO, device khác NO, lệnh máy NO. Bước tiếp chỉ là review lỗi/evidence; mọi lần live bổ sung cần phạm vi/yêu cầu mới. Không rerun regression vì source/tests không đổi.
+
+## Mốc — SW-MC-LIVE-01 FIRST REAL READ REQUEST (trước xác nhận safe condition)
+
+- HEAD vẫn `44f9e9d`, giữ mọi doc changes chưa commit. Yêu cầu mới tái xác nhận approval "Duyệt đọc D100 READ-ONLY", đúng 1 word uint16 tại 192.168.0.10:5040 UDP/Binary/3E 0401/0000, timeout 3s, không retry/đọc device khác. Approval chưa dùng, không xin lại.
+- Operator báo Open Setting/network/GX verification PASS. Config local ghi rõ nguồn operator report; không có chi tiết thời điểm/phương pháp parameter readback, không tự xác nhận đã đọc PLC. PC route evidence trước đó là Ethernet 192.168.0.20/24 on-link, không kiểm tra mạng/PLC thêm lượt này.
+- Người dùng báo ảnh GX mới ngày 2026-10-10 khoảng 17:04 local: D100=5904 decimal word. Chỉ ghi nhận từ nội dung bàn giao, không trực tiếp xem ảnh; giá trị có thể thay đổi. expected_raw vẫn null để chờ fresh value ngay trước read, không dùng lại 20. Semantic UNKNOWN, identity decoding giữ nguyên.
+- **Blockers:** chưa explicit confirmation về safe machine test condition; chưa có D100/time được xác nhận là immediate pre-read reference. Live JSON gate chưa đạt do expected_raw null. Không chạy --live, không PLC access/write, response/end code/transport/value cross-check đều NOT TESTED.
+- Offline preview config evidence mới exit 0: OFFLINE_PREVIEW, word_count=1/max_attempts=1; packet vẫn D100 `50 00 00 ff ff 03 00 0c 00 10 00 01 04 00 00 64 00 00 a8 01 00`, không gửi. Chỉ config ignored/context/FIX_PROGRESS cập nhật; source/runtime/DB giữ nguyên, không commit. Bước tiếp: operator xác nhận safe condition và cung cấp fresh GX D100/time; kiểm tra lại điều kiện rồi mới dùng approval một lần.
+
+## Mốc — SW-MC-LIVE-01 FINAL EVIDENCE (trước báo cáo GX 17:04)
+
+- HEAD giữ `44f9e9d`; đầu lượt đã có context/FIX_PROGRESS chưa commit và config ignored, giữ nguyên các thay đổi đó. Người dùng explicit approve ngày 2026-10-10 trong ChatGPT MC workflow: đúng 1 request UDP/Binary/3E `0401/0000` tới Q04UDEHCPU `192.168.0.10:5040`, chỉ D100/uint16/1 word. Approval chưa sử dụng; preparation step vẫn cấm execute live.
+- Cập nhật `.runtime/mc_read_approved.json`: ghi approval thật và raw read scope (semantic UNKNOWN, identity 1/0/raw_word); thay expected_raw=20 cũ bằng null vì chưa có fresh GX reference. GX/active-setting evidence giữ rỗng; không tạo bằng chứng giả. Network/safe-state không có field trong schema hiện tại; theo dõi checklist bên ngoài.
+- Read-only local Windows `ipconfig`/`route print -4` xác nhận Ethernet 2=`192.168.0.20`, mask=`255.255.255.0`, route `192.168.0.0/24` on-link qua `192.168.0.20`. **C PC local route PASS**, không xác nhận PLC reachability/MC service; không ping/scan/PLC request.
+- A approval PASS; B active Open Setting PENDING; C local route PASS; D fresh GX D100 decimal word/timestamp PENDING; E approved safe test condition PENDING; F live config PENDING (expected_raw null, GX/active evidence rỗng). Chưa có giá trị GX mới nhất hoặc end code thật.
+- Offline preview trên config mới exit 0, OFFLINE_PREVIEW, word_count=1/max_attempts=1; request vẫn `50 00 00 ff ff 03 00 0c 00 10 00 01 04 00 00 64 00 00 a8 01 00`, không gửi. Bước tiếp: bổ sung B/D/E thật, cập nhật config và preview lại; không xin lại approval cho cùng phạm vi, không live trong preparation này. Source/tests/Gateway/DB/frontend không đổi; không commit.
+
+## Mốc chuẩn bị ban đầu — SW-MC-LIVE-01 (trước khi nhận approval)
+
+- Baseline HEAD `44f9e9d`, working tree ban đầu CLEAN. SW-MC-01 đã commit; lượt này chỉ chuẩn bị cấu hình/checklist, không commit hoặc truy cập PLC.
+- Tạo `.runtime/mc_read_approved.json` (Git ignored): `192.168.0.10:5040`, D100, `uint16`=1 word, timeout 3s, expected_raw=20 từ ảnh GX cũ. Scale=1/offset=0/unit=raw_word chỉ identity decoding theo yêu cầu; semantic UNKNOWN, không X_POSITION/mm hay scaling máy đã xác minh. Tên file không chứng minh đã approved.
+- `readback_evidence`, `gx_monitor_evidence`, `active_open_setting_evidence`, `user_approval` đều rỗng. Schema cho preview với evidence trống; live gate chưa đạt. Transport/count không phải JSON fields: UDP/Binary/3E/0401-0000 cố định, word count suy ra datatype.
+- Chạy đúng CLI offline `python -B -m scripts.mc_udp_probe --config .runtime/mc_read_approved.json`: exit 0, OFFLINE_PREVIEW, word_count=1/max_attempts=1; request hex `50 00 00 ff ff 03 00 0c 00 10 00 01 04 00 00 64 00 00 a8 01 00`. Không socket/live request, không có response/end code thật.
+- Checklist: A operator approval PENDING; B active PLC parameter PENDING; C PC IP/subnet/route PENDING; D fresh GX reference PENDING; E safe test condition PENDING; F config schema/preview PASS (live readiness vẫn PENDING). Bước tiếp: operator cung cấp evidence thật và duyệt chính xác một raw D100 read; không tự điền approval hoặc chạy live.
+- Source/tests/Gateway/database/frontend không đổi; không chạy lại regression vì không đổi code. Cập nhật context/FIX_PROGRESS để lưu kết quả chuẩn bị; chưa commit.
+
+## Mốc — SW-MC-01 UDP MC READ-ONLY PROBE (OFFLINE COMPLETE; đã commit `44f9e9d`)
 
 - HEAD đầu lượt `2c8144a`, working tree CLEAN. Đã audit code: SIMULATION mặc định, REAL fail-fast trước persistence; WebSocket phase trước đã commit tại HEAD, ghi chú chưa commit bên dưới là lịch sử lúc review.
 - Thêm `scripts/mc_udp_probe.py` độc lập stdlib, default offline preview; live yêu cầu evidence + approval, 1 request `0401/0000` qua UDP Binary 3E, D integer16/32 (1/2 words), timeout mặc định 3s mỗi socket operation, không retry/poll/write/generic command API. Kiểm tra sender/header/route/length/end code/payload; xuất raw + decoded + GX expected comparison, không tự đánh dấu hardware PASS.

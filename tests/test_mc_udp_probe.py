@@ -28,7 +28,7 @@ def approved_fixture(**changes):
 class MCUDPProbeTests(unittest.TestCase):
     def setUp(self):
         # Any accidental unmocked socket creation in this suite fails immediately.
-        self.socket_guard = patch('scripts.mc_udp_probe.socket.socket', side_effect=AssertionError('Real socket forbidden'))
+        self.socket_guard = patch('gateway.plc.mc_udp.socket.socket', side_effect=AssertionError('Real socket forbidden'))
         self.socket_guard.start()
         self.addCleanup(self.socket_guard.stop)
 
@@ -147,7 +147,7 @@ class MCUDPProbeTests(unittest.TestCase):
         for datatype in ('uint16', 'int16', 'uint32', 'int32'):
             cfg = approved_fixture(datatype=datatype)
             sock = self.fake_socket(ONE if cfg.word_count == 1 else TWO)
-            with patch('scripts.mc_udp_probe.socket.socket', return_value=sock) as factory:
+            with patch('gateway.plc.mc_udp.socket.socket', return_value=sock) as factory:
                 result = read_once(cfg)
             factory.assert_called_once_with(socket.AF_INET, socket.SOCK_DGRAM)
             sock.settimeout.assert_called_once_with(3.0)
@@ -164,7 +164,7 @@ class MCUDPProbeTests(unittest.TestCase):
 
     def test_timeout_no_retry_or_success(self):
         sock = self.fake_socket(failure=socket.timeout())
-        with patch('scripts.mc_udp_probe.socket.socket', return_value=sock), self.assertRaisesRegex(ProbeError, 'timeout'):
+        with patch('gateway.plc.mc_udp.socket.socket', return_value=sock), self.assertRaisesRegex(ProbeError, 'timeout'):
             read_once(approved_fixture())
         sock.sendto.assert_called_once()
         sock.recvfrom.assert_called_once()
@@ -173,7 +173,7 @@ class MCUDPProbeTests(unittest.TestCase):
     def test_unexpected_sender_ip_or_port_is_rejected_without_retry(self):
         for sender in (('192.0.2.11', 5040), (CONFIG.ip, 5041)):
             sock = self.fake_socket(sender=sender)
-            with patch('scripts.mc_udp_probe.socket.socket', return_value=sock), self.assertRaisesRegex(ProbeError, 'Unexpected sender') as caught:
+            with patch('gateway.plc.mc_udp.socket.socket', return_value=sock), self.assertRaisesRegex(ProbeError, 'Unexpected sender') as caught:
                 read_once(approved_fixture())
             self.assertEqual(caught.exception.raw, ONE)
             sock.sendto.assert_called_once()
@@ -186,7 +186,7 @@ class MCUDPProbeTests(unittest.TestCase):
                 sock.sendto.side_effect = OSError('network unavailable')
             else:
                 sock.sendto.return_value = 20
-            with patch('scripts.mc_udp_probe.socket.socket', return_value=sock), self.assertRaises(ProbeError):
+            with patch('gateway.plc.mc_udp.socket.socket', return_value=sock), self.assertRaises(ProbeError):
                 read_once(approved_fixture())
             sock.recvfrom.assert_not_called()
             sock.__exit__.assert_called_once()
@@ -210,7 +210,7 @@ class MCUDPProbeTests(unittest.TestCase):
 
     def test_cli_reports_raw_error_and_no_decoded_value(self):
         sock = self.fake_socket(ERROR)
-        with patch('scripts.mc_udp_probe.socket.socket', return_value=sock):
+        with patch('gateway.plc.mc_udp.socket.socket', return_value=sock):
             code, lines = self.run_cli(approved_fixture(), live=True)
         self.assertEqual(code, 1)
         self.assertEqual(lines[-1]['raw_response_hex'], ERROR.hex(' '))
@@ -220,7 +220,7 @@ class MCUDPProbeTests(unittest.TestCase):
     def test_cli_mismatch_is_nonzero_and_match_still_requires_cross_check(self):
         for value, expected_code in ((0x1234, 0), (7, 3)):
             sock = self.fake_socket()
-            with patch('scripts.mc_udp_probe.socket.socket', return_value=sock):
+            with patch('gateway.plc.mc_udp.socket.socket', return_value=sock):
                 code, lines = self.run_cli(replace(approved_fixture(), expected_raw=value), live=True)
             self.assertEqual(code, expected_code)
             self.assertEqual(lines[-1]['hardware_validation'], 'REQUIRES_GX_WORKS2_CROSS_CHECK')

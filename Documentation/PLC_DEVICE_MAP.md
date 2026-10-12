@@ -1,8 +1,8 @@
 # PLC Device Map — Real Hardware Template
 
-**Phase:** SW-MC-01 — standalone read-only probe; runtime map chưa duyệt
+**Phase:** SW-MC-02 — reusable read-only MC UDP component; runtime map chưa duyệt
 **Status:** NOT VERIFIED / NOT COMMISSIONED / NOT SAFE TO RUN
-**Updated:** 2026-10-10 (Asia/Saigon)
+**Updated:** 2026-10-12 (Asia/Saigon)
 
 > Đây là semantic map template, không phải Mitsubishi physical Device Map. Mọi physical X/Y/M/D address, datatype, unit và scaling giữ `TBD / UNVERIFIED` cho tới khi được đối chiếu với GX Works2 I/O Assignment, electrical drawing và commissioning evidence. Không có PLC write nào được phê duyệt.
 
@@ -50,13 +50,13 @@ The recorded topology is not proof of correct wiring, parameterization, compatib
 | Item | Current value |
 | --- | --- |
 | GX Works2 I/O Assignment trên ảnh theo bàn giao SW-MC-01 | QY42P Start XY `0000H`; QX42 `0040H`; QD75MH4 `0080H`; active PLC status chưa xác minh |
-| PLC communication method/module | Q04UDEHCPU built-in Ethernet theo bàn giao; chưa communication test |
-| Protocol/library | Connection No. 2: UDP / MC Protocol / Binary trên ảnh theo người dùng; standalone stdlib socket probe, không runtime adapter |
-| PLC IP/port | `192.168.0.10:5040` DEC theo ảnh người dùng xác nhận; chưa xác minh active/response |
+| PLC communication method/module | Q04UDEHCPU built-in Ethernet; người dùng báo MC read D100 thành công, end code 0000, GX khớp 833 |
+| Protocol/library | UDP / Binary / QnA-compatible 3E, 0401/0000; shared stdlib reader `gateway/plc/mc_udp.py`, chưa nối Gateway REAL |
+| PLC IP/port | `192.168.0.10:5040` DEC theo kết quả live người dùng bàn giao; không đọc lại PLC trong SW-MC-02 |
 | Industrial PC NIC/IP/subnet | TBD / UNVERIFIED |
 | X/Y/M/D devices | TBD / UNVERIFIED |
-| Datatype, signedness and width | TBD / UNVERIFIED |
-| Byte/word order | TBD / UNVERIFIED |
+| Datatype, signedness and width | D100 uint16/1 word đã thử theo bàn giao; semantic int32 của D100:D101 và D104:D105 vẫn UNVERIFIED |
+| Byte/word order | Decoder little-endian/low word trước được kiểm thử offline; cách Ladder lưu từng semantic vẫn UNVERIFIED |
 | Units/scaling/rollover | TBD / UNVERIFIED |
 | Reconnect/timeout policy | TBD / UNVERIFIED |
 | Read polling rate | TBD / UNVERIFIED |
@@ -64,7 +64,18 @@ The recorded topology is not proof of correct wiring, parameterization, compatib
 
 Possible default ranges for QY42P/QX42 are reference-only until the live GX Works2 I/O Assignment is verified. Labels such as `Y00` or `X40` are not final confirmed addresses and must not be placed in runtime configuration.
 
-SW-MC-01 ghi nhận thông tin ảnh do người dùng bàn giao, không tự kiểm tra ảnh/PLC online. Start XY không chứng minh mapping semantic. D100 là ứng viên chưa xác minh, không read allowlist; datatype/word count/signedness/scaling/GX value và trạng thái Open Setting còn thiếu. Xem `MC_UDP_PROBE.md` cho manual evidence, offline validation và live gate. **Chưa truy cập PLC, chưa gửi/ghi lệnh, không đổi runtime SIMULATION.**
+SW-MC-02 cập nhật kết quả **do người dùng bàn giao**: D100 uint16=833, MC end code 0x0000, valid response YES, GX Device Monitor=833. Không có raw capture của lần thành công trong yêu cầu này; không tự nhận đã quan sát/đọc lại. Log WinError 10054 trước đó là lần thử riêng được giữ nguyên trong lịch sử. Start XY và đọc đúng một raw word không chứng minh semantic map hoặc commissioning. Approval một lần trước không tạo allowlist đọc thường xuyên hay cho phép đọc word liền kề. Xem `MC_UDP_ADAPTER.md` và `MC_UDP_PROBE.md`.
+
+### Tương quan vị trí đang điều tra (chưa chốt mapping)
+
+| Evidence người dùng cung cấp | Phép kiểm tra số học | Trạng thái |
+| --- | --- | --- |
+| D100=833, D101=1; QD75MH4 Axis #1 current feed=6636.9 micro-m | `(1*65536+833)/10=6636.9` | Phù hợp 32-bit low word trước; mẫu dương không phân biệt signed/unsigned |
+| D104=-20, D105=-1; Axis #2 current feed=-2.0 micro-m | Raw words `FFEC FFFF` → int32 `FFFFFFEC` = -20; `/10=-2.0` | Phù hợp giả thuyết int32, scale 0.1; chưa có rung/scaling evidence |
+
+Không tìm thấy current GX Works2 project/Ladder export hoặc HMI source để chỉ ra rung/instruction ghi D100/D101/D104/D105. Chưa xác minh buffer readback QD75, axis-to-physical-X/Y binding, đơn vị, offset, atomic update hay độ ổn định khi đọc. Giữ cách ghi đơn vị `micro-m` từ bàn giao, không đổi thành mm. **Không gán D100=X_POSITION, D104=Y_POSITION và không suy luận Z.** Mọi dòng semantic dưới đây vẫn TBD; cần Ladder cross-reference, module parameter và HMI binding trước khi sửa.
+
+Trong SW-MC-02: **không hardware access, không request/write PLC, không đổi runtime SIMULATION.**
 
 ## 3. Authority, unknown and safety rules
 

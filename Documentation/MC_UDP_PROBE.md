@@ -1,6 +1,15 @@
 # SW-MC-01 — Standalone Mitsubishi UDP MC read-only probe
 
-Ngày: 2026-10-10 (Asia/Saigon). **OFFLINE COMPLETE — người dùng đã review; LIVE BLOCKED.**
+Mốc SW-MC-01: 2026-10-10 (Asia/Saigon), OFFLINE COMPLETE.
+
+## Cập nhật SW-MC-02 — 2026-10-12
+
+- Người dùng bàn giao live read D100 uint16=833, end code 0000, frame hợp lệ, GX=833 tại Q04UDEHCPU `192.168.0.10:5040` UDP/Binary/3E. Không lặp lại live test; đây là nguồn user report, không phải PLC readback mới của phase này.
+- Framing/parser/config/UDP đã chuyển sang `gateway/plc/mc_udp.py`; CLI giữ JSON schema, offline default, `--config`/`--live`, live evidence gate và exit codes. `ProbeConfig`/`ProbeError` là alias tương thích; `read_once()` gọi `MitsubishiMCUDPReader`. Kết quả có thêm transport/request/sender và error kind.
+- Giải thích hàm/số dòng, public API, mapping 32-bit đang điều tra và ranh giới Gateway: [MC_UDP_ADAPTER.md](MC_UDP_ADAPTER.md). MC tests 32/32, full Python 212/212, AST 83 files PASS; không hardware access trong SW-MC-02.
+- Chưa có normalized MitsubishiPLC/Device Map hoặc Gateway REAL. Không dùng approval một lần trước để tự gửi request mới.
+
+**Phần còn lại dưới đây lưu hồ sơ SW-MC-01 tại thời điểm đó. Các nhãn NONE/UNKNOWN, chưa có response/live approval là trạng thái lịch sử; cập nhật hiện tại ở trên và trong PLC_DEVICE_MAP.md. Layout, schema và live gate vẫn áp dụng.**
 
 ## Baseline và phạm vi
 
