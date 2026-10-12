@@ -12,12 +12,14 @@ from backend.auth import COOKIE_NAME
 from core.settings import POLL_SECONDS, WEB_HOST, WEB_ORIGIN
 from database.auth import InvalidSession, get_session
 from database.service import snapshot
+from backend.vision_observations import ObservationStore, VisionIngestConfig
 
 
 SESSION_RECHECK_SECONDS = 5.0
 SEND_TIMEOUT_SECONDS = 2.0
 MAX_CLIENTS = 32
 SHUTDOWN_GRACE_SECONDS = 5.0
+VISION_SUBPROTOCOL = 'vision-observation-v0.1'
 logger = logging.getLogger(__name__)
 
 
@@ -35,11 +37,41 @@ class CapacityError(RuntimeError):
     pass
 
 
-class SnapshotHub:
-    """One poller per process with one replace-latest queue per browser."""
+class TopicQueue:
+    """Two latest-value slots with FIFO topic fairness, never an observation backlog."""
+    def __init__(self, include_vision=False):
+        self.include_vision = include_vision
+        self.ready = asyncio.Queue(maxsize=2)
+        self.pending = {}
 
-    def __init__(self, reader=None, interval=POLL_SECONDS, max_clients=MAX_CLIENTS):
+    def offer(self, topic, value):
+        if topic not in self.pending:
+            self.ready.put_nowait(topic)
+        self.pending[topic] = value
+
+    def shutdown(self, value):
+        self.pending.clear()
+        while not self.ready.empty():
+            self.ready.get_nowait()
+        self.offer('snapshot', value)
+
+    async def get(self):
+        topic = await self.ready.get()
+        return self.pending.pop(topic)
+
+    def get_nowait(self):
+        return self.pending.pop(self.ready.get_nowait())
+
+    def qsize(self):
+        return len(self.pending)
+
+
+class SnapshotHub:
+    """One DB poller per process; independently bounded snapshot/observation slots."""
+
+    def __init__(self, reader=None, interval=POLL_SECONDS, max_clients=MAX_CLIENTS, observation_store=None):
         self.reader = snapshot if reader is None else reader
+        self.observation_store = observation_store
         self.interval = interval
         self.max_clients = max_clients
         self.subscribers = set()
@@ -53,11 +85,15 @@ class SnapshotHub:
             raise RuntimeError('A stopped hub cannot be restarted')
         if self.task is None:
             self.task = asyncio.create_task(self._run(), name='snapshot-publisher')
+            if self.observation_store is not None:
+                self.observation_store.listeners.add(self.publish_vision)
 
     async def stop(self, grace_seconds=SHUTDOWN_GRACE_SECONDS):
         # Stop admitting/scheduling work and notify sockets immediately. Never
         # cancel the publisher: cancelling to_thread does not stop its reader.
         self.stopping = True
+        if self.observation_store is not None:
+            self.observation_store.listeners.discard(self.publish_vision)
         self.publish(SnapshotShutdown())
         self.subscribers.clear()
         self.demand.set()
@@ -84,13 +120,15 @@ class SnapshotHub:
         if cancelled:
             raise asyncio.CancelledError
 
-    async def subscribe(self):
+    async def subscribe(self, include_vision=False):
         if self.stopping or self.task is None or self.task.done():
             raise CapacityError('Realtime publisher is unavailable')
         if len(self.subscribers) >= self.max_clients:
             raise CapacityError("Realtime client capacity reached")
-        queue = asyncio.Queue(maxsize=1)
+        queue = TopicQueue(include_vision=include_vision)
         self.subscribers.add(queue)
+        if include_vision and self.observation_store is not None:
+            queue.offer('vision', self.observation_store.envelope())
         self.demand.set()
         return queue
 
@@ -101,10 +139,24 @@ class SnapshotHub:
 
     def publish(self, value):
         for queue in tuple(self.subscribers):
-            if queue.full():
-                with suppress(asyncio.QueueEmpty):
-                    queue.get_nowait()
-            queue.put_nowait(value)
+            if isinstance(queue, TopicQueue):
+                if isinstance(value, (SnapshotShutdown, SnapshotFailure)):
+                    queue.shutdown(value)
+                else:
+                    queue.offer('snapshot', value)
+            else:  # Retain support for existing isolated queue consumers/tests.
+                if queue.full():
+                    with suppress(asyncio.QueueEmpty):
+                        queue.get_nowait()
+                queue.put_nowait(value)
+
+    def publish_vision(self):
+        if self.stopping or self.observation_store is None:
+            return
+        value = self.observation_store.envelope()
+        for queue in tuple(self.subscribers):
+            if isinstance(queue, TopicQueue) and queue.include_vision:
+                queue.offer('vision', value)
 
     async def _run(self):
         while not self.stopping:
@@ -132,7 +184,9 @@ async def realtime_lifespan(app):
     existing = getattr(app.state, 'snapshot_hub', None)
     if existing is not None and existing.task is not None:
         raise RuntimeError('Snapshot publisher lifespan is already active')
-    hub = SnapshotHub()
+    store = ObservationStore(VisionIngestConfig.from_environment())
+    app.state.vision_observations = store
+    hub = SnapshotHub(observation_store=store)
     app.state.snapshot_hub = hub
     await hub.start()  # Idle: startup never opens a database connection.
     try:
@@ -172,15 +226,19 @@ async def websocket_snapshot(websocket: WebSocket):
     if hub is None:
         await _close(websocket, 1013)
         return
+    include_vision = VISION_SUBPROTOCOL in [p.strip() for p in websocket.headers.get('sec-websocket-protocol', '').split(',')]
     try:
-        queue = await hub.subscribe()
+        queue = await hub.subscribe(include_vision=True) if include_vision else await hub.subscribe()
     except CapacityError:
         await _close(websocket, 1013)
         return
 
     receive_task = queue_task = None
     try:
-        await websocket.accept()
+        if include_vision:
+            await websocket.accept(subprotocol=VISION_SUBPROTOCOL)
+        else:
+            await websocket.accept()
         loop = asyncio.get_running_loop()
         checked_at = loop.time()
         receive_task = asyncio.create_task(websocket.receive())

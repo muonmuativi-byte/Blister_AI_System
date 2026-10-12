@@ -8,6 +8,7 @@ let snapshotData = null, requestedAt = 0;
 let activeMachineRun = null, productionData = null, productionRequestedAt = 0;
 let realtimeSocket = null, realtimeConnected = false, realtimeRetryTimer = null, realtimeRetryStep = 0;
 let realtimeGeneration = 0, realtimeApplying = false, pendingRealtimeSnapshot = null, lastSnapshotAsOf = -Infinity;
+let visionObservation = null, visionReceivedAt = 0, visionReceipt = -Infinity, visionReadBusy = false, visionUnavailable = false, visionVersion = 0;
 const realtimeRetryDelays = [1000, 2000, 5000, 10000];
 const pages = ['home','overview','production','vision','events','alarms','history'];
 function badge(id, value, tone = 'unknown') { text(id, value); byId(id).className = 'badge ' + tone; }
@@ -203,6 +204,89 @@ function renderDetailPages(forcedQuality) {
         if (!Object.keys(distribution).length) defects.textContent='Chưa ghi nhận phân bố lỗi trong collection.';
     } else defects.textContent='Phân bố lỗi chưa khả dụng.';
 }
+// Detection-only observation never enters applyDashboardSnapshot or product counters.
+function validVisionEnvelope(data) {
+    if (data?.type!=='vision_observation_v0' || typeof data.backend_epoch!=='string' ||
+        !Number.isSafeInteger(data.revision) || data.revision<0 || !Number.isFinite(Date.parse(data.as_of)) ||
+        !Number.isFinite(data.stale_after_seconds) || data.stale_after_seconds<=0 ||
+        !['NO_DATA','FRESH','STALE'].includes(data.status)) return false;
+    const o=data.observation;
+    if (data.status==='NO_DATA') return o===null && data.age_seconds===null;
+    if (!o || !Number.isFinite(data.age_seconds) || data.age_seconds<0 ||
+        o.schema_version!=='vision-observation-v0.1' || !['REAL','SIMULATION'].includes(o.source) ||
+        o.quality_status!=='NOT_EVALUATED' || o.model_stage!=='DETECTION_ONLY' || o.product_id!==null ||
+        !Number.isFinite(Date.parse(o.observed_at)) || !Number.isFinite(Date.parse(o.server_received_at)) ||
+        !['STREAMING','OFFLINE','UNKNOWN'].includes(o.camera_status) ||
+        !['DETECTED','NOT_DETECTED','ERROR','NOT_AVAILABLE','UNKNOWN'].includes(o.detection_status)) return false;
+    if (['DETECTED','NOT_DETECTED'].includes(o.detection_status)) {
+        if (o.camera_status!=='STREAMING' || !Array.isArray(o.detections) || o.detections.length>100 ||
+            o.detection_count!==o.detections.length || (o.detection_status==='DETECTED')!==(o.detection_count>0) ||
+            !Number.isSafeInteger(o.frame_width_px) || o.frame_width_px<=0 ||
+            !Number.isSafeInteger(o.frame_height_px) || o.frame_height_px<=0) return false;
+        return o.detections.every(d=>d?.class_name==='Blister' && Number.isFinite(d.confidence) && d.confidence>=0 && d.confidence<=1 &&
+            Array.isArray(d.bbox_xyxy_px) && d.bbox_xyxy_px.length===4 && d.bbox_xyxy_px.every(Number.isFinite) &&
+            Array.isArray(d.center_px) && d.center_px.length===2 && d.center_px.every(Number.isFinite) &&
+            d.bbox_xyxy_px[0]>=0 && d.bbox_xyxy_px[1]>=0 && d.bbox_xyxy_px[2]>d.bbox_xyxy_px[0] && d.bbox_xyxy_px[3]>d.bbox_xyxy_px[1] &&
+            d.bbox_xyxy_px[2]<=o.frame_width_px && d.bbox_xyxy_px[3]<=o.frame_height_px &&
+            Math.abs(d.center_px[0]-(d.bbox_xyxy_px[0]+d.bbox_xyxy_px[2])/2)<=0.001 &&
+            Math.abs(d.center_px[1]-(d.bbox_xyxy_px[1]+d.bbox_xyxy_px[3])/2)<=0.001);
+    }
+    return o.detections===null && o.detection_count===null;
+}
+function acceptVisionObservation(data, receipt=performance.now(), wall=Date.now()) {
+    if (!authUser) return false;
+    if (!validVisionEnvelope(data)) {
+        visionObservation=null; renderVisionObservation('INVALID DATA'); return false;
+    }
+    const prior=visionObservation;
+    if (prior?.backend_epoch===data.backend_epoch && (data.revision<prior.revision ||
+        (data.revision===prior.revision && Date.parse(data.as_of)<Date.parse(prior.as_of)))) return false;
+    visionObservation=data; visionReceipt=receipt; visionUnavailable=false; visionVersion++;
+    visionReceivedAt=receipt-Math.max(0,wall-Date.parse(data.as_of));
+    renderVisionObservation(); return true;
+}
+function renderVisionObservation(forced) {
+    const data=visionObservation, o=data?.observation;
+    const age=Number.isFinite(data?.age_seconds) ? data.age_seconds+Math.max(0,performance.now()-visionReceivedAt)/1000 : null;
+    const state=forced || (visionUnavailable ? 'OFFLINE' : null) || (!data ? 'NO_DATA' : data.status==='FRESH' && age>data.stale_after_seconds ? 'STALE' : data.status);
+    const fresh=state==='FRESH', evaluated=fresh && ['DETECTED','NOT_DETECTED'].includes(o?.detection_status);
+    badge('v0-source',sourceLabel(o?.source),o ? 'info' : 'unknown');
+    text('v0-freshness',state+(age===null ? '' : ' • '+age.toFixed(1)+' s'));
+    text('v0-camera',fresh ? o.camera_status : 'UNKNOWN');
+    text('v0-detection',fresh ? o.detection_status : 'UNKNOWN');
+    text('v0-count',evaluated ? o.detection_count : null);
+    text('v0-fps',evaluated && Number.isFinite(o.fps) && o.fps>=0 ? o.fps.toFixed(1)+' fps' : null);
+    text('v0-inference',evaluated && Number.isFinite(o.inference_ms) && o.inference_ms>=0 ? o.inference_ms.toFixed(2)+' ms' : null);
+    text('v0-metadata',o ? 'Camera: '+(o.camera_id ?? 'UNKNOWN')+' • Frame: '+(o.frame_width_px ?? '—')+' × '+(o.frame_height_px ?? '—')+' px • Model: '+(o.model_version ?? 'UNKNOWN')+' • DETECTION_ONLY' : 'Chưa có metadata camera/model.');
+    text('v0-time',o ? 'Observed: '+timeLabel(o.observed_at)+' • Received: '+timeLabel(o.server_received_at)+' • Capture: '+timeLabel(o.captured_at) : 'Chưa có observation.');
+    const body=byId('v0-rows'); body.replaceChildren();
+    if (evaluated) for (const d of o.detections) {
+        const row=document.createElement('tr');
+        for (const value of [d.class_name,(100*d.confidence).toFixed(1)+'%',d.bbox_xyxy_px.map(x=>x.toFixed(1)).join(', '),d.center_px.map(x=>x.toFixed(1)).join(', ')]) {
+            const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);
+        }
+        body.appendChild(row);
+    }
+    if (!evaluated || o.detection_count===0) {
+        const row=document.createElement('tr'), cell=document.createElement('td');cell.setAttribute('colspan','4');
+        cell.textContent=evaluated ? 'Không phát hiện Blister trong frame hợp lệ.' : 'Không có detection live được xác nhận.';
+        row.appendChild(cell);body.appendChild(row);
+    }
+}
+async function loadVisionObservation() {
+    if (!authUser || visionReadBusy || (realtimeConnected && performance.now()-visionReceipt<2000)) return;
+    visionReadBusy=true;
+    const generation=authGeneration, version=visionVersion;
+    try {
+        const data=await requestJSON('/vision/observation');
+        if (generation===authGeneration && version===visionVersion) {
+            acceptVisionObservation(data,performance.now(),Date.now()); text('v0-transport','REST observation read');
+        }
+    } catch (_) {
+        if (generation===authGeneration && version===visionVersion) { visionUnavailable=true; text('v0-transport','API OFFLINE / observation unavailable'); renderVisionObservation(); }
+    } finally { visionReadBusy=false; }
+}
+
 function snapshotTimestamp(data) {
     const value=Date.parse(data?.as_of);
     return Number.isFinite(value) ? value : null;
@@ -299,7 +383,7 @@ function startRealtime() {
     if (!authUser || realtimeSocket || typeof WebSocket!=='function' || !globalThis.location?.host) return;
     const generation=authGeneration, transportGeneration=++realtimeGeneration;
     const scheme=globalThis.location.protocol==='https:' ? 'wss:' : 'ws:';
-    const socket=new WebSocket(scheme+'//'+globalThis.location.host+'/ws/snapshot');
+    const socket=new WebSocket(scheme+'//'+globalThis.location.host+'/ws/snapshot','vision-observation-v0.1');
     realtimeSocket=socket;
     socket.onopen=()=>{
         if (generation!==authGeneration || transportGeneration!==realtimeGeneration) return;
@@ -308,7 +392,12 @@ function startRealtime() {
     socket.onmessage=event=>{
         const receivedAt=performance.now(), wallTime=Date.now();
         if (generation!==authGeneration || transportGeneration!==realtimeGeneration) return;
-        try { queueRealtime(JSON.parse(event.data),generation,receivedAt,wallTime); }
+        try {
+            const data=JSON.parse(event.data);
+            if (data?.type==='vision_observation_v0') {
+                acceptVisionObservation(data,receivedAt,wallTime); text('v0-transport','WebSocket observation');
+            } else queueRealtime(data,generation,receivedAt,wallTime);
+        }
         catch (_) { socket.close(1008); }
     };
     socket.onerror=()=>{ try { socket.close(); } catch (_) {} };
@@ -316,7 +405,7 @@ function startRealtime() {
         if (realtimeSocket===socket) realtimeSocket=null;
         realtimeConnected=false;
         if (authUser && generation===authGeneration && transportGeneration===realtimeGeneration) {
-            loadDashboard(); scheduleRealtime(generation);
+            loadDashboard(); loadVisionObservation(); text('v0-transport','WebSocket disconnected • REST fallback'); scheduleRealtime(generation);
         }
     };
 }
@@ -384,6 +473,7 @@ async function askAI() {
 function showLogin(message) {
     authGeneration++; stopRealtime(); authUser=null; csrfToken=null; snapshotData=null; lastSnapshotAsOf=-Infinity;
     resetHistoryUI();
+    visionObservation=null; visionReceipt=-Infinity; visionUnavailable=false; renderVisionObservation();
     byId('scada-shell').hidden=true; byId('login-panel').hidden=false;
     byId('ai-chat-window').replaceChildren(); byId('aiQuestion').value='';
     byId('login-password').value=''; text('auth-user',''); text('auth-role','');
@@ -395,7 +485,7 @@ function acceptSession(data) {
     const changed=authUser && (authUser.id!==data.user.id || authUser.role!==data.user.role);
     if(changed)resetHistoryUI();
     authUser=data.user; csrfToken=data.csrf_token;
-    syncHistoryRole(); startRealtime();
+    syncHistoryRole(); startRealtime(); loadVisionObservation();
     if(changed)historyNavigate(historyPage);
     byId('login-panel').hidden=true; byId('scada-shell').hidden=false;
     text('auth-user',authUser.username); badge('auth-role',authUser.role,'info');
@@ -443,3 +533,6 @@ setInterval(()=>{ if(!realtimeConnected) loadDashboard(); },2000);
 setInterval(refreshMachineAge,500);
 globalThis.addEventListener?.('beforeunload',stopRealtime);
 setInterval(()=>{ if(authUser) restoreSession(); },30000);
+
+setInterval(()=>{ if(authUser) renderVisionObservation(); },500);
+setInterval(loadVisionObservation,2000);

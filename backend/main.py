@@ -17,6 +17,7 @@ from database.alarms import acknowledge_alarm
 from backend.reports import router as reports_router
 from backend.auth import router as auth_router, require_user, require_manager, SecurityHeaders
 from backend.realtime import router as realtime_router, realtime_lifespan
+from backend.vision_observations import router as vision_observations_router
 from database.events import list_events
 from database.service import snapshot, list_runs, list_machine_runs, list_alarms
 
@@ -156,6 +157,7 @@ def ai_diagnosis(run_id: UUID | None=None):
 app.include_router(auth_router)
 app.include_router(monitoring)
 app.include_router(realtime_router)
+app.include_router(vision_observations_router)
 app.include_router(reports_router)
 
 app.mount('/dashboard', StaticFiles(directory=ROOT/'dashboard', html=True), name='dashboard')

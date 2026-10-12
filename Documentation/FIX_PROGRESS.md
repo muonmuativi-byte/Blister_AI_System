@@ -1,5 +1,15 @@
 # Tiến độ sửa — các đợt 1 và 2
 
+## 2026-10-12 — S-V0.2 Vision V0 SOFTWARE FINAL REVIEW PASS
+
+- Reconciled from baseline HEAD `2b03a870de2c576118c7d709191771254df45eaa`; final review xác nhận đúng 18 tệp S-V0.2. Git/source vẫn là authority; không coi hash này là HEAD vĩnh viễn.
+- **PLC Device Map / Mitsubishi integration FROZEN theo yêu cầu mới** trong khi operator viết lại Ladder. Không tiếp tục các next-step PLC ở lịch sử bên dưới. Bước tiếp theo S-V0.3: review điểm nối publisher vào worker ngoài repo; chưa được tự nối/chạy camera thật.
+- Thêm contract detection-only `VisionObservationV0`, service-auth POST `/internal/vision/observations` mặc định disabled, latest RAM store, authenticated GET `/vision/observation`, publisher standard-library và vùng Detection Only trong trang Vision. Không đổi Inspection/Product_ID/OK-NG, simulator, Gateway, MC Reader hoặc database.
+- WebSocket `/ws/snapshot` giữ auth/session/Host/Origin; typed Vision chỉ cho client opt-in subprotocol `vision-observation-v0.1`. Hai pending slots riêng, không starvation; legacy clients chỉ nhận snapshot gốc. Freshness/REST fallback và source camera độc lập collection; không renew dữ liệu cũ. Local mode, single worker, no Cloudflare ingest/multiworker claim.
+- Đã đọc external `basler_yolo.py`, pyvenv.cfg và metadata/checksum `best.pt`; không sửa/copy/run. Checkpoint 5,438,725 bytes, SHA-256 `8dd19738476dcdb0101aa6e9f7b235f625fc3bda58f2c148569fc6bbc0d84cf5`. Static pickle-opcode metadata có yolo26n.yaml và names 0:Blister; không load model/GPU. Camera settings/FPS vẫn user-reported; chưa real smoke.
+- Final offline checks: Vision **48 PASS**, full Python **243 PASS**, JS **72 PASS**, AST **90 files PASS**, JS syntax/pip/diff PASS. Tests dùng doubles; không camera/PLC/main DB/service thật. Dependencies/.env không đổi; không migration/DB writes. Final review chạy lại toàn bộ kết quả trên PASS, không sửa runtime/test. Commit chốt: `feat: add vision v0 observation pipeline for scada`; hash/trạng thái commit tra Git log. Không tag/push.
+- Hướng dẫn cấu hình, reproduce offline demo, source evidence, integration seam vào worker ngoài repo và limitations: `Documentation/VISION_V0_INTEGRATION.md`. Worker attachment và REAL camera smoke là bước sau, cần review/authorization riêng. MISALIGNED không được thêm vào canonical taxonomy.
+
 ## 2026-10-12 — SW-MC-02 Reusable Mitsubishi read-only reader (FINAL REVIEW PASS)
 
 - Baseline `44f9e9d`, hai tài liệu context/progress đã có edits; giữ toàn bộ thay đổi trước. Trước: code giao thức/socket nằm trong CLI. Sau: chuyển nguyên config/build/parse/decode sang `gateway/plc/mc_udp.py`, thêm `MitsubishiMCUDPReader` với config cố định, offline preview và explicit one-read. CLI dùng cùng implementation, không duplicate frame logic hay đổi schema/evidence gate/exit codes.

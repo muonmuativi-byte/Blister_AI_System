@@ -25,7 +25,8 @@ class FakeWebSocket:
         self.sent = []
         self.close_code = None
 
-    async def accept(self):
+    async def accept(self, subprotocol=None):
+        self.subprotocol = subprotocol
         self.accepted = True
 
     async def receive(self):

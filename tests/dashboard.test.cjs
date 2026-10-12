@@ -46,6 +46,7 @@ function harness(initial={}) {
   }
   if(url==='/auth/me')return response(200,session);
   if(url==='/auth/logout'){h.authenticated=false;return response(200,{});}
+  if(url==='/vision/observation')return h.pendingVision ? await h.pendingVision : response(200,h.vision ?? {type:'vision_observation_v0',backend_epoch:'offline-epoch',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null});
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
   if(url.startsWith('/snapshot?'))return h.pendingScoped ? await h.pendingScoped : response(200,h.scoped ?? {...h.data,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}});
   if(url.startsWith('/machine-runs'))return response(200,h.runs ?? [{id:'machine-1',collection_run_id:'collection-1',status:'ACTIVE'}]);
@@ -71,7 +72,7 @@ function harness(initial={}) {
  if(h.withWebSocket){
   context.location={protocol:h.protocol || 'https:',host:'scada.example'};
   context.WebSocket=class {
-   constructor(url){this.url=url;this.readyState=0;this.closeCode=null;h.sockets.push(this);}
+   constructor(url,protocol){this.protocol=protocol;this.url=url;this.readyState=0;this.closeCode=null;h.sockets.push(this);}
    open(){this.readyState=1;this.onopen?.({});}
    message(value){this.onmessage?.({data:typeof value==='string' ? value : JSON.stringify(value)});}
    close(code=1000){this.readyState=3;this.closeCode=code;const handler=this.onclose;handler?.({code});}
@@ -558,7 +559,7 @@ test('Excel expired session returns Login; late download cannot survive logout o
 test('authenticated WebSocket uses wss and suppresses base REST polling while open',async()=>{
  const h=harness({withWebSocket:true,runs:[]});await settle();await settle();
  assert.equal(h.state.sockets.length,1);const socket=h.state.sockets[0];
- assert.equal(socket.url,'wss://scada.example/ws/snapshot');socket.open();
+ assert.equal(socket.url,'wss://scada.example/ws/snapshot');assert.equal(socket.protocol,'vision-observation-v0.1');socket.open();
  const before=h.state.calls.filter(x=>x.url==='/snapshot').length;
  await h.c.loadDashboard();
  assert.equal(h.state.calls.filter(x=>x.url==='/snapshot').length,before);
@@ -633,5 +634,89 @@ test('silent WebSocket locally ages fresh data; explicit quality never becomes f
  for(const status of ['STALE','DISCONNECTED','UNKNOWN']){
   const data=snapshot();data.current_machine.status=status;socket.message(data);await settle();
   assert.equal(h.e['connection-status'].textContent,status);assert.equal(h.e['latest-speed'].textContent,'—');
+ }
+});
+
+function visionEnvelope(patch={}) {
+ return {type:'vision_observation_v0',backend_epoch:'vision-epoch',revision:1,
+ as_of:'2026-09-10T09:00:00Z',status:'FRESH',age_seconds:0,stale_after_seconds:5,
+ observation:{schema_version:'vision-observation-v0.1',source:'REAL',camera_status:'STREAMING',
+ detection_status:'DETECTED',quality_status:'NOT_EVALUATED',model_stage:'DETECTION_ONLY',product_id:null,
+ frame_width_px:1280,frame_height_px:960,detection_count:1,
+ detections:[{class_name:'Blister',confidence:.8,bbox_xyxy_px:[0,0,100,200],center_px:[50,100]}],
+ observed_at:'2026-09-10T09:00:00Z',server_received_at:'2026-09-10T09:00:00Z',
+ captured_at:null,fps:26.3,inference_ms:null,...patch}};
+}
+test('V0 REAL detection coexists with SIMULATION counters and has no product quality',async()=>{
+ const h=harness({vision:visionEnvelope()});await settle();await settle();
+ assert.equal(h.e['v0-source'].textContent,'REAL');assert.equal(h.e['header-source'].textContent,'SIMULATION');
+ assert.equal(h.e['v0-count'].textContent,'1');assert.equal(h.e['ok'].textContent,'1');
+ assert.equal(h.e['v0-rows'].children[0].children[0].textContent,'Blister');
+ assert.match(html,/NOT_EVALUATED/);assert.match(html,/NOT ASSIGNED/);
+ assert.equal(h.e['v0-inference'].textContent,'—');
+});
+test('V0 zero detection is a valid frame; camera offline is not zero',async()=>{
+ const h=harness({vision:visionEnvelope({detection_status:'NOT_DETECTED',detection_count:0,detections:[]})});await settle();
+ assert.equal(h.e['v0-count'].textContent,'0');assert.match(h.e['v0-rows'].children[0].children[0].textContent,/frame hợp lệ/);
+ h.c.acceptVisionObservation(visionEnvelope({camera_status:'OFFLINE',detection_status:'NOT_AVAILABLE',detection_count:null,detections:null}));
+ assert.equal(h.e['v0-camera'].textContent,'OFFLINE');assert.equal(h.e['v0-count'].textContent,'—');
+});
+test('V0 inference error stays separate from NG and quality counters',async()=>{
+ const h=harness({vision:visionEnvelope({detection_status:'ERROR',detection_count:null,detections:null})});await settle();
+ assert.equal(h.e['v0-detection'].textContent,'ERROR');assert.equal(h.e['v0-count'].textContent,'—');
+ assert.equal(h.e['ng'].textContent,'1');
+});
+test('V0 stale ages without new packets and clears live boxes/count/FPS',async()=>{
+ const h=harness({vision:visionEnvelope()});await settle();h.state.now+=6000;h.c.renderVisionObservation();
+ assert.match(h.e['v0-freshness'].textContent,/STALE/);assert.equal(h.e['v0-count'].textContent,'—');
+ assert.equal(h.e['v0-camera'].textContent,'UNKNOWN');assert.equal(h.e['v0-fps'].textContent,'—');
+ assert.match(h.e['v0-rows'].children[0].children[0].textContent,/Không có detection live/);
+});
+test('V0 old server time cannot be refreshed by arrival; null observation is NO_DATA',async()=>{
+ const h=harness({wallNow:Date.parse('2026-09-10T09:00:20Z'),vision:visionEnvelope()});await settle();
+ assert.match(h.e['v0-freshness'].textContent,/STALE/);
+ h.c.acceptVisionObservation({type:'vision_observation_v0',backend_epoch:'restart',revision:0,as_of:'2026-09-10T09:00:20Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null});
+ assert.match(h.e['v0-freshness'].textContent,/NO_DATA/);assert.equal(h.e['v0-source'].textContent,'UNKNOWN');
+});
+test('V0 WS bypasses blocked scoped production reads; legacy snapshot still renders',async()=>{
+ let release;const pending=new Promise(resolve=>release=resolve);
+ const h=harness({withWebSocket:true,pendingScoped:pending});await settle();await settle();
+ const socket=h.state.sockets[0];socket.open();socket.message(visionEnvelope());
+ assert.equal(h.e['v0-count'].textContent,'1');assert.equal(h.e['v0-source'].textContent,'REAL');
+ assert.equal(h.e['header-source'].textContent,'SIMULATION');
+ release({ok:true,status:200,json:async()=>({...snapshot(),product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}})});await settle();
+});
+test('V0 rejects out-of-order revision, invalid quality and malformed bbox safely',async()=>{
+ const h=harness({vision:visionEnvelope()});await settle();
+ const old=visionEnvelope({detection_count:0,detection_status:'NOT_DETECTED',detections:[]});old.revision=0;
+ assert.equal(h.c.acceptVisionObservation(old),false);assert.equal(h.e['v0-count'].textContent,'1');
+ for(const change of [{quality_status:'OK'},{product_id:'invented'},{detections:[{class_name:'<img onerror=alert(1)>',confidence:1,bbox_xyxy_px:[0,0,2,2],center_px:[1,1]}]}]){
+  assert.equal(h.c.acceptVisionObservation(visionEnvelope(change)),false);assert.equal(h.e['v0-count'].textContent,'—');
+ }
+});
+test('V0 metadata renders as text, without HTML interpretation',async()=>{
+ const value='<img src=x onerror=alert(1)>';
+ const h=harness({vision:visionEnvelope({camera_id:value,model_version:value})});await settle();
+ assert.ok(h.e['v0-metadata'].textContent.includes(value));
+});
+test('V0 REST fallback error remains unavailable through refresh timer then recovers',async()=>{
+ const h=harness({vision:visionEnvelope()});await settle();h.state.fail=true;await h.c.loadVisionObservation();h.c.renderVisionObservation();
+ assert.match(h.e['v0-freshness'].textContent,/OFFLINE/);assert.equal(h.e['v0-count'].textContent,'—');
+ h.state.fail=false;await h.c.loadVisionObservation();assert.equal(h.e['v0-count'].textContent,'1');
+});
+test('V0 clears on logout and ignores in-flight prior-session observation',async()=>{
+ let resolve;const pending=new Promise(r=>resolve=r);
+ const h=harness({pendingVision:pending});await settle();await h.c.logoutUser();
+ resolve({ok:true,status:200,json:async()=>visionEnvelope()});await settle();
+ assert.equal(h.e['v0-source'].textContent,'UNKNOWN');assert.match(h.e['v0-freshness'].textContent,/NO_DATA/);
+});
+
+test('V0 late REST response or error cannot replace newer WS state even at same clock tick',async()=>{
+ for(const reject of [false,true]){
+  let resolve;const pending=new Promise(r=>resolve=r);
+  const h=harness({pendingVision:pending,withWebSocket:true});await settle();
+  const socket=h.state.sockets[0];socket.open();socket.message(visionEnvelope());
+  resolve({ok:!reject,status:reject?503:200,json:async()=>({type:'vision_observation_v0',backend_epoch:'old-epoch',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null})});await settle();
+  assert.equal(h.e['v0-count'].textContent,'1');assert.equal(h.e['v0-source'].textContent,'REAL');
  }
 });
