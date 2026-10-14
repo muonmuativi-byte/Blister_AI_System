@@ -8,6 +8,7 @@
 <script src="history-ui.js" defer></script>
 <script src="run-history.js" defer></script>
 <script src="exports.js" defer></script>
+<script src="preview.js" defer></script>
 <script src="dashboard.js" defer></script>
 </head>
 <body>
@@ -51,10 +52,7 @@
 <div class="rates"><span>OK rate <b id="ok-rate">—</b></span><span>NG rate <b id="ng-rate">—</b></span><small>Tỷ lệ trên OK + NG</small></div>
 <div class="run-line"><span>Current machine run</span><b id="machine-run">UNKNOWN</b></div></section>
 <section class="panel process-panel"><h3>MACHINE PROCESS AREA <span>03</span></h3>
-<div class="process-title"><h2>Blister Inspection &amp; Sorting Machine</h2><p>Sơ đồ chức năng • Chưa thể hiện trạng thái từng thiết bị</p></div>
-<div class="process-flow" aria-label="Feeder to conveyor to sensor to vision to sorting to OK or NG">
-<div>FEEDER</div><span>→</span><div>CONVEYOR</div><span>→</span><div>SENSOR</div><span>→</span><div>VISION</div><span>→</span><div>SORTING</div><span>→</span><div>OK / NG</div></div>
-<p class="process-note">Vùng dành cho hình máy thật ở giai đoạn tiếp theo</p></section>
+<div id="digital-twin-viewport" aria-label="Vùng dành cho Digital Twin S-DT-01"><div class="process-title"><h2>3D DIGITAL TWIN — DEFERRED</h2><p>Chờ model máy thực từ Blender / SketchUp • S-DT-01</p></div><p class="process-note">Nguồn khởi đầu SIMULATION / DEMO • REAL axis mapping chưa được xác minh</p></div></section>
 <section class="panel vision-panel"><h3>VISION <span>04</span></h3><p id="vision-scope" class="scope">Chưa có kết quả</p>
 <dl><div><dt>Latest product ID</dt><dd id="product-id" class="mono">—</dd></div><div><dt>Result</dt><dd id="vision-result">—</dd></div><div><dt>Defect type</dt><dd id="vision-defect">—</dd></div>
 <div><dt>Inspection time</dt><dd id="vision-time">—</dd></div><div><dt>Sorted to</dt><dd id="vision-sort">—</dd></div><div><dt>Source</dt><dd id="vision-source">UNKNOWN</dd></div></dl></section>
@@ -70,7 +68,10 @@
 <div class="page-heading"><h2>OVERVIEW <span>/ Process monitoring</span></h2><span id="ov-source" class="badge unknown">UNKNOWN</span></div>
 <div class="telemetry-strip panel"><div><span>Machine</span><strong id="ov-machine">UNKNOWN</strong></div><div><span>Speed • đơn vị chưa xác minh</span><strong id="ov-speed">—</strong></div><div><span>Servo ready</span><strong id="ov-servo">UNKNOWN</strong></div><div><span>Freshness</span><strong id="ov-quality">UNKNOWN</strong></div><div><span>Active machine run</span><strong id="ov-run" class="mono">UNKNOWN</strong></div></div>
 <section class="panel overview-process"><h3>BLISTER INSPECTION &amp; SORTING PROCESS</h3><p class="scope">Trạng thái máy tổng thể không xác nhận trạng thái từng cụm thiết bị.</p>
-<div class="overview-flow"><div class="process-block"><h4>FEEDER</h4><span class="badge unknown">NOT AVAILABLE</span><p>Chưa có telemetry riêng</p></div><span class="flow-arrow">→</span><div class="process-block"><h4>CONVEYOR</h4><span class="badge unknown">NOT AVAILABLE</span><p>Chưa có telemetry riêng</p></div><span class="flow-arrow">→</span><div class="process-block"><h4>SENSOR</h4><span class="badge unknown">NOT AVAILABLE</span><p>Chưa có telemetry riêng</p></div><span class="flow-arrow">→</span><div class="process-block"><h4>VISION</h4><span class="badge unknown">NOT AVAILABLE</span><p>Chưa có telemetry riêng</p></div><span class="flow-arrow">→</span><div class="process-block"><h4>CLASSIFICATION</h4><span class="badge unknown">NOT AVAILABLE</span><p>Chưa có telemetry riêng</p></div><span class="flow-arrow">→</span><div class="process-block"><h4>SORTING</h4><span class="badge unknown">NOT AVAILABLE</span><p>Chưa có telemetry riêng</p></div><div class="output-branches"><div class="process-block"><h4>↗ OK OUTPUT</h4><span class="badge unknown">NOT AVAILABLE</span></div><div class="process-block"><h4>↘ NG REJECT</h4><span class="badge unknown">NOT AVAILABLE</span></div></div></div>
+<div class="camera-preview-toolbar"><span id="camera-preview-state" class="badge unknown">NO_DATA</span><span>Camera source: <b id="camera-preview-source">UNKNOWN</b></span><span>Quality: <b>NOT_EVALUATED</b></span></div>
+<div id="camera-preview-viewport"><img id="camera-preview-image" alt="Frame Basler với Blister bbox, class và confidence từ cùng inference" hidden><p id="camera-preview-placeholder" role="status">Chưa có frame camera được xác nhận.</p></div>
+<div class="camera-preview-toolbar"><span>Detection: <b id="camera-preview-detection">UNKNOWN</b></span><span>Count: <b id="camera-preview-count">—</b></span><span id="camera-preview-fps">—</span></div>
+<p class="scope">Detection Only • Không xác nhận OK/NG hoặc thao tác sorting. Ảnh preview giới hạn tốc độ, không phải benchmark máy.</p>
 <p id="ov-note" class="scope">Chưa có dữ liệu tổng thể.</p></section>
 <section class="panel"><h3>LATEST RECORDED PRODUCT</h3><div class="latest-strip"><span id="ov-product" class="mono">—</span><span id="ov-result" class="badge unknown">UNKNOWN</span><span id="ov-time" class="scope">—</span></div></section></section>
 <section id="production-page" class="detail-page" hidden><div class="page-heading"><h2>PRODUCTION <span>/ Active machine run</span></h2><span id="prod-source" class="badge unknown">UNKNOWN</span></div>

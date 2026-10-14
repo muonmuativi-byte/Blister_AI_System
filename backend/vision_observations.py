@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from backend.auth import require_user
 from core.settings import WEB_ORIGIN
 from core.vision_observation import MAX_PAYLOAD_BYTES, VisionObservationV0
+from vision.preview_protocol import preview_fps, DEFAULT_PREVIEW_FPS
 
 
 @dataclass(frozen=True)
@@ -19,8 +20,10 @@ class VisionIngestConfig:
     enabled: bool = False
     token: str = field(default='', repr=False)
     source: str | None = None
+    preview_fps: float = DEFAULT_PREVIEW_FPS
 
     def __post_init__(self):
+        object.__setattr__(self, 'preview_fps', preview_fps(self.preview_fps))
         if self.enabled and (not re.fullmatch(r'[A-Za-z0-9_-]{43,128}', self.token)
                              or self.source not in ('REAL', 'SIMULATION')):
             raise ValueError('Vision ingest requires a private random credential and explicit source')
@@ -34,7 +37,8 @@ class VisionIngestConfig:
             if WEB_ORIGIN != 'http://127.0.0.1:8000' or os.getenv('WEB_CONCURRENCY', '1') != '1':
                 raise ValueError('Vision V0 ingest requires local mode and one ASGI worker')
         return cls(enabled == 'true', os.getenv('BLISTER_VISION_INGEST_TOKEN', ''),
-                   os.getenv('BLISTER_VISION_OBSERVATION_SOURCE'))
+                   os.getenv('BLISTER_VISION_OBSERVATION_SOURCE'),
+                   preview_fps(os.getenv('BLISTER_VISION_PREVIEW_FPS', str(DEFAULT_PREVIEW_FPS))))
 
 
 class ObservationStore:
@@ -52,12 +56,17 @@ class ObservationStore:
         self.retired = set()
         self.stale_after = 5.0
         self.listeners = set()
+        self.preview = None
+        self.preview_viewers = {}
+        self.ingest_busy = False
+        self.preview_sends = 0
 
     def reserve_request(self):
         now = self.clock()
         if now < self.next_request:
             raise HTTPException(429, 'Vision update rate exceeded', headers={'Retry-After': '1'})
-        self.next_request = now + 0.2
+        # 20% bounded arrival jitter headroom; producer/browser still capped at configured FPS.
+        self.next_request = now + 0.8/self.config.preview_fps
 
     def accept(self, observation):
         now = self.wall_clock()
@@ -80,6 +89,7 @@ class ObservationStore:
                 if len(self.retired) >= 32:
                     raise HTTPException(503, 'Producer restart capacity reached; restart backend')
                 self.retired.add(previous.producer_session_id)
+        self.preview = None  # A metadata-only/error update invalidates the previous image.
         self.latest = observation.model_copy(deep=True, update={'server_received_at': now})
         self.received, self.initial_age = self.clock(), age
         self.revision += 1
@@ -105,8 +115,7 @@ def store_for(request):
 router = APIRouter()
 
 
-@router.post('/internal/vision/observations', status_code=202)
-async def ingest_observation(request: Request):
+def authorize_ingest(request):
     store = store_for(request)
     config = store.config
     if not config.enabled:
@@ -119,6 +128,12 @@ async def ingest_observation(request: Request):
     if (request.client is None or request.client.host not in ('127.0.0.1', '::1')
             or any(h in request.headers for h in ('origin', 'cookie', 'forwarded', 'x-forwarded-for', 'cf-connecting-ip'))):
         raise HTTPException(403, 'Direct local service requests only')
+    return store
+
+
+@router.post('/internal/vision/observations', status_code=202)
+async def ingest_observation(request: Request):
+    store = authorize_ingest(request)
     if request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
         raise HTTPException(415, 'JSON required')
     store.reserve_request()

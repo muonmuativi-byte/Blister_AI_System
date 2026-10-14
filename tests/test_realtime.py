@@ -190,6 +190,18 @@ class SnapshotHubTests(IsolatedAsyncioTestCase):
 
 
 class RealtimeRegistrationTests(TestCase):
+    def test_installed_uvicorn_supports_websocket_upgrade(self):
+        # A registered ASGI route is insufficient when Uvicorn lacks a WS driver.
+        # Config.load is offline: it neither binds a socket nor starts lifespan/DB.
+        from uvicorn import Config
+        from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
+
+        for mode in ('auto', 'websockets-sansio'):
+            with self.subTest(mode=mode):
+                config = Config(app, ws=mode, log_config=None)
+                config.load()
+                self.assertIs(config.ws_protocol_class, WebSocketsSansIOProtocol)
+
     def test_snapshot_websocket_route_is_registered(self):
         self.assertEqual(str(app.url_path_for('websocket_snapshot')), '/ws/snapshot')
 

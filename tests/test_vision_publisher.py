@@ -74,3 +74,64 @@ class PublisherTests(TestCase):
         self.publisher.close()
         with self.assertRaises(RuntimeError): self.publisher.submit(observation())
         with self.assertRaises(RuntimeError): self.publisher.start()
+
+
+    def test_success_cadence_uses_start_time_not_post_completion(self):
+        def send(raw):
+            self.time += .030
+            return True
+        self.publisher._send = send
+        self.publisher.submit(observation())
+        self.assertTrue(self.publisher.send_pending())
+        self.assertAlmostEqual(self.publisher.next_send, .2)
+        self.time = .199
+        self.publisher.submit(observation())
+        self.assertFalse(self.publisher.send_pending())
+        self.time = .2
+        self.assertTrue(self.publisher.send_pending())
+
+    def test_slow_post_keeps_only_newest_pending_frame_and_no_completion_delay(self):
+        def slow_send(raw):
+            self.publisher.submit(observation(frame_id='discarded'))
+            self.publisher.submit(observation(frame_id='newest'))
+            self.time += .5
+            return True
+        self.publisher._send = slow_send
+        self.publisher.submit(observation(frame_id='first'))
+        self.assertTrue(self.publisher.send_pending())
+        self.assertEqual(self.publisher.next_send, .5)
+        self.assertEqual(json.loads(self.publisher._pending)['frame_id'], 'newest')
+        self.publisher._send = lambda raw:self.sent.append(json.loads(raw)) or True
+        self.assertTrue(self.publisher.send_pending())
+        self.assertEqual([x['frame_id'] for x in self.sent], ['newest'])
+        self.assertIsNone(self.publisher._pending)
+
+    def test_429_honors_retry_after_without_replaying_failed_frame(self):
+        from urllib.error import HTTPError
+        self.publisher._send = lambda raw: (_ for _ in ()).throw(HTTPError(URL,429,'limited',{'Retry-After':'2'},None))
+        self.publisher.submit(observation())
+        self.assertFalse(self.publisher.send_pending())
+        self.assertEqual(self.publisher.next_send,2)
+        self.publisher.submit(observation(frame_id='latest'))
+        self.time=1.99
+        self.assertFalse(self.publisher.send_pending())
+        self.time=2
+        self.publisher._send=lambda raw:self.sent.append(json.loads(raw)) or True
+        self.assertTrue(self.publisher.send_pending())
+        self.assertEqual(self.sent[0]['frame_id'],'latest')
+
+    def test_bounded_rate_config_and_numeric_diagnostics(self):
+        from vision.preview_protocol import PreviewTiming
+        from io import StringIO
+        for fps in (0,11,float('nan')):
+            with self.assertRaises(ValueError):ObservationPublisher(URL,TEST_TOKEN,'REAL',max_fps=fps)
+        timing=PreviewTiming('test',enabled=True,clock=lambda:self.time)
+        output=StringIO()
+        with patch('sys.stdout',output):
+            for i in range(100):timing.record(http_ms=10,accepted=1)
+            self.assertEqual(output.getvalue(),'')
+            self.time=10;timing.record(http_ms=20,accepted=0)
+        report=json.loads(output.getvalue().split(' ',1)[1])
+        self.assertEqual(report['samples'],101);self.assertEqual(report['sums']['accepted'],100)
+        self.assertEqual(report['maxima']['http_ms'],20)
+        self.assertNotIn(TEST_TOKEN,output.getvalue());self.assertEqual(timing.count,0)

@@ -5,6 +5,8 @@ Status: **SOFTWARE FINAL REVIEW PASS**. Commit checkpoint: `feat: add vision v0 
 
 This is an offline software implementation. No physical camera, PLC, live database, model inference, migration, tunnel or machine command was executed. The external worker/model were read only; neither was modified or copied into Git. PLC Device Map / Mitsubishi integration remains FROZEN while the operator rewrites Ladder.
 
+S-V0.3 follow-up (2026-10-13, uncommitted at review): see `VISION_V0_LIVE_PREVIEW.md` for the opt-in external-worker attachment and authenticated Overview JPEG path. The sections below retain the S-V0.2 checkpoint evidence.
+
 ## Evidence from the external demonstration
 
 Authorized source directory: `D:\KhoaHocDoAn\Tailieu_Khoahoc\YOLOV11\Folder_TakePic_ToTrain`.

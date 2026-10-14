@@ -21,6 +21,7 @@ function navigate(page) {
     byId('placeholder-page').hidden = ['home','overview','production','vision','events','alarms','history'].includes(page);
     text('placeholder-title', page.toUpperCase());
     historyNavigate(page);
+    previewNavigate(page);
     for (const p of pages) {
         if (p === page) byId('nav-' + p).setAttribute('aria-current', 'page');
         else byId('nav-' + p).removeAttribute('aria-current');

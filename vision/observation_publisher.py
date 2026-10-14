@@ -5,12 +5,15 @@ no replay of failed requests and no camera/YOLO dependency in this module.
 """
 import ipaddress
 import json
+import math
 import re
 import threading
 import time
 from urllib.parse import urlsplit
+from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from uuid import uuid4
+from vision.preview_protocol import MEDIA_TYPE, pack_preview, preview_fps, DEFAULT_PREVIEW_FPS, PreviewTiming
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -19,7 +22,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class ObservationPublisher:
-    def __init__(self, url, token, source, *, send=None, clock=time.monotonic):
+    def __init__(self, url, token, source, *, send=None, clock=time.monotonic, max_fps=DEFAULT_PREVIEW_FPS):
         parsed = urlsplit(url)
         try:
             local = ipaddress.ip_address(parsed.hostname).is_loopback
@@ -41,10 +44,13 @@ class ObservationPublisher:
         self._pending = None
         self._thread = None
         self.next_send = float('-inf')
-        self.backoff = 0.2
+        self.interval = 1/preview_fps(max_fps)
+        self.backoff = self.interval
+        self._pending_at = None
+        self.timing = PreviewTiming('publisher')
         self.last_status = 'NOT_STARTED'
 
-    def submit(self, observation):
+    def submit(self, observation, preview_jpeg=None):
         # Snapshot caller data now; never mutate or queue references to camera buffers.
         value = dict(observation)
         if value.get('source', self.source) != self.source or value.get('product_id') is not None:
@@ -57,14 +63,19 @@ class ObservationPublisher:
             raw = json.dumps(value, allow_nan=False, separators=(',', ':')).encode('utf-8')
             if len(raw) > 65536:
                 raise ValueError('Observation too large')
+            if preview_jpeg is not None:
+                raw = pack_preview(value, preview_jpeg)
             self.sequence += 1
             self._pending = raw
+            self._pending_at = self.clock()
         self._wake.set()
 
     def _http_send(self, raw):
         opener = build_opener(ProxyHandler({}), NoRedirect())
-        request = Request(self.url, data=raw, headers={
-            'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self._token}, method='POST')
+        preview = not raw.startswith(b'{')
+        url = self.url.replace('/observations', '/preview') if preview else self.url
+        request = Request(url, data=raw, headers={
+            'Content-Type': MEDIA_TYPE if preview else 'application/json', 'Authorization': 'Bearer ' + self._token}, method='POST')
         with opener.open(request, timeout=1.0) as response:
             return response.status == 202
 
@@ -74,15 +85,34 @@ class ObservationPublisher:
             return False
         with self._lock:
             raw, self._pending = self._pending, None
+            submitted_at = self._pending_at
         if raw is None:
             return False
+        started = self.clock()
+        http_start = time.perf_counter()
+        retry_after = 0.0
+        limited = False
         try:
             success = self._send(raw)
+        except HTTPError as error:
+            success = False
+            limited = error.code == 429
+            if limited:
+                try:
+                    retry_after = float((error.headers or {}).get('Retry-After', '1'))
+                except (ValueError, TypeError):
+                    retry_after = 1.0
+                retry_after = min(30.0, max(1.0, retry_after)) if math.isfinite(retry_after) else 1.0
+            error.close()
         except Exception:
             success = False  # Never log credential/URL/SDK exception text.
         self.last_status = 'ACCEPTED' if success else 'UNAVAILABLE'
-        self.backoff = 0.2 if success else min(5.0, max(0.5, self.backoff * 2))
-        self.next_send = self.clock() + self.backoff
+        self.backoff = self.interval if success else min(5.0, max(0.5, self.backoff * 2))
+        # Start-to-start on success; no catch-up burst after a slow request.
+        self.next_send = max(started+self.interval, self.clock()) if success else self.clock()+max(self.backoff, retry_after)
+        self.timing.record(accepted=int(success), failed=int(not success), rate_limited=int(limited),
+                           http_ms=(time.perf_counter()-http_start)*1000,
+                           queue_ms=max(0, started-submitted_at)*1000)
         return success
 
     def start(self):
@@ -93,10 +123,13 @@ class ObservationPublisher:
 
     def _run(self):
         while not self._stop.is_set():
-            self._wake.wait(0.2)
+            delay = self.next_send-self.clock()
+            if delay > 0:
+                self._stop.wait(delay)
+                continue
             self._wake.clear()
-            self.send_pending()
-            self._stop.wait(max(0.01, min(0.2, self.next_send-self.clock())))
+            if not self.send_pending():
+                self._wake.wait(0.2)
 
     def close(self):
         self._stop.set()

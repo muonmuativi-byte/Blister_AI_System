@@ -1,10 +1,10 @@
 # Blister AI System — Ngữ cảnh bàn giao
 
-Cập nhật: 2026-10-12 (Asia/Saigon).
+Cập nhật: 2026-10-14 (Asia/Saigon).
 
-Last context reconciliation: 2026-10-12 (Asia/Saigon), S-V0.2 offline software review.
+Last context reconciliation: 2026-10-14 (Asia/Saigon), S-V0.3 final review and operator acceptance.
 
-Context reconciled from source baseline: `2b03a870de2c576118c7d709191771254df45eaa`, with S-V0.2 changes reviewed for the commit described below. Git/source must be re-verified before treating status statements as current.
+Context reconciled from source baseline: `af36758d2399398687a3be8f6d8e09f0ba9c183d`, plus S-V0.3 changes described below. Git/source must be re-verified before treating status statements as current.
 
 ## Project state authority
 
@@ -12,7 +12,64 @@ Context reconciled from source baseline: `2b03a870de2c576118c7d709191771254df45e
 - Trước khi dùng một trạng thái trong context như trạng thái hiện tại, kiểm tra `git status`, `git log` gần nhất và source/file thực tế khi cần.
 - Nếu Git/source mâu thuẫn với context, xác minh implementation rồi cập nhật tài liệu; không revert code chỉ để khớp context cũ.
 
-## Trạng thái mới nhất — S-V0.2 Vision V0 SOFTWARE FINAL REVIEW PASS
+## 2026-10-14 — S-V0.3 OPERATOR ACCEPTED / FINAL REVIEW PASS
+
+- Operator confirms Basler acA1300-30gm + YOLO26n, REAL annotated Overview images, Vision observations and restored preview after freeze/STALE fix. Accepts approximately 2–5 displayed FPS; no further speed optimization. This is operator evidence, not an agent-run camera test. Earlier pending-retest/uncommitted notes below are historical checkpoint records.
+- Commit checkpoint: `feat: integrate basler vision live preview into scada`. Scope is S-V0.3 only; existing separate calibration work and its shared-document sections remain uncommitted. No camera/PLC access or runtime edits during final review.
+- Re-run: focused Vision 77 PASS; full discovery 297 = 273 PASS + 24 unrelated calibration SKIP (backend venv lacks OpenCV), 0 FAIL/ERROR; JS 92 PASS; worker offline doubles 5/5 PASS; AST 96 S-V0.3 Python files (+4 pending calibration files), syntax/pip/diff checks PASS.
+- External `basler_yolo.py` and its `.s-v0.3-before.bak` are outside Git; verified hashes and reproducible unified diff are recorded in `Documentation/VISION_V0_LIVE_PREVIEW.md`. Neither worker nor best.pt is included as a repository artifact. Preview remains local, one backend worker, bounded 5 FPS, original TTL and latest-only frames; DETECTED is not QUALITY_OK.
+- Next checkpoint CAM-CAL-01: fixed camera at conveyor entrance; operator reports original 1280×960 checkerboard image and OpenCV detection of 15×9 inner corners; cells reported 6×7 mm. Confirm which dimension maps to each axis and actual printed measurements; do not assume square cells. No absolute gantry coordinates or camera→machine transform verified. PLC Device Map FROZEN; Digital Twin remains end-of-project work. No calibration implementation in this commit.
+
+## 2026-10-13 — S-V0.3 stable 5 FPS preview recovery (UNCOMMITTED)
+
+- User decision: stop 8–10 FPS optimization; stable 5 FPS configuration, 2–4 displayed FPS acceptable. Shared Python default and `.env.example` now 5; browser interval is >=200 ms, never automatically increases from a faster server hint. Operator must restart A/B with explicit FPS=5; .env and running processes untouched.
+- Proven frontend defect: early fractional timer wakeup cleared the timer then returned before `previewNext`, leaving no scheduled GET. Fixed rounding/minimum delay and rearm-on-early-return. The regression failed before the fix and passed afterwards. Original frame TTL/security/429 backoff remain; no architecture rewrite.
+- Verified all 11 files in `.runtime/preview-performance-before/`; partial source/test/config backup, not a full project snapshot. No files restored because the narrow defect was reproduced and fixed; no current integration contracts discarded. Old preview used recurring 250 ms polling plus completion delay; historical REAL usability is operator evidence.
+- Offline checks: Vision 77 PASS, full Python 273 PASS / 0 FAIL / 0 ERROR, JS 92 PASS / 0 FAIL, AST 96 files, JS syntax/diff checks PASS. New tests drive 60 simulated seconds of timer-driven image/revision updates and failure recovery; ASGI doubles verify 300 paired frames at 5 FPS and TTL expiry.
+- REAL continuous preview remains pending operator 60-second retest. Exact A/B commands and acceptance: `Documentation/VISION_V0_LIVE_PREVIEW.md`. No camera/PLC execution, model modification, DB change, dependency change, commit/tag/push.
+
+## 2026-10-13 — S-V0.3 preview 429 stability (UNCOMMITTED)
+
+Historical step; stable defaults and timer fix are recorded above.
+
+- Resumed actual HEAD `af36758`, preserving 15 modified + 8 untracked S-V0.3 files. The rejected frontend edit was absent (byte-identical to its pre-edit backup); the preceding backend token-bucket patch was already present. No reset/restart/hardware execution.
+- Fixed false camera OFFLINE on GET 429: retain only the original still-fresh frame/source with RATE_LIMITED warning; transport errors remain TRANSPORT_ERROR. Original TTL still expires to STALE, duplicate 200 never renews age, actual camera OFFLINE/ERROR and auth denial clear immediately. One in-flight GET/decode and all existing security/observation/WebSocket contracts remain.
+- GET quota now refills at configured FPS with capacity two for arrival jitter; four session leases/four sends remain. Tabs share one session budget and may still encounter legitimate 429. POST limiter unchanged. Server reason enum + Retry-After drive bounded diagnostics/backoff; unknown reason stays UNKNOWN. Reset during pending GET/decode preserves measurement ownership, not freshness.
+- User-described screenshot shows 200, not 429: the actual earlier 429 response detail/cause remains NOT VERIFIED. No measured post-fix camera FPS/latency claim. Operator A/B restart and retest instructions: `Documentation/VISION_V0_LIVE_PREVIEW.md`.
+- Checks: Vision 76 PASS; full Python 272 PASS / 0 FAIL / 0 ERROR; JS 90 PASS / 0 FAIL; AST 96 Python files, both JS syntax checks, pip check and diff check PASS. No dependency, camera worker/model, PLC, database or Digital Twin change in this follow-up. No commit/tag/push.
+
+## 2026-10-13 — S-V0.3 bounded preview performance optimization (UNCOMMITTED)
+
+Historical step: its GET minimum-gap policy below is superseded by the preview stability section above.
+
+- Operator reports REAL/LIVE annotated Overview frames and repeated preview POST 202 after correcting A/B configuration. This supersedes the earlier NO_DATA blocker; it is operator evidence, not an agent-run camera test. Camera was not started/restarted by this work.
+- Confirmed source bottlenecks: 250 ms browser interval plus another 250 ms after completion; publisher also added 200 ms after POST completion. Replaced by single-flight start-to-start scheduling and one latest pending publisher packet. Bridge preserves nominal cadence across camera-frame quantization, without catch-up after a stall. No catch-up queue; hidden/logout/navigation abort, 1.5 s GET/decode deadline, 5 s freshness, same-frame pairing and NOT_EVALUATED remain.
+- Coordinated BLISTER_VISION_PREVIEW_FPS defaults to 8, allows 1..10; set identically in backend/worker. Browser gets bounded cadence from authenticated response header. Server retains 4 viewers/4 sends with 20% arrival-jitter margin (guard max 10 requests/s at 8 FPS, 12.5/s at 10 FPS); worker/browser normal cadence never exceeds selected FPS. 429 Retry-After honored with bounded backoff. No Auth bypass, DB migration/frames, PLC, model, taxonomy or Product_ID changes.
+- Optional fixed numeric worker aggregates every >=10 seconds; browser cameraPreviewDiagnostics() exposes measured GET/decode/unique DOM frame commits and callback-to-display age. No per-frame logs/secrets. This is not sensor exposure-to-photon latency; exact YOLO completion time and physical display refresh remain unmeasured.
+- Synthetic OpenCV-only benchmark: 30 measured frames per fixture, 1280x960 to 960x720, quality 75: flat mean/max 3.671/5.316 ms, 11,427 bytes; noise mean/max 6.630/10.527 ms, 319,229 bytes. No camera/model imports. Existing JPEG quality, dimensions and byte cap retained. Real 8/10 FPS BEFORE/AFTER remains NOT MEASURED; operator measurement required.
+- Final offline verification after optimization: Vision 74 PASS + realtime 20 PASS; full Python 270 PASS / 0 FAIL / 0 ERROR; JS 84 PASS / 0 FAIL; AST 96 files, both JS syntax checks, pip check and git diff --check PASS. External worker 5/5 smoke scenarios PASS with camera/model/network doubles and real OpenCV synthetic JPEG only. best.pt and external worker SHA-256 unchanged. No physical camera execution or live performance claim.
+- Pre-optimization bytes of 11 changed source/test/config files preserved in ignored `.runtime/preview-performance-before/`. No rollback from committed HEAD (would discard pending S-V0.3). Exact A/B commands, 5 FPS conservative rollback, full backup rollback and timing interpretation are in Documentation/VISION_V0_LIVE_PREVIEW.md. No commit/tag/push.
+
+## 2026-10-13 — S-V0.3 WS / NO_DATA runtime diagnosis (UNCOMMITTED)
+
+- Preserved all pending S-V0.3 work on HEAD `af36758d2399398687a3be8f6d8e09f0ba9c183d`. No runtime algorithm, external worker, .env, PLC, database schema or Product/quality contract changed in this follow-up.
+- Actual repo venv already contains websockets 17.2 (package filesystem timestamp 14:55:33 local), uvicorn 0.52.4, Python 3.14; wsproto absent. Config.load selects WebSocketsSansIOProtocol; `/ws/snapshot` resolves on the included realtime router. FastAPI lazy `_IncludedRouter` entries must not be mistaken for missing routes.
+- One listening Uvicorn app process was observed (PID 5820, venv launcher parent 21572, started 14:56:48); launcher/child are not two backend workers. Live anonymous WS upgrade reaches Auth and returns HTTP 403, not 404. Old startup warnings were not captured; missing dependency in the OLD process remains a plausible explanation, not retrospectively proven. Current browser refresh recognizes MANAGER and opens Overview without a new WebSocket console error; authenticated HTTP 101 is still pending direct evidence.
+- Confirmed NO_DATA configuration cause: actual backend and Basler worker startup environments have no ingest/publish enable flags or service credential. Worker has no repo PYTHONPATH. Backend guard directly returns 503 `Vision ingest disabled`; no accepted frame exists in its RAM store. OpenCV detection alone does not enable publishing. No shared nonempty credential was found (boolean comparison only; no secret printed).
+- Added `websockets==17.2` to project requirements (already installed; no reinstall needed), plus one offline Uvicorn protocol regression. Operator A/B commands in `Documentation/VISION_V0_LIVE_PREVIEW.md` now explicitly select `--ws websockets-sansio`, one worker, local origin, shared DPAPI credential, and both opt-in flags. Only operator starts/restarts the camera.
+- Checks: realtime 20 PASS, Vision 66 PASS, full Python 262 PASS / 0 FAIL / 0 ERROR; JS 77 PASS; AST 96 files, dashboard/preview syntax, pip check and diff check PASS. Tests use doubles; live inspection used loopback and existing browser authentication, no fabricated camera frame/DB record.
+- Pending operator restart with corrected config, then capture actual preview POST 202, fresh REAL observation, valid image/Overview annotations and authenticated WS upgrade. No camera was started by the agent. No commit/tag/push.
+
+## 2026-10-13 — S-V0.3 SOFTWARE READY FOR REAL CAMERA REVIEW (UNCOMMITTED)
+
+- Baseline `af36758d2399398687a3be8f6d8e09f0ba9c183d`, initial tree CLEAN. Added opt-in bridge into existing external worker and authenticated latest-JPEG Overview preview; reused ObservationPublisher, V0 contract/RAM/auth and same FastAPI app. No second acquisition/inference loop. Detection/quality/Product_ID remain separate; no DB records/migrations/PLC/Gateway changes.
+- Atomic observation + annotated image packet; max 512 KiB JPEG / 960×720, 64 KiB metadata, publisher 1–5 FPS (default 5), browser <=4 polls/s, one pending packet, 4 session viewers / 4 simultaneous media sends, bounded deadlines, five-second TTL. Local single-worker only; no tunnel/public media. Camera/Inference/producer loss never becomes 0/OK/NG.
+- OVERVIEW stage diagram replaced by camera viewport; machine strip/latest recorded product kept. VISION V0 and Inspection statistics unchanged. HOME `#digital-twin-viewport` reserved for S-DT-01; no fake 3D or real axis synchronization. PLC Device Map/Mitsubishi remain FROZEN.
+- External `basler_yolo.py` edited after byte-for-byte backup `basler_yolo.py.s-v0.3-before.bak`; exact diff reviewed. This external edit is NOT tracked by repo Git; backup/checksums/rollback described in `Documentation/VISION_V0_LIVE_PREVIEW.md`. best.pt checksum unchanged, no training/load/camera execution. External smoke strips worker imports and uses camera/model doubles plus real OpenCV on synthetic pixels.
+- Final tests: focused Vision 66 PASS, full Python 261 PASS, JS 77 PASS, AST 96 repo files + external worker PASS, syntax/pip/diff PASS; 5/5 external offline worker scenarios PASS. No physical camera/PLC/network/service/DB access. Real browser/network E2E and camera smoke NOT TESTED; offline tests are not hardware evidence. Dependencies/.env unchanged.
+- Next: operator reviews documented two-terminal local smoke commands and starts camera-only test when ready. No commit/tag/push; no S-DT-01/PLC phase started.
+
+## Mốc trước — S-V0.2 Vision V0 SOFTWARE FINAL REVIEW PASS
 
 - Reconciled from baseline HEAD `2b03a870de2c576118c7d709191771254df45eaa`; final review xác nhận đúng 18 tệp S-V0.2. Git/source vẫn là authority; không coi hash này là HEAD vĩnh viễn.
 - **PLC Device Map / Mitsubishi integration FROZEN theo yêu cầu mới** trong khi operator viết lại Ladder. Không tiếp tục các next-step PLC ở lịch sử bên dưới. Bước tiếp theo S-V0.3: review điểm nối publisher vào worker ngoài repo; chưa được tự nối/chạy camera thật.

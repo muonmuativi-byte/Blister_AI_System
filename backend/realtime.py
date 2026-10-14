@@ -193,6 +193,8 @@ async def realtime_lifespan(app):
         yield
     finally:
         await hub.stop()
+        store.preview = None
+        store.preview_viewers.clear()
 
 
 router = APIRouter()

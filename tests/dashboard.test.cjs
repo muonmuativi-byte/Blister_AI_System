@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('dashboard/exports.js','utf8')+'\n'+fs.readFileSync('dashboard/run-history.js','utf8')+'\n'+fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
+const source=fs.readFileSync('dashboard/preview.js','utf8')+'\n'+fs.readFileSync('dashboard/exports.js','utf8')+'\n'+fs.readFileSync('dashboard/run-history.js','utf8')+'\n'+fs.readFileSync('dashboard/history-ui.js','utf8')+'\n'+fs.readFileSync('dashboard/dashboard.js','utf8');
 const html=fs.readFileSync('dashboard/index.html','utf8');
 function snapshot() {
  return {run:{id:'collection-1',source:'SIMULATION'},as_of:'2026-09-10T09:00:00Z',
@@ -26,8 +26,8 @@ function harness(initial={}) {
  }
  const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
  const h={authenticated:true,role:'OBSERVER',data:snapshot(),calls:[],downloads:[],sockets:[],timeouts:[],now:1000,...initial};
- const context={Date:class extends Date {static now(){return h.wallNow ?? Date.parse('2026-09-10T09:00:00Z')+h.now-1000;}},URL:{createObjectURL(){return 'blob:test';},revokeObjectURL(){}},URLSearchParams,AbortController,console,setInterval(){},setTimeout(fn,delay){const item={fn,delay,active:true};h.timeouts.push(item);return item;},clearTimeout(item){if(item)item.active=false;},performance:{now:()=>h.now},
- document:{body:new Element(),getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();},createElementNS(){return new Element();}},
+ const context={Date:class extends Date {static now(){return h.wallNow ?? Date.parse('2026-09-10T09:00:00Z')+h.now-1000;}},URL:{createObjectURL(){return 'blob:test';},revokeObjectURL(){}},URLSearchParams,AbortController,TextDecoder,Blob,Image:class {constructor(){this.naturalWidth=960;this.naturalHeight=720;} async decode(){if(h.pendingDecode)await h.pendingDecode;if(h.decodeMs)h.now+=h.decodeMs;if(h.badImage)throw Error("Decode failed");}},console,setInterval(){},setTimeout(fn,delay){const item={fn,delay,active:true};h.timeouts.push(item);return item;},clearTimeout(item){if(item)item.active=false;},performance:{now:()=>h.now},
+ document:{addEventListener(type,fn){h.documentEvents ??={};h.documentEvents[type]=fn;},body:new Element(),getElementById(id){assert.ok(elements[id],'Unknown DOM ID '+id);return elements[id];},createElement(){return new Element();},createElementNS(){return new Element();}},
  fetch:async(url,options)=>{
   h.calls.push({url,options});
   if(h.fail)throw new Error('Offline');
@@ -46,6 +46,7 @@ function harness(initial={}) {
   }
   if(url==='/auth/me')return response(200,session);
   if(url==='/auth/logout'){h.authenticated=false;return response(200,{});}
+  if(url==='/vision/preview')return h.pendingPreview ? await h.pendingPreview : (h.previewResponse ?? {ok:true,status:200,headers:{get(){return 'application/json';}},json:async()=>({status:'NO_DATA',envelope:{type:'vision_observation_v0',backend_epoch:'preview-empty',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null}})});
   if(url==='/vision/observation')return h.pendingVision ? await h.pendingVision : response(200,h.vision ?? {type:'vision_observation_v0',backend_epoch:'offline-epoch',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null});
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
   if(url.startsWith('/snapshot?'))return h.pendingScoped ? await h.pendingScoped : response(200,h.scoped ?? {...h.data,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}});
@@ -245,8 +246,8 @@ test('Overview global telemetry never fabricates subsystem states',async()=>{
  const h=harness();await settle();assert.equal(h.e['ov-machine'].textContent,'RUN');
  assert.equal(h.e['ov-source'].textContent,'SIMULATION');
  assert.equal(h.e['ov-run'].textContent,'machine-1');
- assert.match(html,/CLASSIFICATION/);assert.match(html,/OK OUTPUT/);assert.match(html,/NG REJECT/);
- assert.equal((html.match(/Chưa có telemetry riêng/g)||[]).length,6);
+ assert.match(html,/camera-preview-viewport/);assert.match(html,/NOT_EVALUATED/);assert.doesNotMatch(html,/class="process-block"/);
+ assert.match(html,/Trạng thái máy tổng thể không xác nhận trạng thái từng cụm thiết bị/);
  h.state.data.current_machine.status='DISCONNECTED';await h.c.loadDashboard();
  assert.equal(h.e['ov-machine'].textContent,'UNKNOWN');assert.equal(h.e['ov-speed'].textContent,'—');
  assert.equal(h.e['ov-quality'].textContent,'DISCONNECTED');
@@ -719,4 +720,237 @@ test('V0 late REST response or error cannot replace newer WS state even at same 
   resolve({ok:!reject,status:reject?503:200,json:async()=>({type:'vision_observation_v0',backend_epoch:'old-epoch',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null})});await settle();
   assert.equal(h.e['v0-count'].textContent,'1');assert.equal(h.e['v0-source'].textContent,'REAL');
  }
+});
+
+function previewResponse(envelope=visionEnvelope(),status='LIVE') {
+ const metadata=Buffer.from(JSON.stringify({status,envelope}));
+ const packet=Buffer.concat([Buffer.alloc(4),metadata,Buffer.from([255,216,255,217])]);packet.writeUInt32BE(metadata.length);
+ return {ok:true,status:200,headers:{get(){return 'application/vnd.blister.preview';}},arrayBuffer:async()=>packet.buffer.slice(packet.byteOffset,packet.byteOffset+packet.length)};
+}
+test('Preview lives only in Overview with session auth and same-frame metadata',async()=>{
+ const h=harness({previewResponse:previewResponse()});await settle();
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,0);
+ h.c.navigate('overview');await settle();
+ assert.equal(h.e['camera-preview-state'].textContent,'LIVE');assert.equal(h.e['camera-preview-source'].textContent,'REAL');
+ assert.equal(h.e['camera-preview-count'].textContent,'1');assert.equal(h.e['camera-preview-image'].hidden,false);
+ assert.equal(h.e['header-source'].textContent,'SIMULATION');assert.equal(h.e.ok.textContent,'1');
+ const request=h.state.calls.find(x=>x.url==='/vision/preview').options;
+ assert.equal(request.credentials,'same-origin');assert.equal(request.cache,'no-store');assert.deepEqual(Object.keys(request.headers),['X-SCADA-Preview']);
+ assert.ok(html.indexOf('digital-twin-viewport')<html.indexOf('overview-page'));assert.match(html,/3D DIGITAL TWIN — DEFERRED/);
+ h.c.navigate('vision');assert.equal(h.e['camera-preview-image'].hidden,true);
+});
+test('Preview zero is valid but stale/no-data/offline/error remove image and counts',async()=>{
+ const h=harness({previewResponse:previewResponse(visionEnvelope({detection_status:'NOT_DETECTED',detection_count:0,detections:[]}))});await settle();
+ h.c.navigate('overview');await settle();assert.equal(h.e['camera-preview-count'].textContent,'0');
+ h.state.now+=6000;h.state.pendingPreview=new Promise(()=>{});h.c.refreshCameraPreview();
+ assert.equal(h.e['camera-preview-state'].textContent,'STALE');assert.equal(h.e['camera-preview-image'].hidden,true);
+ for(const status of ['NO_DATA','OFFLINE','ERROR']){h.c.clearCameraPreview(status);assert.equal(h.e['camera-preview-state'].textContent,status);assert.equal(h.e['camera-preview-count'].textContent,'—');}
+});
+test('Preview slow request has no backlog and cannot restore image after logout/navigation',async()=>{
+ for(const action of ['logout','navigate']){
+  let release;const h=harness({pendingPreview:new Promise(r=>release=r)});await settle();h.c.navigate('overview');
+  for(let i=0;i<10;i++)h.c.refreshCameraPreview();assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,1);
+  if(action==='logout')await h.c.logoutUser();else h.c.navigate('home');
+  release(previewResponse());await settle();assert.equal(h.e['camera-preview-image'].hidden,true);
+ }
+});
+test('Preview rejects old packets, malformed types, unsafe quality and decode errors',async()=>{
+ for(const changes of [{wallNow:Date.parse('2026-09-10T09:00:20Z')},{badImage:true},{previewResponse:previewResponse(visionEnvelope({quality_status:'OK'}))}]){
+  const h=harness({previewResponse:previewResponse(),...changes});await settle();h.c.navigate('overview');await settle();
+  assert.equal(h.e['camera-preview-image'].hidden,true);assert.notEqual(h.e['camera-preview-state'].textContent,'LIVE');
+ }
+});
+test('Preview transport failure retains only fresh image while session expiry clears it and returns Login',async()=>{
+ const h=harness({previewResponse:previewResponse()});await settle();h.c.navigate('overview');await settle();
+ h.state.now+=300;h.state.fail=true;await h.c.loadCameraPreview();assert.equal(h.e['camera-preview-image'].hidden,false);
+ assert.equal(h.e['camera-preview-state'].textContent,'TRANSPORT_ERROR');
+ h.state.fail=false;h.state.now+=300;h.state.authenticated=false;await h.c.loadCameraPreview();assert.equal(h.e['login-panel'].hidden,false);
+ assert.equal(h.e['camera-preview-image'].hidden,true);
+});
+
+
+function scheduledPreview(h) { return vm.runInContext('previewTimer',h.c); }
+test('Preview early timer wakeup rearms instead of permanently stopping the fetch loop',async()=>{
+ const h=harness({previewResponse:previewResponse(),decodeMs:7.4});await settle();h.c.navigate('overview');await settle();
+ const first=scheduledPreview(h),requests=h.state.calls.filter(x=>x.url==='/vision/preview').length;
+ h.state.now=vm.runInContext('previewNext',h.c)-.25;first.active=false;first.fn();await settle();
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,requests);
+ const rearmed=scheduledPreview(h);assert.ok(rearmed,'early callback must leave a live timer');
+ assert.ok(rearmed.delay>=1,'round fractional wait up, do not spin');
+ h.state.now+=rearmed.delay;rearmed.active=false;rearmed.fn();await settle();
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,requests+1);
+ assert.ok(scheduledPreview(h));
+});
+test('Preview starts on cadence without completion delay or interval double throttle',async()=>{
+ const h=harness({previewResponse:previewResponse(),decodeMs:10});await settle();
+ let release;h.state.pendingPreview=new Promise(r=>release=r);h.c.navigate('overview');
+ h.state.now+=30;release(previewResponse());await settle();
+ assert.equal(scheduledPreview(h).delay,160); // 200 - 30 GET - 10 decode at stable 5 FPS
+ assert.equal(h.c.cameraPreviewDiagnostics().display_commits,1);
+ assert.equal(h.c.cameraPreviewDiagnostics().get_ms_mean,30);
+ assert.equal(h.c.cameraPreviewDiagnostics().decode_ms_mean,10);
+ const before=h.state.calls.length;h.c.checkCameraPreview();assert.equal(h.state.calls.length,before);
+ h.state.pendingPreview=null;h.state.now+=160;scheduledPreview(h).fn();await settle();
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,2);
+ assert.equal(h.c.cameraPreviewDiagnostics().duplicates,1);
+ assert.equal(h.c.cameraPreviewDiagnostics().display_commits,1);
+});
+test('Preview slow GET resumes immediately with only latest response and no catch-up burst',async()=>{
+ let release;const h=harness({pendingPreview:new Promise(r=>release=r)});await settle();h.c.navigate('overview');
+ h.state.now+=500;for(let i=0;i<20;i++)h.c.refreshCameraPreview();
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,1);
+ release(previewResponse());await settle();assert.equal(scheduledPreview(h).delay,1);
+ h.c.navigate('home');assert.equal(scheduledPreview(h),null);
+});
+test('Preview honors bounded Retry-After and has no 429 retry storm',async()=>{
+ const h=harness({previewResponse:{ok:false,status:429,headers:{get:()=> '2'}}});await settle();h.c.navigate('overview');await settle();
+ assert.equal(scheduledPreview(h).delay,2000);assert.equal(h.c.cameraPreviewDiagnostics().rate_limited,1);
+ for(let i=0;i<30;i++){h.state.now+=10;h.c.refreshCameraPreview();}
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,1);
+ h.c.navigate('home');assert.equal(scheduledPreview(h),null);
+});
+test('Preview hidden tab aborts a decoding frame; resume has no stale completion',async()=>{
+ let finish;const h=harness({previewResponse:previewResponse(),pendingDecode:new Promise(r=>finish=r)});await settle();h.c.navigate('overview');await settle();
+ h.c.document.hidden=true;h.state.documentEvents.visibilitychange();await settle();
+ assert.equal(h.e['camera-preview-image'].hidden,true);assert.equal(scheduledPreview(h),null);
+ finish();await settle();assert.equal(h.e['camera-preview-image'].hidden,true);
+ h.state.pendingDecode=null;h.c.document.hidden=false;h.state.documentEvents.visibilitychange();
+ assert.equal(scheduledPreview(h).delay,1);scheduledPreview(h).fn();await settle();
+ assert.equal(h.e['camera-preview-state'].textContent,'LIVE');
+});
+test('Preview hung decode is bounded by the request deadline and navigation cancels retry',async()=>{
+ const h=harness({previewResponse:previewResponse(),pendingDecode:new Promise(()=>{})});await settle();h.c.navigate('overview');await settle();
+ const deadline=h.state.timeouts.find(x=>x.active && x.delay===1500);assert.ok(deadline);
+ h.state.now+=1500;deadline.fn();await settle();
+ assert.equal(h.e['camera-preview-image'].hidden,true);assert.ok(scheduledPreview(h));
+ h.c.navigate('vision');assert.equal(scheduledPreview(h),null);
+});
+test('Preview stays at 5 FPS or slower despite a faster server hint and rejects unsafe overrides',async()=>{
+ for(const [value,expected] of [['100',200],['125',200],['200',200],['500',500],['1',200],['Infinity',200]]){
+  const response=previewResponse();response.headers.get=k=>k==='content-type'?'application/vnd.blister.preview':value;
+  const h=harness({previewResponse:response});await settle();h.c.navigate('overview');await settle();
+  assert.equal(scheduledPreview(h).delay,expected);assert.equal(h.c.cameraPreviewDiagnostics().poll_interval_ms,expected);
+ }
+});
+test('Preview diagnostics count unique frame commits, never configured or worker FPS',async()=>{
+ const h=harness({previewResponse:previewResponse()});await settle();h.c.navigate('overview');await settle();
+ h.state.now+=1000;const next=visionEnvelope();next.revision=2;next.as_of='2026-09-10T09:00:01Z';
+ h.state.previewResponse=previewResponse(next);await h.c.loadCameraPreview();
+ const measured=h.c.cameraPreviewDiagnostics();assert.equal(measured.display_commits,2);
+ assert.equal(measured.display_commits_fps,2);assert.notEqual(measured.display_commits_fps,26.3);
+});
+
+function limitedPreview(reason='RATE_LIMIT',retry='1') {
+ return {ok:false,status:429,headers:{get:key=>({'retry-after':retry,'x-preview-reason':reason,'x-preview-interval-ms':'125'})[key] ?? null}};
+}
+test('Temporary 429 preserves original fresh frame; watchdog expires it during backoff',async()=>{
+ const h=harness({previewResponse:previewResponse()});await settle();h.c.navigate('overview');await settle();
+ const original=vm.runInContext('previewFrame',h.c),at=vm.runInContext('previewAt',h.c);
+ h.state.now+=300;h.state.previewResponse=limitedPreview('RATE_LIMIT','10');await h.c.loadCameraPreview();
+ assert.equal(h.e['camera-preview-image'].hidden,false);assert.equal(h.e['camera-preview-state'].textContent,'RATE_LIMITED');
+ assert.equal(h.e['camera-preview-source'].textContent,'REAL');assert.equal(h.e['camera-preview-count'].textContent,'1');
+ assert.equal(vm.runInContext('previewFrame',h.c),original);assert.equal(vm.runInContext('previewAt',h.c),at);
+ h.state.now=6001;h.c.checkCameraPreview();
+ assert.equal(h.e['camera-preview-image'].hidden,true);assert.equal(h.e['camera-preview-state'].textContent,'STALE');
+ assert.equal(h.e['camera-preview-count'].textContent,'—');assert.equal(h.e['camera-preview-source'].textContent,'UNKNOWN');
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,2);
+ h.state.now=11300;await h.c.loadCameraPreview();assert.equal(h.e['camera-preview-state'].textContent,'STALE');
+});
+test('429 to 200 recovers LIVE but duplicate response never renews original freshness',async()=>{
+ const h=harness({previewResponse:previewResponse()});await settle();h.c.navigate('overview');await settle();
+ h.state.now+=250;h.state.previewResponse=limitedPreview();await h.c.loadCameraPreview();
+ h.state.now+=1000;h.state.previewResponse=previewResponse();await h.c.loadCameraPreview();
+ assert.equal(h.e['camera-preview-state'].textContent,'LIVE');assert.equal(h.e['camera-preview-image'].hidden,false);
+ assert.equal(h.c.cameraPreviewDiagnostics().display_commits,1);assert.equal(h.c.cameraPreviewDiagnostics().duplicates,1);
+ assert.equal(vm.runInContext('previewAt',h.c),1000);
+ h.state.now=6001;h.c.checkCameraPreview();assert.equal(h.e['camera-preview-state'].textContent,'STALE');
+ const next=visionEnvelope();next.revision=2;next.as_of='2026-09-10T09:00:05Z';next.observation.observed_at=next.as_of;
+ h.state.previewResponse=previewResponse(next);await h.c.loadCameraPreview();
+ assert.equal(h.e['camera-preview-state'].textContent,'LIVE');assert.equal(h.c.cameraPreviewDiagnostics().display_commits,2);
+});
+test('Confirmed camera OFFLINE and access denial clear immediately, unlike transport rate limiting',async()=>{
+ for(const state of ['OFFLINE','ERROR','ACCESS_DENIED']){
+  const h=harness({previewResponse:previewResponse()});await settle();h.c.navigate('overview');await settle();h.state.now+=250;
+  if(state==='ACCESS_DENIED')h.state.forbidden='/vision/preview';
+  else {
+   const e=visionEnvelope({camera_status:state==='OFFLINE'?'OFFLINE':'STREAMING',detection_status:state==='OFFLINE'?'NOT_AVAILABLE':'ERROR',detection_count:null,detections:null,error:{code:'CAMERA_UNAVAILABLE'}});
+   h.state.previewResponse={ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>({status:state,envelope:e})};
+  }
+  await h.c.loadCameraPreview();assert.equal(h.e['camera-preview-image'].hidden,true);
+  assert.equal(h.e['camera-preview-state'].textContent,state);assert.equal(h.c.cameraPreviewDiagnostics().rate_limited,0);
+ }
+});
+test('429 cause uses only server reason; unknown details stay UNKNOWN with bounded backoff',async()=>{
+ for(const [reason,retry,delay,counter] of [['RATE_LIMIT','1',1000,'rate_limit'],['VIEWER_LIMIT','5',5000,'viewer_limit'],['BUSY','1',1000,'busy'],[null,null,1000,'unknown_429'],['<script>','invalid',1000,'unknown_429'],['RATE_LIMIT','1000',30000,'rate_limit'],['RATE_LIMIT','Thu, 10 Sep 2026 09:00:03 GMT',3000,'rate_limit']]){
+  const h=harness({previewResponse:limitedPreview(reason,retry)});await settle();h.c.navigate('overview');await settle();
+  assert.equal(scheduledPreview(h).delay,delay);assert.equal(h.c.cameraPreviewDiagnostics()[counter],1);
+  assert.equal(h.e['camera-preview-state'].textContent,'RATE_LIMITED');assert.equal(h.e['camera-preview-image'].hidden,true);
+  assert.equal(h.c.cameraPreviewDiagnostics().last_429_reason,counter==='unknown_429'?'UNKNOWN':reason);
+  for(let i=0;i<20;i++){h.state.now+=10;h.c.refreshCameraPreview();}
+  assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,1);
+ }
+});
+test('Diagnostics reset during GET/decode keeps completions and original freshness; backoff measures elapsed time',async()=>{
+ for(const phase of ['get','decode']){
+  let release;const pending=new Promise(r=>release=r);
+  const h=harness({previewResponse:previewResponse(),...(phase==='get'?{pendingPreview:pending}:{pendingDecode:pending})});
+  await settle();h.c.navigate('overview');await settle();h.state.now+=50;h.c.resetCameraPreviewDiagnostics();
+  assert.equal(h.c.cameraPreviewDiagnostics().carried_requests,1);
+  release(previewResponse());await settle();
+  assert.equal(h.c.cameraPreviewDiagnostics().requests,1);assert.equal(h.c.cameraPreviewDiagnostics().display_commits,1);
+  h.state.pendingPreview=null;h.state.pendingDecode=null;h.state.now+=250;
+  h.state.previewResponse=limitedPreview();await h.c.loadCameraPreview();h.state.now+=400;
+  assert.equal(h.c.cameraPreviewDiagnostics().backoff_ms,400);
+  assert.equal(h.c.cameraPreviewDiagnostics().last_success_age_ms,650);
+  h.c.resetCameraPreviewDiagnostics();assert.equal(h.c.cameraPreviewDiagnostics().backoff_ms,0);
+  h.state.now+=200;assert.equal(h.c.cameraPreviewDiagnostics().backoff_ms,200);
+  // Fetch-time wall-clock age is conservatively included; resetting never makes it younger.
+  assert.equal(h.c.cameraPreviewDiagnostics().displayed_frame_age_ms,phase==='get'?950:900);
+  h.c.navigate('home');h.state.now+=1000;assert.equal(h.c.cameraPreviewDiagnostics().backoff_ms,200);
+ }
+});
+test('Two tabs sharing a rate budget back off independently without catch-up or clearing fresh frames',async()=>{
+ const tabs=[harness({previewResponse:previewResponse()}),harness({previewResponse:previewResponse()})];
+ await settle();for(const h of tabs)h.c.navigate('overview');await settle();
+ for(const h of tabs){h.state.now+=250;h.state.previewResponse=limitedPreview();await h.c.loadCameraPreview();}
+ for(const h of tabs){
+  for(let i=0;i<20;i++){h.state.now+=25;h.c.refreshCameraPreview();}
+  assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,2);
+  assert.equal(h.e['camera-preview-image'].hidden,false);assert.equal(h.e['camera-preview-state'].textContent,'RATE_LIMITED');
+  h.state.now+=500;h.state.previewResponse=previewResponse();await h.c.loadCameraPreview();
+  assert.equal(h.e['camera-preview-state'].textContent,'LIVE');assert.equal(h.c.cameraPreviewDiagnostics().duplicates,1);
+ }
+});
+test('Preview timer alone advances paired images for 60 simulated seconds and recovers errors without reload',async()=>{
+ const h=harness({previewResponse:previewResponse()});await settle();
+ let urls=0;h.c.URL.createObjectURL=()=>`blob:frame-${++urls}`;
+ h.c.navigate('overview');await settle();let steps=0,lastURL=h.e['camera-preview-image'].src;
+ while(h.state.now<61000 && steps<350){
+  const timer=scheduledPreview(h);assert.ok(timer,'polling must always continue');
+  h.state.now+=timer.delay;timer.active=false;steps++;
+  const envelope=visionEnvelope();envelope.revision=steps+1;
+  envelope.as_of=new Date(Date.parse('2026-09-10T09:00:00Z')+h.state.now-1000).toISOString();
+  envelope.observation.observed_at=envelope.as_of;
+  envelope.observation.fps=steps; // Pair-specific metadata, not actual hardware FPS.
+  h.state.previewResponse=previewResponse(envelope);h.state.fail=steps===20;
+  if(steps===10)h.state.previewResponse=limitedPreview();
+  if(steps===30){
+   envelope.status='STALE';envelope.age_seconds=6;
+   h.state.previewResponse={ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>({status:'STALE',envelope})};
+  }
+  timer.fn();await settle();assert.ok(scheduledPreview(h));
+  if([10,20,30].includes(steps)){
+   assert.equal(h.e['camera-preview-state'].textContent,steps===10?'RATE_LIMITED':steps===20?'TRANSPORT_ERROR':'STALE');
+  } else {
+   assert.equal(h.e['camera-preview-state'].textContent,'LIVE');assert.equal(h.e['camera-preview-image'].hidden,false);
+   assert.notEqual(h.e['camera-preview-image'].src,lastURL);lastURL=h.e['camera-preview-image'].src;
+   assert.equal(vm.runInContext('previewFrame.envelope.revision',h.c),steps+1);
+   assert.equal(h.e['camera-preview-fps'].textContent,steps.toFixed(1)+' fps (worker loop)');
+   assert.equal(h.e['camera-preview-source'].textContent,'REAL');
+   assert.equal(vm.runInContext('previewFrame.envelope.observation.quality_status',h.c),'NOT_EVALUATED');
+  }
+ }
+ assert.ok(h.state.now>=61000);assert.ok(steps>250 && steps<=300);
+ assert.equal(h.c.cameraPreviewDiagnostics().display_commits,steps-2); // Initial frame + successes, three failures.
+ assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,steps+1);
 });
