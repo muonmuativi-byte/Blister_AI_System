@@ -9,6 +9,9 @@ let activeMachineRun = null, productionData = null, productionRequestedAt = 0;
 let realtimeSocket = null, realtimeConnected = false, realtimeRetryTimer = null, realtimeRetryStep = 0;
 let realtimeGeneration = 0, realtimeApplying = false, pendingRealtimeSnapshot = null, lastSnapshotAsOf = -Infinity;
 let visionObservation = null, visionReceivedAt = 0, visionReceipt = -Infinity, visionReadBusy = false, visionUnavailable = false, visionVersion = 0;
+let integrationStatus = null, integrationReadBusy = false, integrationUnavailable = false;
+let mailboxTestStatus = null, mailboxTestReadBusy = false, mailboxTestUnavailable = false;
+let productionControlStatus = null, productionControlBusy = false;
 const realtimeRetryDelays = [1000, 2000, 5000, 10000];
 const pages = ['home','overview','production','vision','events','alarms','history'];
 function badge(id, value, tone = 'unknown') { text(id, value); byId(id).className = 'badge ' + tone; }
@@ -117,6 +120,21 @@ function renderSnapshot(data) {
     text('snapshot-scope',data.run ? 'COLLECTION '+data.run.id : 'Chưa có collection');
     text('as-of','AS OF '+timeLabel(data.as_of));
     refreshMachineAge();
+    renderAuthoritativeSessionScope();
+}
+
+function renderAuthoritativeSessionScope() {
+    const binding=integrationStatus?.session_binding;
+    const matched=integrationStatus?.status==='FRESH' && binding?.matched===true &&
+        binding.status==='MATCHED' && integrationStatus?.integration?.source==='REAL_LIVE';
+    if (!matched) return;
+    badge('header-source','REAL','info');
+    const canonical=integrationStatus.integration;
+    const healthy=canonical.camera?.status==='STREAMING' && canonical.plc?.status==='CONNECTED';
+    badge('connection-status',healthy ? 'CANONICAL LIVE' : 'CANONICAL DEGRADED',
+          healthy ? 'run' : 'unknown');
+    const collection=snapshotData?.run?.id ? ' • RECORDED COLLECTION '+snapshotData.run.id : '';
+    text('snapshot-scope','LIVE CANONICAL '+String(binding.launcher_session_id ?? 'UNKNOWN')+collection);
 }
 function resultLabel(value) {
     return ['OK','NG','ERROR','TIMEOUT'].includes(value) ? value : 'UNKNOWN';
@@ -204,6 +222,45 @@ function renderDetailPages(forcedQuality) {
         }
         if (!Object.keys(distribution).length) defects.textContent='Chưa ghi nhận phân bố lỗi trong collection.';
     } else defects.textContent='Phân bố lỗi chưa khả dụng.';
+    renderCanonicalUnifiedState();
+}
+function renderCanonicalUnifiedState() {
+    const data=integrationStatus, v=data?.integration;
+    if (integrationUnavailable || data?.status!=='FRESH' || v?.schema_version!=='canonical-runtime/v1' ||
+            v.source!=='REAL_LIVE' || v.camera?.status!=='STREAMING') return false;
+    const camera=v.camera, object=camera.latest_object, detected=Number(camera.object_count)>0;
+    badge('v0-source','REAL','info');
+    text('v0-freshness','FRESH • CANONICAL'); text('v0-camera','STREAMING');
+    text('v0-detection',detected ? 'DETECTED' : 'NOT_DETECTED');
+    text('v0-count',camera.object_count); text('v0-fps',Number.isFinite(camera.fps) ? camera.fps.toFixed(1)+' fps' : null);
+    text('v0-inference',Number.isFinite(camera.inference_ms) ? camera.inference_ms.toFixed(2)+' ms' : null);
+    text('v0-metadata','Camera: '+(camera.provenance?.camera_clock_id ?? 'REAL BASLER')+
+        ' • Frame: '+(camera.frame_id ?? '—')+' • Model: '+(camera.model?.profile ?? 'UNKNOWN')+' • CANONICAL');
+    text('v0-time','Observed: '+timeLabel(camera.last_frame_at_utc)+' • Canonical status: '+timeLabel(v.generated_at_utc));
+    text('v0-transport','Canonical runtime status • one camera owner');
+    const body=byId('v0-rows'); body.replaceChildren();
+    const row=document.createElement('tr');
+    if (object) {
+        for (const value of [object.raw_yolo_class ?? 'UNKNOWN',
+                Number.isFinite(object.confidence) ? (100*object.confidence).toFixed(1)+'%' : '—',
+                Array.isArray(object.bbox_xyxy_px) ? object.bbox_xyxy_px.map(x=>Number(x).toFixed(1)).join(', ') : '—',
+                Array.isArray(object.center_px) ? object.center_px.map(x=>Number(x).toFixed(1)).join(', ') : '—']) {
+            const cell=document.createElement('td'); cell.textContent=value; row.appendChild(cell);
+        }
+    } else {
+        const cell=document.createElement('td'); cell.setAttribute('colspan','4');
+        cell.textContent='Frame canonical hợp lệ; chưa có object CONFIRMED.'; row.appendChild(cell);
+    }
+    body.appendChild(row);
+    badge('ov-source','REAL VISION','info'); badge('ov-machine','UNKNOWN','unknown');
+    text('ov-servo','UNKNOWN'); text('ov-quality','VISION LIVE • MACHINE UNVERIFIED');
+    text('ov-note','Camera REAL_LIVE đang STREAMING; PLC chỉ MC READ. Trạng thái machine/servo chưa được xác minh.');
+    text('vis-status','STREAMING — CANONICAL');
+    text('vis-scope','Camera REAL_LIVE • UID '+(object?.object_uid ?? 'WAITING')+
+        ' • Quality '+(object?.quality_status ?? 'UNKNOWN')+' • Không phải kết quả production.');
+    if (typeof previewState!=='undefined' && previewState==='NO_DATA')
+        text('camera-preview-placeholder','Camera LIVE đã xác nhận; đang chờ preview canonical mới.');
+    return true;
 }
 // Detection-only observation never enters applyDashboardSnapshot or product counters.
 function validVisionEnvelope(data) {
@@ -273,6 +330,7 @@ function renderVisionObservation(forced) {
         cell.textContent=evaluated ? 'Không phát hiện Blister trong frame hợp lệ.' : 'Không có detection live được xác nhận.';
         row.appendChild(cell);body.appendChild(row);
     }
+    renderCanonicalUnifiedState();
 }
 async function loadVisionObservation() {
     if (!authUser || visionReadBusy || (realtimeConnected && performance.now()-visionReceipt<2000)) return;
@@ -286,6 +344,195 @@ async function loadVisionObservation() {
     } catch (_) {
         if (generation===authGeneration && version===visionVersion) { visionUnavailable=true; text('v0-transport','API OFFLINE / observation unavailable'); renderVisionObservation(); }
     } finally { visionReadBusy=false; }
+}
+
+function validIntegrationEnvelope(data) {
+    if (data?.type!=='phase09e_observability' || !Number.isFinite(Date.parse(data.as_of)) ||
+        !['NO_DATA','FRESH','STALE','INVALID'].includes(data.status) ||
+        !Number.isFinite(data.stale_after_seconds) || data.stale_after_seconds<=0) return false;
+    if (data.status==='NO_DATA' || data.status==='INVALID') return data.integration===null;
+    const v=data.integration;
+    return Number.isFinite(data.age_seconds) && data.age_seconds>=0 &&
+        ['phase09e-observability/v1','canonical-runtime/v1'].includes(v?.schema_version) &&
+        ['REAL_LIVE','REAL_REPLAY','SYSTEM_INTEGRATION'].includes(v.source) && typeof v.camera==='object' &&
+        typeof v.plc==='object' && typeof v.gateway==='object' &&
+        v.safety?.plc_write_performed===false && v.safety?.motion_command_created===false &&
+        v.safety?.auto_dispatch_enabled===false;
+}
+function renderIntegrationStatus() {
+    const data=integrationStatus, v=data?.integration;
+    const state=integrationUnavailable ? 'OFFLINE' : data?.status ?? 'NO_DATA';
+    const fresh=state==='FRESH' && v && typeof v==='object';
+    badge('int-freshness',state,state==='FRESH' ? 'run' : 'unknown');
+    text('int-camera',fresh ? v.camera.status : 'UNKNOWN');
+    text('int-plc',fresh ? v.plc.status : 'UNKNOWN');
+    const auto=fresh ? v.plc.values?.auto_state : null;
+    text('int-auto',Array.isArray(auto) && auto.length===1 ? auto[0] : null);
+    const motion=fresh ? v.plc.values?.motion_handshake_state : null;
+    text('int-plc-motion',Array.isArray(motion) && motion.length===1 ? motion[0] : null);
+    text('int-ack',fresh ? v.plc.mailbox_ack_state : 'UNAVAILABLE');
+    text('int-rtt',fresh && Number.isFinite(v.plc.rtt_ms?.median) ? v.plc.rtt_ms.median.toFixed(2)+' ms' : null);
+    text('int-plc-reads',fresh && Number.isInteger(v.plc.response_count) ? String(v.plc.response_count) : null);
+    text('int-readiness',fresh ? v.plc.readiness : 'UNVERIFIED');
+    text('int-uid',fresh ? v.camera.latest_object?.object_uid : null);
+    text('int-class',fresh ? v.camera.latest_object?.raw_yolo_class : null);
+    text('int-confidence',fresh && Number.isFinite(v.camera.latest_object?.confidence) ?
+        v.camera.latest_object.confidence.toFixed(4) : null);
+    const livePockets=fresh ? v.camera.latest_object?.live_pocket_counts : null;
+    text('int-live-pockets',livePockets ? [livePockets.pocket_ok ?? 0,
+        livePockets.pocket_empty ?? 0,livePockets.pocket_wrong ?? 0].join(' / ') : null);
+    text('int-track-roi',fresh && v.camera.latest_object ?
+        [v.camera.latest_object.track_id,v.camera.latest_object.track_state,
+         'DET '+(v.camera.latest_object.detection_roi_status ?? 'UNKNOWN'),
+         'CAL '+(v.camera.latest_object.calibration_roi_status ?? 'UNKNOWN')].join(' • ') : null);
+    text('int-model',fresh ? v.camera.model?.profile : null);
+    text('int-quality',fresh ? (v.camera.latest_object?.quality_status ?? v.quality_recipe?.approval_status ?? 'UNKNOWN') : 'UNKNOWN');
+    text('int-gateway',fresh ? v.gateway.status : 'UNKNOWN');
+    text('int-candidates',fresh ? String(v.gateway.candidate_count)+' / '+String(v.gateway.queue_depth) : null);
+    const motionJob=fresh ? v.gateway.motion_job : null;
+    text('int-motion-job',motionJob?.motion_job_id);
+    text('int-motion-lifecycle',motionJob?.lifecycle_state ?? 'NO_DATA');
+    text('int-motion-ack',motionJob?.receipt_ack_status ?? 'NOT_SENT');
+    text('int-motion-execution',motionJob ?
+        String(motionJob.execution_status ?? 'NOT_STARTED')+' / '+String(motionJob.completion_status ?? 'UNKNOWN') :
+        'NOT_STARTED / UNKNOWN');
+    text('int-motion-reason',motionJob ?
+        'SHADOW '+String(motionJob.integration_state ?? 'BLOCKED')+' • '+
+        (motionJob.validation?.reasons?.join(', ') || 'NO_BLOCKER') :
+        'Motion Job shadow chưa có dữ liệu; production dispatch bị khóa.');
+    const executor=fresh ? v.plc.auto_executor : null;
+    text('int-executor-contract',executor ?
+        String(executor.contract_version ?? 'UNKNOWN')+' / '+String(executor.build_id ?? 'UNKNOWN') :
+        'UNKNOWN / UNKNOWN');
+    text('int-executor-state',executor?.telemetry_status==='AVAILABLE' ?
+        String(executor.executor_state_label ?? 'UNKNOWN') : 'UNAVAILABLE');
+    text('int-executor-hold',executor?.telemetry_status==='AVAILABLE' ?
+        String(executor.bridge_hold_primary)+' / '+String(executor.bridge_hold_secondary)+' • '+
+        String(executor.restart_reason)+' '+String(executor.restart_label ?? '') : 'UNVERIFIED');
+    text('int-executor-queue',Number.isInteger(executor?.queue_depth) ? String(executor.queue_depth) : null);
+    text('int-executor-production',executor?.production_dispatch ?? 'BLOCKED');
+    const route=motionJob?.executor_route;
+    text('int-executor-route',route?.valid===true ?
+        String(route.executor_class_code)+' / '+String(route.route)+' • '+
+        String(motionJob.detection_source ?? 'UNKNOWN') : null);
+    text('int-fps',fresh && Number.isFinite(v.camera.fps) ? v.camera.fps.toFixed(1)+' fps' : null);
+    text('int-inference',fresh && Number.isFinite(v.camera.inference_ms) ? v.camera.inference_ms.toFixed(2)+' ms' : null);
+    const pick=fresh ? v.camera.pick_target : null;
+    text('int-pick-valid',pick?.preview_valid===true ? 'VALID BOARD PREVIEW' : 'INVALID');
+    text('int-pick-pixel',Array.isArray(pick?.pixel_pick_point_uv) ? pick.pixel_pick_point_uv.map(x=>Number(x).toFixed(1)).join(', ') : null);
+    const boardDiagnostic=pick?.diagnostic_board_xy_estimate;
+    text('int-pick-board',Array.isArray(boardDiagnostic?.value_mm) ? boardDiagnostic.value_mm.map(x=>Number(x).toFixed(3)).join(', ')+' mm • PROVISIONAL' : null);
+    const conveyor=fresh ? v.camera.conveyor_tracking : null;
+    text('int-encoder-count',Number.isInteger(conveyor?.encoder_count_current) ? String(conveyor.encoder_count_current) : null);
+    text('int-encoder-delta',Number.isInteger(conveyor?.encoder_delta_count) ? String(conveyor.encoder_delta_count) : null);
+    text('int-encoder-position',Number.isFinite(conveyor?.module_position_mm_diagnostic) ? conveyor.module_position_mm_diagnostic.toFixed(4)+' mm • QD75 diagnostic' : null);
+    text('int-conveyor-shadow',conveyor?.shadow_valid===true ? 'VALID' : conveyor ? 'READ ONLY / INVALID' : 'INVALID');
+    text('int-pick-world','UNAVAILABLE');
+    text('int-pick-calibration',pick ? String(pick.calibration_status ?? 'UNKNOWN') : 'UNKNOWN');
+    text('int-pick-age',Number.isFinite(pick?.track_age_ms) ? pick.track_age_ms.toFixed(1)+' ms' : null);
+    text('int-pick-reason',pick ? [...(pick.reason_codes ?? []),...(conveyor?.reason_codes ?? [])].join(' • ') : 'Pick target preview chưa có dữ liệu.');
+    text('int-motion','FALSE'); text('int-write','FALSE');
+    const finalInspection=fresh ? v.final_inspection : null;
+    const finalResult=finalInspection?.latest;
+    text('int-final-uid',finalResult?.object_uid);
+    text('int-final-quality',finalResult?.quality_status ?? 'UNKNOWN');
+    const range=finalResult?.evidence_frame_range;
+    text('int-final-frames',range ? String(range.first?.frame_id ?? '—')+' → '+String(range.last?.frame_id ?? '—') : null);
+    text('int-final-trigger',finalResult?.finalization?.trigger ?? finalInspection?.gate_status ?? 'DISABLED');
+    text('int-final-recipe',finalResult?.recipe_revision ?? v?.quality_recipe?.revision ?? 'PROPOSED');
+    text('int-final-count',Number.isInteger(finalInspection?.finalized_count) ? String(finalInspection.finalized_count) : '0');
+    text('int-final-reason',finalResult ?
+        String(finalResult.rejection_reason ?? finalResult.diagnostic?.reason ?? 'NO_REASON')+
+        ' • Diagnostic only; production release disabled.' :
+        'Final inspection '+String(finalInspection?.gate_status ?? 'DISABLED')+
+        '; live pocket counters không phải kết quả sản phẩm.');
+    text('int-provenance',fresh ? (v.schema_version==='canonical-runtime/v1' ? 'Canonical runtime • ' : 'Phase09E diagnostic • ')+
+        'Camera '+(v.camera.provenance?.camera_clock_id ?? 'UNKNOWN')+
+        'Runtime '+(v.runtime_session_id ?? 'UNKNOWN')+' • Generation '+(v.tracking_generation ?? 'WAITING')+
+        ' • PLC '+(v.plc.read_at_utc ?? 'NO READ')+' • PC '+v.generated_at_utc+
+        ' • Recipe '+(v.quality_recipe?.approval_status ?? 'UNKNOWN') : 'Không có status tích hợp mới; các giá trị live bị ẩn.');
+    renderAuthoritativeSessionScope();
+    renderCanonicalUnifiedState();
+}
+async function loadIntegrationStatus() {
+    if (!authUser || integrationReadBusy) return;
+    integrationReadBusy=true; const generation=authGeneration;
+    try {
+        const data=await requestJSON('/integration/status');
+        if (generation!==authGeneration) return;
+        if (!validIntegrationEnvelope(data)) throw new Error('Invalid integration status');
+        integrationStatus=data; integrationUnavailable=false; renderIntegrationStatus();
+        text('int-transport','REST status read • '+timeLabel(data.as_of));
+    } catch (_) {
+        if (generation===authGeneration) { integrationUnavailable=true; renderIntegrationStatus(); text('int-transport','Integration status API unavailable'); }
+    } finally { integrationReadBusy=false; }
+}
+
+function renderMailboxTestStatus() {
+    const value=mailboxTestStatus?.transaction;
+    const available=!mailboxTestUnavailable && mailboxTestStatus?.status==='AVAILABLE' && value;
+    const state=available ? value.transaction_state : mailboxTestUnavailable ? 'OFFLINE' : mailboxTestStatus?.status ?? 'NO_DATA';
+    badge('mbx-state',state,state==='ACK_VALID' ? 'run' : 'unknown');
+    text('mbx-id',available ? value.test_id : null);
+    text('mbx-identity',available ? String(value.sequence ?? '—')+' / '+String(value.epoch ?? '—') : null);
+    text('mbx-ack',available ? value.ack_status : 'NOT_READ');
+    text('mbx-rtt',available && Number.isFinite(value.rtt_ms) ? value.rtt_ms.toFixed(2)+' ms' : null);
+    text('mbx-readiness',available && value.transaction_state==='ACK_VALID' ? 'ACK VERIFIED' : 'BLOCKED / UNVERIFIED');
+    text('mbx-motion','INHIBITED'); text('mbx-job-done','UNKNOWN');
+    text('mbx-write',available && value.plc_write_performed===true ? 'TRUE — TEST ONLY' : 'FALSE');
+    text('mbx-detail',available ? (value.reason ?? 'ACK CRC và full identity đã khớp')+
+        ' • '+(value.blockers?.join(' • ') ?? 'No reported blocker') : 'Chưa có phiên Mailbox TEST hợp lệ.');
+}
+async function loadMailboxTestStatus() {
+    if (!authUser || mailboxTestReadBusy) return;
+    mailboxTestReadBusy=true; const generation=authGeneration;
+    try {
+        const data=await requestJSON('/mailbox-test/status');
+        if (generation!==authGeneration) return;
+        if (data?.type!=='mailbox_v2_test' || !['NO_DATA','INVALID','AVAILABLE'].includes(data.status)) throw new Error('Invalid Mailbox status');
+        mailboxTestStatus=data; mailboxTestUnavailable=false; renderMailboxTestStatus();
+        text('mbx-transport','REST status read • '+timeLabel(data.as_of));
+    } catch (_) {
+        if (generation===authGeneration) { mailboxTestUnavailable=true; renderMailboxTestStatus(); text('mbx-transport','Mailbox TEST status API unavailable'); }
+    } finally { mailboxTestReadBusy=false; }
+}
+
+function renderProductionControl() {
+    const value=productionControlStatus;
+    const capable=value?.authority_capable===true;
+    text('prod-auth-capability',capable ? String(value.launcher_mode)+' / '+String(value.machine_id) : 'NO_WRITE');
+    text('prod-auth-grant',value?.grant ? String(value.grant.job_id)+' • '+(value.grant.revoked ? 'REVOKED' : 'ACTIVE') : 'NONE');
+    text('prod-auth-result',String(value?.write_authorized===true).toUpperCase()+' / '+String(value?.motion_permitted===true).toUpperCase());
+    text('prod-auth-message',value?.reason ?? 'Production authority status unavailable.');
+    byId('prod-auth-authorize').disabled=!(authUser?.role==='MANAGER' && capable && !value?.grant);
+    byId('prod-auth-revoke').disabled=!(authUser?.role==='MANAGER' && capable && value?.grant && value.grant.revoked!==true);
+    if (capable && !byId('prod-auth-machine').value) byId('prod-auth-machine').value=value.machine_id ?? '';
+}
+async function loadProductionControl() {
+    if (!authUser || productionControlBusy) return;
+    productionControlBusy=true;
+    try { productionControlStatus=await requestJSON('/production-control/status'); renderProductionControl(); }
+    catch (_) { productionControlStatus=null; renderProductionControl(); }
+    finally { productionControlBusy=false; }
+}
+async function authorizeProductionJob() {
+    const jobId=integrationStatus?.integration?.gateway?.motion_job?.motion_job_id;
+    if (!jobId) { text('prod-auth-message','BLOCKED_NO_ELIGIBLE_PRODUCTION_JOB'); return; }
+    byId('prod-auth-authorize').disabled=true;
+    try {
+        productionControlStatus=await requestJSON('/production-control/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,job_id:jobId,
+            motion_permitted:byId('prod-auth-motion').checked,
+            confirmation:byId('prod-auth-confirm').value})});
+        renderProductionControl();
+    } catch(error) { text('prod-auth-message',error.message); }
+    finally { renderProductionControl(); }
+}
+async function revokeProductionJob() {
+    byId('prod-auth-revoke').disabled=true;
+    try { productionControlStatus=await requestJSON('/production-control/revoke',{method:'POST'}); renderProductionControl(); }
+    catch(error) { text('prod-auth-message',error.message); }
+    finally { renderProductionControl(); }
 }
 
 function snapshotTimestamp(data) {
@@ -475,6 +722,9 @@ function showLogin(message) {
     authGeneration++; stopRealtime(); authUser=null; csrfToken=null; snapshotData=null; lastSnapshotAsOf=-Infinity;
     resetHistoryUI();
     visionObservation=null; visionReceipt=-Infinity; visionUnavailable=false; renderVisionObservation();
+    integrationStatus=null; integrationUnavailable=false; renderIntegrationStatus();
+    mailboxTestStatus=null; mailboxTestUnavailable=false; renderMailboxTestStatus();
+    productionControlStatus=null; renderProductionControl();
     byId('scada-shell').hidden=true; byId('login-panel').hidden=false;
     byId('ai-chat-window').replaceChildren(); byId('aiQuestion').value='';
     byId('login-password').value=''; text('auth-user',''); text('auth-role','');
@@ -486,7 +736,7 @@ function acceptSession(data) {
     const changed=authUser && (authUser.id!==data.user.id || authUser.role!==data.user.role);
     if(changed)resetHistoryUI();
     authUser=data.user; csrfToken=data.csrf_token;
-    syncHistoryRole(); startRealtime(); loadVisionObservation();
+    syncHistoryRole(); startRealtime(); loadVisionObservation(); loadIntegrationStatus(); loadMailboxTestStatus(); loadProductionControl();
     if(changed)historyNavigate(historyPage);
     byId('login-panel').hidden=true; byId('scada-shell').hidden=false;
     text('auth-user',authUser.username); badge('auth-role',authUser.role,'info');
@@ -523,6 +773,8 @@ byId('back-home').addEventListener('click',()=>navigate('home'));
 byId('login-form').addEventListener('submit',submitLogin);
 byId('logout-button').addEventListener('click',logoutUser);
 byId('ask-button').addEventListener('click',askAI);
+byId('prod-auth-authorize').addEventListener('click',authorizeProductionJob);
+byId('prod-auth-revoke').addEventListener('click',revokeProductionJob);
 byId('aiQuestion').addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); askAI(); }
 });
@@ -537,3 +789,6 @@ setInterval(()=>{ if(authUser) restoreSession(); },30000);
 
 setInterval(()=>{ if(authUser) renderVisionObservation(); },500);
 setInterval(loadVisionObservation,2000);
+setInterval(loadIntegrationStatus,1000);
+setInterval(loadMailboxTestStatus,1000);
+setInterval(loadProductionControl,2000);

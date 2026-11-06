@@ -8,6 +8,31 @@ from vision.observation_publisher import ObservationPublisher
 from vision.preview_protocol import MAX_WIDTH, MAX_HEIGHT, jpeg_dimensions, preview_fps as validate_fps, DEFAULT_PREVIEW_FPS, PreviewTiming
 
 
+def extract_detections(frame, result, names, accepted_names, max_detections=100):
+    """Shared original-pixel normalization; caller chooses object classes, not quality."""
+    height, width = frame.shape[:2]
+    if tuple(result.orig_shape) != (height, width):
+        raise ValueError('Inference/annotation frame dimensions differ')
+    detections = []
+    for box in (() if result.boxes is None else result.boxes):
+        class_id = float(box.cls[0])
+        if not math.isfinite(class_id) or not class_id.is_integer() or int(class_id) not in names:
+            raise ValueError('Invalid detection class ID')
+        name = names[int(class_id)]
+        if name not in accepted_names:
+            continue
+        x1,y1,x2,y2 = map(float, box.xyxy[0].cpu().numpy())
+        confidence = float(box.conf[0])
+        if (not all(math.isfinite(x) for x in (x1,y1,x2,y2,confidence))
+                or not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height and 0 <= confidence <= 1)):
+            raise ValueError('Invalid detection geometry')
+        detections.append(dict(class_name=name, confidence=confidence,
+                               bbox_xyxy_px=[x1,y1,x2,y2], center_px=[(x1+x2)/2,(y1+y2)/2]))
+    if len(detections)>max_detections:
+        raise ValueError('Too many detections')
+    return detections
+
+
 class BaslerBridge:
     def __init__(self, publisher, *, model_checksum=None, preview_fps=DEFAULT_PREVIEW_FPS, cv=None, clock=time.monotonic):
         preview_fps = validate_fps(preview_fps)
@@ -53,19 +78,7 @@ class BaslerBridge:
         height, width = frame.shape[:2]
         if tuple(result.orig_shape) != (height, width) or annotated.shape != frame.shape:
             raise ValueError('Inference/annotation frame dimensions differ')
-        detections = []
-        for box in (() if result.boxes is None else result.boxes):
-            if names[int(box.cls[0])] != 'Blister':
-                continue
-            x1,y1,x2,y2 = map(float, box.xyxy[0].cpu().numpy())
-            confidence = float(box.conf[0])
-            if (not all(math.isfinite(x) for x in (x1,y1,x2,y2,confidence))
-                    or not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height and 0 <= confidence <= 1)):
-                raise ValueError('Invalid detection geometry')
-            detections.append(dict(class_name='Blister', confidence=confidence,
-                                   bbox_xyxy_px=[x1,y1,x2,y2], center_px=[(x1+x2)/2,(y1+y2)/2]))
-        if len(detections)>100:
-            raise ValueError('Too many detections')
+        detections = extract_detections(frame, result, names, {"Blister"})
         if self.cv is None:
             import cv2
             self.cv = cv2

@@ -38,3 +38,26 @@ logs/
 *.swo
 Database_Backup/blister_ai_backup.sql
 /machine_data.csv
+
+# Large media, ML artifacts, datasets, and generated training output
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.pt
+*.onnx
+*.engine
+datasets/
+Dataset/
+runs/
+
+# Runtime databases and local backups
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+
+# Unreviewed/duplicated handoff packages and source backups
+Documentation/DATN/HANDOFF_PACKAGE/
+Documentation/DATN/*.zip
+*.before_*.py

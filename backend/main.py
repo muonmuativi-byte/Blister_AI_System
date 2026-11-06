@@ -19,6 +19,9 @@ from backend.auth import router as auth_router, require_user, require_manager, S
 from backend.realtime import router as realtime_router, realtime_lifespan
 from backend.vision_observations import router as vision_observations_router
 from backend.vision_preview import router as vision_preview_router
+from backend.integration_status import router as integration_status_router
+from backend.mailbox_test_status import router as mailbox_test_status_router
+from backend.production_control import router as production_control_router
 from database.events import list_events
 from database.service import snapshot, list_runs, list_machine_runs, list_alarms
 
@@ -160,6 +163,9 @@ app.include_router(monitoring)
 app.include_router(realtime_router)
 app.include_router(vision_observations_router)
 app.include_router(vision_preview_router)
+app.include_router(integration_status_router)
+app.include_router(mailbox_test_status_router)
+app.include_router(production_control_router)
 app.include_router(reports_router)
 
 app.mount('/dashboard', StaticFiles(directory=ROOT/'dashboard', html=True), name='dashboard')

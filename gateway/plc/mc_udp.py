@@ -97,6 +97,29 @@ class MCReadConfig:
                 raise ValueError(f'Live request blocked: missing {name}')
 
 
+@dataclass(frozen=True)
+class MCBlockReadConfig(MCReadConfig):
+    """Raw D words only; no invented scaling or expected monitor value."""
+    count: int = 1
+
+    def __post_init__(self):
+        if type(self.count) is not int or not 1 <= self.count <= 64:
+            raise ValueError('Block count must be 1..64')
+        super().__post_init__()
+        if self.datatype != 'uint16' or any(v is not None for v in
+                (self.scale, self.offset, self.unit, self.expected_raw)):
+            raise ValueError('Block reads return raw words only')
+
+    @property
+    def word_count(self):
+        return self.count
+
+    def require_live_evidence(self):
+        for name in ('readback_evidence', 'active_open_setting_evidence', 'user_approval'):
+            if not getattr(self, name).strip():
+                raise ValueError(f'Live block read blocked: missing {name}')
+
+
 class MCReadError(RuntimeError):
     """Failure retaining received bytes; missing response is never a zero value."""
 
@@ -110,12 +133,115 @@ class MCReadError(RuntimeError):
         self.sender = sender
 
 
+class MCMailboxUDPExchange:
+    """One datagram exchange for the fixed Mailbox V2 read/write allowlist.
+
+    The caller owns transaction gates and correlation.  This transport accepts
+    only official frames for D1000..D1063 writes and D1100..D1115 reads; it
+    cannot address M/Y devices or the Direct Demo area.
+    """
+    def __init__(self, ip, port, *, timeout_seconds=1.0):
+        parsed = IPv4Address(ip)
+        if parsed.is_multicast or parsed.is_unspecified or parsed.is_reserved:
+            raise ValueError('Mailbox target must be a unicast IPv4 address')
+        if type(port) is not int or not 1025 <= port <= 65534:
+            raise ValueError('Mailbox UDP port outside allowed range')
+        if (type(timeout_seconds) not in (int, float) or isinstance(timeout_seconds, bool)
+                or not math.isfinite(timeout_seconds) or not .1 <= timeout_seconds <= 10):
+            raise ValueError('Mailbox timeout must be finite, 0.1..10 seconds')
+        self.ip, self.port, self.timeout_seconds = str(parsed), port, float(timeout_seconds)
+
+    @staticmethod
+    def _validate_request(frame):
+        if (not isinstance(frame, bytes) or len(frame) < 21 or frame[:2] != b'\x50\x00'
+                or frame[2:7] != _ROUTE or int.from_bytes(frame[7:9], 'little') != len(frame)-9
+                or frame[9:11] != b'\x10\x00' or frame[14:15] != b'\x00'
+                or frame[18:19] != b'\xa8'):
+            raise ValueError('Only canonical connected-CPU D-word Mailbox frames are allowed')
+        command = frame[11:15]
+        address = int.from_bytes(frame[15:18], 'little')
+        count = int.from_bytes(frame[19:21], 'little')
+        if command == _READ:
+            # Read-only RevD cold-start evidence; no M/Y, positioning, or arbitrary D access.
+            approved_reads = {
+                (1100, 16), (200, 1), (270, 1), (1063, 1),
+                (1400, 2), (1470, 1), (1474, 2), (1480, 4),
+                (3180, 1), (3182, 1), (3184, 1),
+                # Executor v3 / durable-reconciliation observation only.
+                (3180, 7), (3000, 64), (3100, 64),
+                (3700, 20), (3716, 1), (3720, 64),
+                (4000, 64), (4064, 6), (4070, 1),
+            }
+            if (address, count) not in approved_reads or len(frame) != 21:
+                raise ValueError('Live Mailbox read is outside exact RevD allowlist')
+        elif command == bytes.fromhex('01 14 00 00'):
+            if not (1000 <= address and 1 <= count <= 63
+                    and address + count - 1 <= 1063 and len(frame) == 21 + count*2):
+                raise ValueError('Live Mailbox write outside D1000..D1063 allowlist')
+            if not ((address, count) in ((1063, 1), (1000, 63))):
+                raise ValueError('Live write must be commit word or exact 63-word staging block')
+        else:
+            raise ValueError('Only MC 0401/1401 subcommand 0000 is allowed')
+
+    def __call__(self, frame):
+        self._validate_request(frame)
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(self.timeout_seconds)
+                sock.sendto(frame, (self.ip, self.port))
+                raw, sender = sock.recvfrom(4096)
+        except socket.timeout as exc:
+            raise MCReadError('Mailbox UDP timeout', request=frame,
+                              kind='TIMEOUT') from exc
+        except OSError as exc:
+            raise MCReadError(f'Mailbox UDP socket error: {exc}', request=frame,
+                              kind='SOCKET_ERROR') from exc
+        if sender != (self.ip, self.port):
+            raise MCReadError('Mailbox response sender mismatch', raw,
+                              request=frame, sender=sender)
+        return raw
+
+
 def build_read_request(config: MCReadConfig) -> bytes:
     # SH-080008-AB Appendix 7, binary 3E example; D code per SH-080811ENG-Y 5.1.2.
     # Timer 0010 is ignored by the built-in CPU (5.1.3); socket timeout is mandatory.
     body = (bytes.fromhex('10 00') + _READ + config.address.to_bytes(3, 'little')
             + b'\xa8' + struct.pack('<H', config.word_count))
     return b'\x50\x00' + _ROUTE + struct.pack('<H', len(body)) + body
+
+
+def build_mailbox_frame(address, count, *, allowlist, words=None):
+    """Pure 3E D-word codec for OFFLINE mailbox tests. No network/live permission.
+
+    words=None means0401; explicit words means1401/0000. Caller supplies an exact
+    mailbox range, never a Y/M/output target. Existing scalar reader is unchanged.
+    """
+    if (type(address) is not int or type(count) is not int or not 1 <= count <= 64
+            or not 0 <= address <= 0xffffff-count+1
+            or not any(lo <= address and address+count-1 <= hi for lo, hi in allowlist)):
+        raise ValueError('Mailbox address/count outside allowlist')
+    if words is not None and (len(words) != count or any(type(w) is not int or not 0 <= w <= 65535 for w in words)):
+        raise ValueError('Require unsigned16 words, low word first for multiword fields')
+    command = _READ if words is None else bytes.fromhex('01 14 00 00')
+    body = (b'\x10\x00' + command + address.to_bytes(3,'little') + b'\xa8'
+            + struct.pack('<H',count))
+    if words is not None:
+        body += struct.pack('<'+'H'*count,*words)
+    return b'\x50\x00' + _ROUTE + struct.pack('<H',len(body)) + body
+
+
+def parse_mailbox_response(raw, *, write=False, count=0):
+    """Strict mailbox read/write response codec; protocol endcode is not Ladder ACK."""
+    if (len(raw)<11 or raw[:2]!=b'\xd0\x00' or raw[2:7]!=_ROUTE
+            or int.from_bytes(raw[7:9],'little')!=len(raw)-9):
+        raise MCReadError('Malformed mailbox response',raw)
+    code=int.from_bytes(raw[9:11],'little')
+    if code:
+        raise MCReadError(f'MC mailbox end code 0x{code:04X}',raw,code)
+    expected=0 if write else count*2
+    if len(raw[11:])!=expected:
+        raise MCReadError('Mailbox response payload length mismatch',raw,code)
+    return [] if write else list(struct.unpack('<'+'H'*count,raw[11:]))
 
 
 def parse_read_response(raw: bytes, config: MCReadConfig) -> dict:
@@ -187,7 +313,13 @@ class MitsubishiMCUDPReader:
                 if sender != target:
                     raise MCReadError(f'Unexpected sender {sender!r}; expected {target!r}', raw,
                                       kind='SENDER_MISMATCH')
-            result = parse_read_response(raw, config)
+            if isinstance(config, MCBlockReadConfig):
+                words = parse_mailbox_response(raw, count=config.word_count)
+                result = dict(status='VALID_READ_RESPONSE', raw_response_hex=raw.hex(' '),
+                              end_code='0x0000', words=words,
+                              hardware_validation='REQUIRES_GX_WORKS2_CROSS_CHECK')
+            else:
+                result = parse_read_response(raw, config)
         except TimeoutError as exc:
             raise MCReadError(f'UDP timeout after {config.timeout_seconds:g}s; no validated PLC response',
                               kind='TIMEOUT', request=request) from exc

@@ -4,11 +4,12 @@ import json
 import struct
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 from backend.main import app
 from backend.vision_observations import ObservationStore, VisionIngestConfig
-from backend.vision_preview import preview_state, BoundedPreviewResponse
+from backend.vision_preview import preview_state, BoundedPreviewResponse, canonical_preview_state
 from core.vision_observation import VisionObservationV0
 from database.auth import InvalidSession
 from test_realtime import session
@@ -75,6 +76,25 @@ class PreviewTests(TestCase):
             self.assertIsNone(o['product_id']);self.assertEqual(o['quality_status'],'NOT_EVALUATED')
             self.assertEqual(o['detections'][0]['confidence'],.85)
             self.assertNotIn(TEST_TOKEN.encode(),raw)
+
+    def test_canonical_preview_uses_current_camera_owner_file(self):
+        root=Path('.runtime/canonical_runtime/tests')/'canonical-preview'
+        preview=root/'previews'/'12345678-1234-1234-1234-123456789abc-1.jpg'
+        preview.parent.mkdir(parents=True,exist_ok=True);preview.write_bytes(jpeg())
+        value={'schema_version':'canonical-runtime/v1','runtime_session_id':'12345678-1234-1234-1234-123456789abc',
+          'generated_at_utc':NOW.isoformat(),'source':'REAL_LIVE','camera':{'status':'STREAMING','frame_id':'7','fps':30.0,'inference_ms':80.0,
+          'model':{'profile':'V1_BLISTER_POCKET','sha256':'a'*64},'provenance':{'camera_clock_id':'Basler-real'},
+          'preview':{'status':'LIVE','revision':1,'file_name':preview.name,'observed_at_utc':NOW.isoformat(),
+          'width_px':1280,'height_px':960,'detections':[{'class_name':'Blister','confidence':.9,
+          'bbox_xyxy_px':[10.,20.,110.,220.],'center_px':[60.,120.]}]}}}
+        envelope={'type':'phase09e_observability','as_of':NOW.isoformat(),'status':'FRESH','age_seconds':.1,
+                  'stale_after_seconds':3.0,'integration':value,'reason':None}
+        with patch('backend.vision_preview.STATUS_PATH',root/'active_status.json'), \
+             patch('backend.vision_preview.load_integration_status',return_value=envelope):
+            state,image=canonical_preview_state()
+        self.assertEqual(state['status'],'LIVE');self.assertEqual(image,jpeg())
+        self.assertEqual(state['envelope']['observation']['detection_count'],1)
+        self.assertEqual(state['envelope']['observation']['source'],'REAL')
 
     def test_disabled_wrong_token_browser_proxy_and_public_origin_refused(self):
         self.assertEqual(self.post(authorization='Bearer wrong')[0],401)

@@ -48,6 +48,8 @@ function harness(initial={}) {
   if(url==='/auth/logout'){h.authenticated=false;return response(200,{});}
   if(url==='/vision/preview')return h.pendingPreview ? await h.pendingPreview : (h.previewResponse ?? {ok:true,status:200,headers:{get(){return 'application/json';}},json:async()=>({status:'NO_DATA',envelope:{type:'vision_observation_v0',backend_epoch:'preview-empty',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null}})});
   if(url==='/vision/observation')return h.pendingVision ? await h.pendingVision : response(200,h.vision ?? {type:'vision_observation_v0',backend_epoch:'offline-epoch',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null});
+  if(url==='/integration/status')return response(200,h.integration ?? {type:'phase09e_observability',as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:3,integration:null,reason:'INTEGRATION_NOT_STARTED'});
+  if(url==='/mailbox-test/status')return response(200,h.mailbox ?? {type:'mailbox_v2_test',as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',transaction:null});
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
   if(url.startsWith('/snapshot?'))return h.pendingScoped ? await h.pendingScoped : response(200,h.scoped ?? {...h.data,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}});
   if(url.startsWith('/machine-runs'))return response(200,h.runs ?? [{id:'machine-1',collection_run_id:'collection-1',status:'ACTIVE'}]);
@@ -780,6 +782,114 @@ test('Preview early timer wakeup rearms instead of permanently stopping the fetc
  h.state.now+=rearmed.delay;rearmed.active=false;rearmed.fn();await settle();
  assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,requests+1);
  assert.ok(scheduledPreview(h));
+});
+
+function integrationEnvelope(status='FRESH') {
+ const integration={schema_version:'phase09e-observability/v1',session_id:'session-1',generated_at_utc:'2026-09-10T09:00:00Z',source:'REAL_LIVE',state:'RUNNING',
+  camera:{status:'STREAMING',fps:30,inference_ms:85,latest_object:{object_uid:'uid-real',quality_status:'NOT_EVALUATED'},provenance:{camera_clock_id:'Basler-real'}},
+  quality_recipe:{approval_status:'PROPOSED'},
+  plc:{status:'CONNECTED',read_at_utc:'2026-09-10T09:00:00Z',readiness:'NOT_READY_ZERO_EPOCH_LEASE',values:{auto_state:[0]}},
+  gateway:{status:'HOLDING_INVALID_CANDIDATES',candidate_count:1,queue_depth:0},
+  safety:{plc_write_performed:false,motion_command_created:false,auto_dispatch_enabled:false}};
+ return {type:'phase09e_observability',as_of:'2026-09-10T09:00:00Z',status,age_seconds:status==='FRESH'?0:6,stale_after_seconds:3,integration,reason:null};
+}
+test('matched live launcher session overrides stale collection source scope without faking machine data',async()=>{
+ const envelope=integrationEnvelope();envelope.integration.schema_version='canonical-runtime/v1';
+ envelope.integration.runtime_session_id='runtime-1';envelope.integration.vision_session_id='vision-1';
+ envelope.session_binding={status:'MATCHED',matched:true,launcher_session_id:'launcher-1',
+  runtime_session_id:'runtime-1',vision_session_id:'vision-1',effective_mode:'LOCAL_REAL_ONE_JOB'};
+ const h=harness({integration:envelope});await settle();
+ assert.equal(h.e['header-source'].textContent,'REAL');
+ assert.equal(h.e['connection-status'].textContent,'CANONICAL LIVE');
+ assert.equal(h.e['machine-source'].textContent,'SIMULATION');
+ assert.match(h.e['snapshot-scope'].textContent,/LIVE CANONICAL launcher-1/);
+ assert.match(h.e['snapshot-scope'].textContent,/RECORDED COLLECTION collection-1/);
+});
+test('mismatched launcher session cannot relabel a simulation collection as live',async()=>{
+ const envelope=integrationEnvelope();envelope.session_binding={status:'NOT_MATCHED',matched:false,
+  reason:'CANONICAL_SESSION_IDENTITY_MISMATCH'};
+ const h=harness({integration:envelope});await settle();
+ assert.equal(h.e['header-source'].textContent,'SIMULATION');
+ assert.equal(h.e['snapshot-scope'].textContent,'COLLECTION collection-1');
+});
+test('Phase09E status renders real UID but keeps recipe, queue, write and motion gated',async()=>{
+ const h=harness({integration:integrationEnvelope()});await settle();
+ assert.equal(h.e['int-camera'].textContent,'STREAMING');assert.equal(h.e['int-plc'].textContent,'CONNECTED');
+ assert.equal(h.e['int-uid'].textContent,'uid-real');assert.equal(h.e['int-quality'].textContent,'NOT_EVALUATED');
+ assert.equal(h.e['int-candidates'].textContent,'1 / 0');assert.equal(h.e['int-write'].textContent,'FALSE');assert.equal(h.e['int-motion'].textContent,'FALSE');
+});
+test('Phase09E stale status hides camera PLC and UID values',async()=>{
+ const h=harness({integration:integrationEnvelope('STALE')});await settle();
+ assert.equal(h.e['int-freshness'].textContent,'STALE');assert.equal(h.e['int-camera'].textContent,'UNKNOWN');
+ assert.equal(h.e['int-plc'].textContent,'UNKNOWN');assert.equal(h.e['int-uid'].textContent,'—');assert.equal(h.e['int-auto'].textContent,'—');
+});
+test('Canonical runtime status renders replay and keeps mock PLC gated',async()=>{
+ const envelope=integrationEnvelope();envelope.integration.schema_version='canonical-runtime/v1';
+ envelope.integration.source='REAL_REPLAY';envelope.integration.plc={status:'MOCK_ONLY',readiness:'UNVERIFIED',values:{}};
+ const h=harness({integration:envelope});await settle();
+ assert.equal(h.e['int-camera'].textContent,'STREAMING');assert.equal(h.e['int-plc'].textContent,'MOCK_ONLY');
+ assert.match(h.e['int-provenance'].textContent,/Canonical runtime/);assert.equal(h.e['int-write'].textContent,'FALSE');
+});
+test('Canonical LIVE status renders real PLC read, YOLO evidence and readiness',async()=>{
+ const envelope=integrationEnvelope();const v=envelope.integration;v.schema_version='canonical-runtime/v1';
+ v.runtime_session_id='runtime-real';v.tracking_generation='generation-real';
+ v.camera.object_count=1;v.camera.frame_id='307';v.camera.last_frame_at_utc='2026-09-10T09:00:00Z';
+ v.camera.model={profile:'V1_BLISTER_POCKET'};v.camera.latest_object={object_uid:'uid-live',raw_yolo_class:'blister_full',confidence:.9685,
+  bbox_xyxy_px:[10,20,110,220],center_px:[60,120],quality_status:'UNKNOWN'};
+ v.camera.pick_target={mode:'READ_ONLY_PREVIEW',preview_valid:false,target_valid:false,geometry_valid:false,
+  pixel_pick_point_uv:[60,120],board_xy_mm:null,diagnostic_board_xy_estimate:{value_mm:[12.345,67.89],validity:'PROVISIONAL_UNVALIDATED'},world_xy_mm:null,calibration_status:'UNVALIDATED',
+  track_age_ms:42,reason_codes:['CALIBRATION_NOT_VALIDATED','CAMERA_TO_TCP_TRANSFORM_NOT_AVAILABLE']};
+ v.camera.conveyor_tracking={shadow_valid:false,encoder_count_current:36173,encoder_delta_count:12,
+  module_position_mm_diagnostic:364.8533,reason_codes:['ENCODER_AT_CAPTURE_NOT_AVAILABLE']};
+ v.gateway.motion_job={motion_job_id:'motion-shadow-1',lifecycle_state:'REJECTED',
+  integration_state:'WAITING_FOR_PLC_EXECUTOR',receipt_ack_status:'NOT_SENT',
+  execution_status:'NOT_STARTED',completion_status:'UNKNOWN',
+  detection_source:'SIMULATED_TEST',executor_route:{valid:true,executor_class_code:2,route:'BOX1'},
+  validation:{reasons:['CALIBRATION_NOT_VALIDATED','PLC_EXECUTOR_CONTRACT_NOT_APPROVED']}};
+ v.plc={status:'CONNECTED',read_at_utc:'2026-09-10T09:00:00Z',readiness:'NOT_READY_ZERO_EPOCH_LEASE',
+  mailbox_ack_state:'ALL_ZERO_UNVERIFIED',response_count:10,rtt_ms:{median:4.71},
+  values:{auto_state:[0],motion_handshake_state:[0]},auto_executor:{contract_version:'v3',build_id:20261104,
+   telemetry_status:'AVAILABLE',executor_state_label:'IDLE',bridge_hold_primary:900,
+   bridge_hold_secondary:900,restart_reason:310,restart_label:'COLD_RESTART',queue_depth:0,
+   production_dispatch:'BLOCKED'}};
+ const h=harness({integration:envelope});await settle();
+ assert.equal(h.e['int-plc'].textContent,'CONNECTED');assert.equal(h.e['int-plc-motion'].textContent,'0');
+ assert.equal(h.e['int-ack'].textContent,'ALL_ZERO_UNVERIFIED');assert.equal(h.e['int-rtt'].textContent,'4.71 ms');
+ assert.equal(h.e['int-plc-reads'].textContent,'10');assert.equal(h.e['int-model'].textContent,'V1_BLISTER_POCKET');
+ assert.equal(h.e['int-class'].textContent,'blister_full');assert.equal(h.e['int-confidence'].textContent,'0.9685');
+ assert.equal(h.e['int-pick-valid'].textContent,'INVALID');assert.equal(h.e['int-pick-pixel'].textContent,'60.0, 120.0');
+ assert.equal(h.e['int-pick-board'].textContent,'12.345, 67.890 mm • PROVISIONAL');assert.equal(h.e['int-pick-world'].textContent,'UNAVAILABLE');
+ assert.equal(h.e['int-encoder-count'].textContent,'36173');assert.equal(h.e['int-encoder-delta'].textContent,'12');
+ assert.equal(h.e['int-encoder-position'].textContent,'364.8533 mm • QD75 diagnostic');
+ assert.equal(h.e['int-conveyor-shadow'].textContent,'READ ONLY / INVALID');
+ assert.equal(h.e['int-motion-job'].textContent,'motion-shadow-1');
+ assert.equal(h.e['int-motion-lifecycle'].textContent,'REJECTED');
+ assert.equal(h.e['int-motion-ack'].textContent,'NOT_SENT');
+ assert.equal(h.e['int-motion-execution'].textContent,'NOT_STARTED / UNKNOWN');
+ assert.match(h.e['int-motion-reason'].textContent,/WAITING_FOR_PLC_EXECUTOR/);
+ assert.equal(h.e['int-executor-contract'].textContent,'v3 / 20261104');
+ assert.equal(h.e['int-executor-state'].textContent,'IDLE');
+ assert.equal(h.e['int-executor-hold'].textContent,'900 / 900 • 310 COLD_RESTART');
+ assert.equal(h.e['int-executor-queue'].textContent,'0');
+ assert.equal(h.e['int-executor-production'].textContent,'BLOCKED');
+ assert.equal(h.e['int-executor-route'].textContent,'2 / BOX1 • SIMULATED_TEST');
+ assert.equal(h.e['int-pick-calibration'].textContent,'UNVALIDATED');assert.equal(h.e['int-pick-age'].textContent,'42.0 ms');
+ assert.match(h.e['int-pick-reason'].textContent,/CALIBRATION_NOT_VALIDATED/);
+ assert.match(h.e['int-provenance'].textContent,/runtime-real/);assert.equal(h.e['int-write'].textContent,'FALSE');
+ assert.equal(h.e['v0-camera'].textContent,'STREAMING');assert.equal(h.e['v0-source'].textContent,'REAL');
+ assert.equal(h.e['v0-detection'].textContent,'DETECTED');assert.equal(h.e['v0-count'].textContent,'1');
+ assert.equal(h.e['ov-machine'].textContent,'UNKNOWN');assert.equal(h.e['ov-servo'].textContent,'UNKNOWN');
+ assert.match(h.e['ov-quality'].textContent,/MACHINE UNVERIFIED/);assert.match(h.e['vis-status'].textContent,/CANONICAL/);
+});
+test('Mailbox TEST status distinguishes ACK receipt from Job DONE and motion',async()=>{
+ const transaction={schema_version:'mailbox-v2-one-real-test/v1',transaction_state:'ACK_VALID',
+  test_id:'TEST-ONE',sequence:101,epoch:7,ack_status:'ACCEPTED_TEST',rtt_ms:4.25,
+  plc_write_performed:true,motion_inhibited:true,job_done:'UNKNOWN',motion_done:'UNKNOWN',
+  source:'SIMULATED_TEST',test_mode:1,blockers:[]};
+ const h=harness({mailbox:{type:'mailbox_v2_test',as_of:'2026-09-10T09:00:00Z',status:'AVAILABLE',transaction}});await settle();
+ assert.equal(h.e['mbx-state'].textContent,'ACK_VALID');assert.equal(h.e['mbx-id'].textContent,'TEST-ONE');
+ assert.equal(h.e['mbx-ack'].textContent,'ACCEPTED_TEST');assert.equal(h.e['mbx-job-done'].textContent,'UNKNOWN');
+ assert.equal(h.e['mbx-motion'].textContent,'INHIBITED');assert.equal(h.e['mbx-write'].textContent,'TRUE — TEST ONLY');
 });
 test('Preview starts on cadence without completion delay or interval double throttle',async()=>{
  const h=harness({previewResponse:previewResponse(),decodeMs:10});await settle();

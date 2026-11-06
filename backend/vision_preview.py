@@ -1,12 +1,15 @@
 """Latest annotated JPEG polling, four authenticated session viewers, no persistent media."""
 import asyncio
 import math
+import re
 import time
 from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, JSONResponse
 from backend.auth import require_user
 from backend.vision_observations import authorize_ingest, store_for
+from backend.integration_status import load_integration_status, STATUS_PATH
+from core.atomic_status import read_bytes_bounded
 from core.settings import WEB_ORIGIN
 from core.vision_observation import VisionObservationV0
 from vision.preview_protocol import MEDIA_TYPE, MAX_PACKET, unpack_preview, pack_preview, jpeg_dimensions
@@ -77,6 +80,49 @@ def preview_headers(store):
     return {**NO_CACHE, 'X-Preview-Interval-Ms': str(math.ceil(1000/store.config.preview_fps))}
 
 
+def canonical_preview_state():
+    """Compatibility preview sourced from the one canonical camera owner."""
+    status = load_integration_status()
+    value = status.get('integration')
+    if status.get('status') != 'FRESH' or not value or value.get('source') != 'REAL_LIVE':
+        return None
+    camera = value.get('camera', {})
+    preview = camera.get('preview') or {}
+    name = preview.get('file_name')
+    if (camera.get('status') != 'STREAMING' or preview.get('status') != 'LIVE'
+            or not isinstance(name, str)
+            or not re.fullmatch(r'[0-9a-f-]{36}-[1-9][0-9]*\.jpg', name)):
+        return None
+    try:
+        jpeg = read_bytes_bounded(STATUS_PATH.parent/'previews'/name)
+        width, height = jpeg_dimensions(jpeg)
+        if (width, height) != (960, 720):
+            return None
+        observed = preview['observed_at_utc']
+        detections = preview.get('detections') or []
+        observation = VisionObservationV0.model_validate(dict(source='REAL',
+            producer_session_id=value['runtime_session_id'], sequence=preview['revision'],
+            camera_id=camera.get('provenance', {}).get('camera_clock_id'),
+            camera_status='STREAMING',
+            detection_status='DETECTED' if detections else 'NOT_DETECTED',
+            quality_status='NOT_EVALUATED', model_stage='DETECTION_ONLY',
+            model_version=camera.get('model', {}).get('profile'),
+            model_checksum=camera.get('model', {}).get('sha256'),
+            frame_width_px=preview['width_px'], frame_height_px=preview['height_px'],
+            detection_count=len(detections), detections=detections,
+            frame_id=str(camera.get('frame_id')), captured_at=None,
+            observed_at=observed, server_received_at=observed,
+            fps=camera.get('fps'), inference_ms=camera.get('inference_ms'),
+            error=None, product_id=None))
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    envelope = dict(type='vision_observation_v0', backend_epoch=value['runtime_session_id'],
+        revision=preview['revision'], as_of=status['as_of'], status='FRESH',
+        age_seconds=status['age_seconds'], stale_after_seconds=status['stale_after_seconds'],
+        observation=observation.model_dump(mode='json'))
+    return {'status': 'LIVE', 'envelope': envelope}, jpeg
+
+
 def preview_limit_headers(store, reason, retry):
     return {**preview_headers(store), 'X-Preview-Reason': reason, 'Retry-After': str(retry)}
 
@@ -145,5 +191,9 @@ async def latest_preview(request: Request, session=Depends(require_user)):
     reserve_viewer(store, str(session.id))
     state = preview_state(store)
     if state['status'] != 'LIVE':
+        canonical = canonical_preview_state()
+        if canonical is not None:
+            state, jpeg = canonical
+            return BoundedPreviewResponse(store, pack_preview(state, jpeg))
         return JSONResponse(state, headers=preview_headers(store))
     return BoundedPreviewResponse(store, pack_preview(state, store.preview[1]))

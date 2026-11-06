@@ -1,4 +1,346 @@
+## 2026-10-30 — FIX status publisher and unified LIVE Web
+
+- Lỗi trước: temp cố định + Windows sharing window làm `os.replace` WinError5, exception trở thành runtime ERROR dính; canonical LIVE không cấp legacy V0/Overview.
+- Hành vi sau: single writer lock, unique temp+fsync, bounded retry/read, fail-closed recovery; same-owner canonical preview và telemetry hợp nhất ba panel, machine/servo không suy diễn.
+- Tests:181Python+46Vision+96JS PASS; concurrent reader/writer, multiple writer, interrupted replace, recovery, no truncation/stale/dedup/no-write covered.
+- Chưa hoàn thành: operator chưa chạy joint hardware acceptance 60s sau fix. Next duy nhất: chạy hai Terminal trong report và gửi canonical artifacts+screenshot. No PLC write/motion/commit.
+
+## 2026-10-30 — Real PLC polling inside canonical Vision runtime
+
+- Trước: canonical run_vision pipeline chỉ xuất PLC RevC MOCK_ONLY; REAL PLC READ nằm ở Phase09E sidecar, nên Camera runtime và Web chưa có cùng authoritative PLC status.
+- Sau: canonical runtime trực tiếp sở hữu một Phase09D allowlisted READ worker; poll async, status/history/correlation cùng Vision/Gateway, Web hiển thị class/confidence/D200/D270/ACK/RTT/read count. Không có sender/write/motion path.
+- Real smoke:2poll/10responses/endcode0000; D200/D270/ACK/epoch/lease/D3080 all0; CONNECTED+NOT_READY_ZERO_EPOCH_LEASE; write/motionfalse. Mock test xác nhận disconnect clears values và stale gate.
+- Tests114Python+46Vision+96JS PASS; `git diff --check` PASS. Chưa chạy Basler LIVE/dashboard screenshot hoặc physical reconnect trong Codex.
+- Chưa hoàn thành: operator 30s BASLER LIVE cùng Web/PLC, approved recipe/source2/MACHINE sync/epoch lease/RevC journal/GXSim/physical safety. Next: chạy hai lệnh trong `REAL_CAMERA_PC_PLC_WEB_ACCEPTANCE.md` và gửi run folder+screenshot.
+
+## 2026-10-30 — Canonical runtime and RevC mock contract
+
+- Lỗi kiến trúc trước: Quality/Candidate/Gateway chỉ chạy trong CLI/Phase09E sidecar; GUI `run_vision.py` chỉ hiển thị latest preview nên canonical runtime chưa phát Job lifecycle/Web status.
+- Sau sửa: `VisionSession` phát snapshot đã persist vào bounded worker; cùng Object UID đi qua Observation/Quality/Candidate/blocked Gateway, Web đọc atomic canonical status. Queue overflow fail-closed; inference không đợi PLC/SQLite/Web.
+- RevC: decoder provisional và terminal SQLite consumer chỉ mock/local; ACK receipt, execution, motion và terminal outcome vẫn tách biệt. Không hardcode journal device và không có PLC writer.
+- Kiểm chứng: real stored replay307/305/1UID→1Candidate, official Quality UNKNOWN, queue0/overflow0/writefalse/motionfalse; 112+46+95+15 tests PASS.
+- Chưa hoàn thành: operator UI run, GX Simulator2, GXW/native log/retention/ownership, journal address approval, live RevC read/write và physical AUTO.
+- Bước tiếp theo: operator chạy `run_vision.py` ở REPLAY REAL cùng backend và trả canonical `active_status.json`.
+
+## 2026-10-30 — Phase09E real observability integration
+
+- Trước: VisionSession có UID nhưng Web V0 chỉ Blister detection; Phase30 MC chỉ one-shot CLI; Web không có camera+PLC+Gateway joint health. Không có combined owner/freshness/log entry point.
+- Sau: một owner Basler + một READ-only PLC worker + Candidate ledger blocked + atomic Web status; endpoint/UI hiển thị camera/FPS/latency/UID/quality, PLC/D200/readiness và Gateway. Stale/stop/failure xóa live values; zero epoch/lease NOT_READY; recipe PROPOSED, queue0, write/motionfalse.
+- Kiểm chứng: real PLC poller5/5/endcode0000; stored LIVE305obs=>1UID/1Candidate/dedup;82Python+22handoff+94JS PASS, syntax/diff PASS; external Vision Python DRY_RUN PASS. Không mở camera/browser LIVE từ Codex, không PLC write/GXW/model/tracker/calibration/protocol edit.
+- Chưa hoàn thành: operator combined 60s LIVE acceptance, GX Online Compare, PLC F1–F6, approved recipe/groundtruth, MACHINE/TCP+capture sync, source2/status channel. Bước tiếp theo duy nhất: operator chạy lệnh Phase09E trong report và gửi `health_report.json` + `status_history.jsonl`.
+
+## 2026-10-29 — Phase09D real MC READ acceptance
+
+- Lỗi/rủi ro trước: công cụ read cũ không bao phủ đúng Phase30 ranges; chưa có log 5 vùng cùng timestamp/RTT/end-code; ping/route không đủ chứng minh MC; Phase30 bridge dễ bị hiểu nhầm là đã vào AUTO staging.
+- Sau: thêm diagnostic allowlist D200, D270, D1100..1115, D1480..1483, D3080..3082, dùng lại `mc_udp.py`, DRY_RUN mặc định, xác nhận LIVE riêng, mỗi vùng đúng một 0401, không WRITE/motion. Hardware 5/5 PASS từ đúng endpoint, endcode0000, mọi word=0, RTT0.9857..3.3439ms.
+- Kiểm chứng: Phase30 SHA khớp; render/đọc Ladder pages165/167/169; Ethernet direct/ARP; không active Python sender/camera. 91project relevant+22official handoff=113PASS/0FAIL bằng repo venv. Lần broad discovery bằng system Python thiếu dependency bị loại khỏi kết quả. Không online-compare CPU, không GX Simulator2, không TEST WRITE.
+- Chưa hoàn thành: bridge M838..M841→AUTO staging, consume/backpressure/reset, source2 và identity-bound lifecycle feedback. Physical AUTO khóa. Bước tiếp theo duy nhất: PLC specialist GX Works2 online compare Phase30 trước review TEST WRITE source1 cô lập.
+
+## 2026-10-29 — Product Recipe V1 draft + REAL validation preparation
+
+- Trước: Quality Engine runnable nhưng thiếu recipe, slot centers và ground-truth process;5real results UNKNOWN.
+- Sau: đo305 LIVE observations, tạo draft10slot layout5+5 và numbered preview. Tách MEASURED khỏi proposals0.96 confidence/0.015 tolerance/3frames; mọi mục vẫn operator approval required.
+- Thêm versioned recipe persistence/production approval gate và explicit diagnostic draft mode. Diagnostic proposesOK trên305/305 frames nhưng official result vẫn UNKNOWN/code0/validfalse, Gateway/motion false; production loader từ chối draft.
+- Thêm REAL-only ground-truth record validator/tool theo full Object UID; synthetic/test bị cấm khỏi real acceptance, occluded/ambiguous không mang quality label. 199project relevant+22handoff=221PASS.
+- Chưa hoàn thành: product identity, operator approval, real MISSING/BROKEN/WRONG_MODEL/occlusion samples, independent validation/confusion matrix, MACHINE/TCP/encoder/source2. Bước tiếp theo: operator review preview/recipe và ký/chỉnh approval fields.
+
+## 2026-10-29 — Quality Decision Engine offline
+
+- Lỗi/trống trước: năm YOLO class mới chỉ là evidence; chưa có approved recipe/slot/temporal mapping, nên Candidate luôn NOT_EVALUATED và không có QualityResult versioned.
+- Sau: thêm recipe-bound Object-UID engine, one-to-one normalized slot matching, temporal/confidence/ambiguity/occlusion guards và immutable final result. Class mapping kiểm tra được: OK1/MISSING2/BROKEN3/WRONG_MODEL4; mọi thiếu/xung đột trả UNKNOWN0. Không suy OK từ blister_full hoặc MISSING từ detection vắng.
+- Nối Candidate bằng immutable quality view; Gateway ghi lifecycle quality nhưng vẫn không queue/motion vì geometry/encoder/source2 gates. 5UID thật từ LIVE+3replay đều UNKNOWN đúng do recipe thiếu; no ground truth/accuracy claim.
+- Kiểm thử:195 relevant project+22 official handoff=217PASS/0FAIL. Synthetic rules tách rõ khỏi real replay. Artifacts `.runtime/quality_decision/final`; report `Documentation/QUALITY_DECISION_ENGINE.md`.
+- Chưa hoàn thành: approved product recipe, registered slots, labeled real defects, threshold/confusion-matrix acceptance, MACHINE/TCP, encoder sync, source2. Bước tiếp theo duy nhất: operator cung cấp một approved recipe+Object-UID ground-truth package để chạy acceptance.
+
+## 2026-10-29 — Phase09B.3/09C Candidate→offline Gateway
+
+- Lỗi/trống trước: Phase09A schema chưa tích hợp; Candidate thật chưa có durable queue/ledger; receipt ACK dễ bị hiểu nhầm là Job/Motion DONE; PC queue chưa tách receiver cache; reconnect/reset chưa có lifecycle rõ.
+- Sau: Phase09B.3 pin source legacy thật và tạo5Candidate từ evidence; Phase09C thêm hash-chain ledger, bounded queue, one-writer lock, Sender V2 reuse, restart/reconcile failclosed. REAL candidates chỉ CANDIDATE/BLOCKED; TEST fixture riêng mới tới MAILBOX_ACKED. ACK không thể gọi bridge/DONE; source2 vẫn khóa.
+- Kiểm thử cuối:119project+22handoff=141PASS/0FAIL. Cache4:4ACK+2pending; capacity10 test:10ACK. LOST ACK reconcile same seq, epoch reset no replay, NOT_READY/full/expiry/invalid/reserved/source2/OK-no-motion đều test. Không PLC/GX/camera/motion/DB.
+- PLC mới: prompt nêu PhaseMAIN snapshot D1328→D3000, seq D1332→D3080, count D3082, M812 diagnostic; chưa có file GXW/PDF/Xref để xác minh. Contract chỉ rõ overwrite handshake, identity/status, class route và acceptance cần PLC specialist.
+- Chưa hoàn thành: quality/TCP/encoder sync, source2 protocol, durable production service, PLC ACTIVE/DONE status, GX Simulator2 và hardware. Bước tiếp theo duy nhất: bổ sung exact PhaseMAIN GXW+PDF+Xref/Device List rồi review `Documentation/PHASE09C_PLC_BRIDGE_CONTRACT.md` với PLC specialist.
+
+## 2026-10-29 — Phase09B.2 LIVE timing audited; stale protection prepared
+
+- Audit toàn phiên LIVE run-20261029T055358685286Z:307frames/305confirmed observations/309ledger events khớp nguồn;1confirmed UID, thêm1tentative UID hết hạn sau gap2.863s. Confidence0.964918–0.968525; source REAL_LIVE, Job0, motionfalse.
+- Predict P50/P95/P99/max=83.943/110.692/149.081/2787.662ms; bỏframe0 max214.671ms. Host age94/125/171.04/2843ms; processing cadence10.172Hz. Outlier nằm trong first model.predict, chưa đủ trace quy riêng warmup/YOLO/scheduler.736skipped block IDs không phải packet-loss measurement; chưa thấy backlog tăng dần, chưa xác minh exposure age.
+- Thêm vision/observation_timing.py + scripts/phase09b_timing_audit.py; instrument standalone_session host end/domain/resolution/predict stages; adapter/CLI thêm STALE_OBSERVATION, configurable250ms diagnostic-only, failclosed unknown/domain mismatch; historical export không cấp motion. Giữ model/ROI/H/tracker/mailbox. Legacy307frames TIMING_UNKNOWN do thiếu metadata; không bịa timestamp/schema.
+- 91testsPASS (timing7+audit2+adapter11+runner11+standalone21+V1538+mailbox31); reexport whole sessionPASS;19protected/original hashes unchanged. Artifacts .runtime/phase09b2_timing_audit; report Documentation/PHASE09B_2_LIVE_TIMING_ACCEPTANCE.md. Không camera/PLC/motion/GX/commit/tag/push.
+- Chưa nghiệm thu ngưỡng motion, root cause2.8s chưa phân rã, Phase09A/schema/bridge vẫn chờ. Một bước operator: capture LIVE30s bằng lệnh trong report để có metadata/predict diagnostics mới, Job0/PLCfalse.
+
+## 2026-10-29 — Phase09B/12 observation CLI runnable; Job schema/PLC bridge blocked
+
+- Đọc đúng PLC_PHASE12_HANDOFF/PHASE12_INTEGRATION_INPUT_2026-10-29 (MD/GXW/PDF167p/README); bộ này xác nhận không có 5file Phase09A builder/demo/jobs/MAILBOX_PROTOCOL/MAILBOX_V1_6. Không bịa schema/Job/codec. Operator báo GX một Job108/class2 PASS; không test lại PLC và không gọi Codex GX PASS.
+- Thêm scripts/phase09b_observations.py: defaultDRY_RUN, --frames export, --replay fresh YOLO, --live --confirm-camera-free --seconds30 cho operator. Reuse VisionSession và OS owner.lock; SDK từ chối Pylon busy. Sau session close export toàn frame log thành observations/detections/objects_summary/session_summary/validity_report + last historical preview; batch, chưa online dispatcher. Không source/tracker/model/H/ROI/mailbox edits; không camera/PLC thật.
+- 958fresh realBMP replay=319+319+320 →175+274+362confirmed observations,1/1/2UID,0duplicate events; raw detections khớp baseline, protected hashes/input hashes khớp. Source REAL_REPLAY; quality UNKNOWN, MACHINE/encoder null, motionfalse. Job=0 vì schema thiếu. Output .runtime/phase12_integration_audit/fresh-1..3; real-replay-observation-example.json UID thật d781ba28-5be8-5179-a857-7b2e30b95624.
+- 53testsPASS (11runner+11adapter+31mailbox simulation); existing TEST demo4/4DELIVERED/accepted4, độc lập REAL vision. PYTHON_SIMULATOR_PASS giới hạn TEST mailbox; GX_SIMULATOR_PENDING/PLC_HARDWARE_PENDING/LIVE_CAPTURE_PENDING cho integration. Không BUSY execution acceptance hoặc full end-to-end claim.
+- PDFp165 Direct D210..213/M510|M540→D220..223, p166M640→D260..265/M699/D270/M650, p167M670completion chỉD27020; M520 riêng mớiD20040. Không thấy mailbox receipt→Direct bridge; M601full không gate intake. Spec Documentation/PHASE12_BRIDGE_PATCH_SPEC.md gửi PLC, không sửa GXW.
+- Báo cáo/lệnh operator: Documentation/PHASE09B_PHASE12_SOFTWARE_INTEGRATION.md. Một bước operator tiếp theo: release Pylon/Standalone rồi capture observation30s bằng CLI trên, không khởi động motion. Mapping Job/migration/queue/finalize/bridge chờ schema gốc và PLC specialist. Không commit/tag/push hoặc giả QD75DONE.
+
+## 2026-10-28 — Phase09B adapter observation độc lập; chờ schema Phase09A
+
+- User xác nhận Phase08/09A PASS và source đang ở chatbox PLC riêng, sẽ đưa vào Documentation/PLC_PHASE09_HANDOFF; chưa có bộ file tại lần kiểm tra cuối. Không tìm thấy 6file bàn giao/builder/demo/protocol đã nêu; không tự tạo Job schema/codec hay test lại PLC.
+- Thêm vision/job_observation.py và tests/test_job_observation.py: normalize snapshot ObjectLedger thật, xác thực session/generation/UID/frame/event/parent-pocket, dedup last-frame retry, camera/host time riêng, raw snapshot đầy đủ. Observation envelope nội bộ KHÔNG phải Job Phase09A; chưa queue/migration/CLI LIVE/integration Gateway. Không camera/model/PLC owner mới.
+- Quality NOT_EVALUATED/null/false, BOARD PROVISIONAL riêng, MACHINE world_mm và encoder-at-capture null, sync UNSYNCHRONIZED, motion false. Không thay VisionSession/tracker/model/H/ROI/mailbox/GXW.
+- 11adapter +8V1.5.3 tests=19PASS. 958/958 BMP hash cùng model/H/ROI/manifest khớp. Bản adapter cuối chạy trên log replay319+319+320:811confirmed observation events,1/1/2UID,958identical retry bị bỏ; Job=0. Đây không fresh inference hoặc LIVE. Artifacts .runtime/phase09b_source_audit; report Documentation/PHASE09B_SOURCE_AUDIT.md.
+- LIVE_CAPTURE_PENDING / JOB_GATEWAY_MAPPING_PENDING. Bước tiếp: đọc bộ file user bổ sung rồi thực hiện mapping/migration/queue/CLI và fresh replay; không phát lệnh PLC/motion, không commit/tag/push. Đã hỏi và user đã xác định đường dẫn; không cần hỏi lại.
+
+## 2026-10-26 — V1.6.3 READ PASS; scratch WRITE BLOCKED sau audit hồ sơ mới
+
+- Operator xác nhận READ thật 192.168.0.10:5040 PASS: D400/401=[36173,5], D1100..1115/D1400..1403/D1480..1483 đều 0. Không yêu cầu đọc lại; không tái kiểm raw log trong task.
+- Trong task PLC_HANDOFF được cập nhật bên ngoài Codex: đã có pr_24_10_TEST_GXW2.gxw + Print_Ladder_GXW2yv.pdf (157 trang) + DEVICE_MAP_V1_6.csv. Đã hash bộ mới, trích toàn PDF, xem ảnh p7/35/74/135, audit block ranges/DMOV. Bản gốc ngoài repo bị khóa khi hash; bản handoff hash được, chưa xác minh khớp CPU.
+- CSV/PDF xác nhận D1400..1403 state/READY, D1480..1483 epoch/lease; staging D1200..1391, CRC D1500..1560, receipts D1600..1855 đều loại khỏi scratch. Không chọn khoảng hở. Còn thiếu full Device List/Cross Reference cho candidate, HMI/external writers, module Auto Refresh và xác nhận một D dành riêng. WRITE BLOCKED — EVIDENCE_MISSING, chưa PREPARED; không tạo writer/allowlist/frame1401.
+- 5/5 communication mock/offline tests PASS; scratch-plan SCRATCH_NOT_APPROVED/allowlist=[]/frame=null tại .runtime/plc_communication_check/run-20261026T032738709313Z. Chỉ tài liệu/context/progress; không LIVE/network/DB, không sửa Vision/mailbox/GXW/parameters/Ladder hay commit. Hồ sơ mới do bên ngoài thêm không phải thay đổi Codex.
+- Bàn giao: Documentation/V1_6_3_REAL_MC_WRITE_READBACK_PREPARATION.md, gồm bằng chứng/range audit, danh sách exports còn thiếu và lệnh offline. Bước tiếp: hoàn tất bằng chứng một D trước khi tạo utility DRY_RUN/approval/cô lập/phục hồi; không chạy lại READ.
+
+## 2026-10-24 — Fast PLC communication A ready, B/C blocked
+
+- Operator reports24OctGXW written/monitoring/manualservo working; newGXW/PDF/CSV not found in PLC_HANDOFF or known GxWork2 folder. Scratch UNAPPROVED, no numeric candidate/allowlist or1401frame invented. Fullmailbox BLOCKED pendingACK/epoch/lease/READY/cache/compile/isolation.
+- Added raw MCBlockReadConfig to existing MitsubishiMCUDPReader (same0401transport, no secondclient) and scripts/plc_communication_check.py. DefaultDRY_RUN; explicit --live-read --confirm-read-only for operator ONLY: D400x2,D1100x16,D1400x4,D1480x4,0.5stimeout,stoponerror,rawresponse/endcode/words/RTTlogs. --scratch-plan offline returnsSCRATCH_NOT_APPROVED and restoration design; noLIVEWRITE.
+-89focusedPASS/0FAIL, dryframes and scratchplan verified .runtime/plc_communication_check/run-20261024T065500541483Z and065500700107Z. Nohardware/servo/camera/PLCwrite/commit. Report Documentation/VISION_V1_6_FAST_COMMUNICATION_TEST.md. NextoperatorrunsreadonlyA,sendslogs; Bneedsnewfullcrossref/GOT/refreshapproval,Cremainsblocked. NoVision/H/ROI/mailboxschema changes.
+## 2026-10-23 — V1.6.1 offline preflight + DATN master
+
+- Added scripts/plc_integration_preflight.py reusing existing sender/MC codec/simulator and31mailbox negative tests. No LIVE flag; socket guard;33PASS/0FAIL/6LIVEBLOCKED. Golden101..104 exact;64/16words,CRC,3E1401/0401,allowlist/commit-last verified offline. Protocol/schema and production modules unchanged. Runtime .runtime/plc_integration_preflight/run-20261023T093816952244Z.102regressionPASS (99existing+3wrapper; nested test invocations not additional unique tests). Initial2wrapper errors were Windows TEMP permission; tests moved to workspace runtime and rerunPASS.
+- Added REAL_PLC_TEST_READINESS.md; old handoff TEST→motion/epoch/CRC/COMMIT issues remain BLOCKER until new GXW exports/compile/GOT/fullmap/isolation proof. AUTO MOTION locked; LIVE sender not implemented, no hardware/network/commit.
+- DATN Master23sections,30row Evidence Matrix,58file Source Index and documentation-only HANDOFF_PACKAGE/ZIP prepared under Documentation/DATN. Verified source/raw log counts319+319+320; V1.5.1CPU11.40/12.13FPS differs V1.5.2CPU11.60/13.50; no generic FPS acceptance. DigitalTwin source is DEFERRED placeholder, Gateway factories REAL still reject despite StandaloneBaslerLIVE. Dataset provenance/quality/sync/MACHINE/TCP/flyingpick pending. Operator LIVE500baseline and corrected PLC/encoder are reports, not new logs.
+- Next: operator supplies new whole-program GXW Ladder/IL export+parameters/GOT/compile/simulation evidence; use preflight and readiness checklist before separate WRITE approval. DATN package must retain implemented/offline/hardware/operator/design/pending distinctions.
+## 2026-10-23 — V1.6 real PLC integration offline review BLOCKED
+
+- GXW supplied in PLC_HANDOFF and original GxWork2 path match SHA256 ddef4c389c11ae0a34bd2a1b293fd6506ec84a2e3a0d97e69a4696a1b4482570; Markdown copies match too. Binary OLE detected, no supported Ladder export/compiler interface available in session: GXW_LADDER_NOT_VERIFIED. No claim real networks verified. Handoff text connects M26→M200/Y81 and TEST D1010→D200→motion, clears PC COMMIT, echoes epoch/lease, status0 and no ACK CRC implementation. LADDER_NOT_DOWNLOAD_READY / full mailbox-GOT-staging audit PENDING.
+- Existing sender remains DRY_RUN/SIMULATED only. Added ACK READY/status enum validation, IDLE echo stays UNKNOWN, durable accepted-count baseline/check before delivery; old journals without baseline remain blocked.99focusedPASS (31mailbox+32MC+21Axis4+15sync),4/4simulated101..104 DELIVERED;80word vectors identical prior. Runtime .runtime/v16_integration_review/run-20261023T052635048349Z and .runtime/result_handoff/SIMULATED-20261023T052709824989Z. No hardware/write/commit; Tracking/model/H/ROI/MC/GXW protected hashes unchanged.
+- Report Documentation/VISION_V1_6_REAL_INTEGRATION_REVIEW.md; V1_6_PLC_PATCH_PACKAGE contains network-change plan, symbolic non-importable IL,80word audit. No scratch allocation or compiled CRC/PLC patch claimed. Next operator provides whole-program GX Ladder/IL export, parameters/refresh/cross-reference and GOT audit on COPY before approval; DATA TEST not live-ready, AUTO MOTION locked.
+- Operator reports V1.5.3 LIVE200mm/min2blisters→3UID,500/1000mm/min4→4 and encoder fixed after correct download;500mm/min selected baseline. These are operator reports, not newly audited logs; multi-object remains conditional, no synchronization/quality/motion acceptance inferred.
+## 2026-10-23 — V1.5.3 real multi-object PARTIAL
+
+- New dual-20261023T040514505384Z-4301c38f verified: 320 BMP, 328 hashes, 19/19 MC responses; operator confirms conveyor RUN, but encoder delta -0.0471 mm conflicts with image movement. No inferred encoder sync/freshness. Two visually distinct blisters; second parent appears only at frame251, despite earlier visible object.
+- Fresh same-YOLO before/after: full UID3→2, LOST6→4, expired1→0; simulated11FPS UID4→2 (112/320frames),12FPS3→2 (122/320). Fixed tiny nested parent creating duplicate UID, 2-observation noisy velocity, and strict confirmed recovery grace0.3s beyond nominal0.9s (IoU>=0.60/size guard); gate100px unchanged. Raw YOLO identical; no model/H/ROI/mailbox edits. A first UID stable in baseline too; exact operator LIVE1→2 not reproduced. Near/occlusion/exit/crossing-positive not covered; PARTIAL, not LIVE acceptance.
+-255focusedPASS/0FAIL/0SKIP; three MP4 decoded320/320/112frames, JSONL/CSV histories and simulated age/drop diagnostics saved .runtime/vision_v153_multi_object/run-20261023T040901932067Z. Report Documentation/VISION_V1_5_3_MULTI_OBJECT.md. All machine/calibration/pick gates unchanged. Next: operator reviews replay, supplies identifiable2blister full entry/near/exit footage with actual LIVE ID-change log if recurring. No hardware/commit.
+# 2026-10-22 — V1.5.2 stable Object UID
+
+- Before: S1 bbox jitter creates wrong velocity/gate rejection and0.661s dropout exceeds0.6s expiry; S2 full/partial duplicates defer69frames. After: median temporal velocity, Standalone0.9s expiry, conservative confirmed-track parent hypothesis preserving both evidences; generic ambiguity/ROI/quality guards retained.
+- Fresh638BMP inference matches baseline raw boxes. S1/S2 oneUID each; LOST7/3, expired0/0. Diagnostic crossing y650 gives0/1, no PLC result. Simulated11FPS cadence keeps oneUID each while explicitly dropping207/319frames. Existing latest-frame camera policy retained, telemetry exposed.
+-247focusedPASS/0FAIL/0SKIP; broad initial Vision discovery8Backend-dependency import errors documented, proper focused env suites pass. Output .runtime/vision_v152_stable_tracking/run-20261022T105530035719Z; report VISION_V1_5_2_STABLE_TRACKING.md. Remaining: real multi-object close/occlusion/reentry evidence; next operator supplies identifiable2blister sequence. No hardware/model/H/ROI/PLC/mailbox changes, no commit.
+
+# 2026-10-22 — V1.6 final mailbox/Ladder review
+
+- Before: v1 had no counts/ROI/BOARD/MACHINE fields. After: v2 uses previously reserved words, preserves existing offsets; TEST-only invalid coordinate guards retained, count UNKNOWN explicit. Simulator has local isolation and full immutable queue snapshots; no actual Ladder/source project modified.
+- New report `VISION_V1_6_FINAL_MAILBOX_LADDER.md`: all80words, exact101–104 vectors, operator evidence, range audit gaps, symbolic GX rungs. MAP_NOT_APPROVED / GOT_AUDIT_PENDING / LADDER_NOT_DOWNLOAD_READY. No fabricated COPY or allocated scratch addresses.
+-108 PASS/0FAIL/0SKIP; offline4/4 DELIVERED and dry-run verified. Latest runtime SIMULATED-20261022T075817717728Z. Next: operator reviews COPY/map/GOT evidence before any separately approved download/live integration. No hardware, motion, commit.
+
 # Tiến độ sửa — các đợt 1 và 2
+
+## 2026-11-03 — Q2A atomic status instrumentation
+
+- Lỗi đang đo: Q1 chứng minh `STATUS_PUBLICATION` 300–477 ms làm đầy queue8, nhưng stage cũ gộp global active status và session latest status.
+- Trước: không biết serialize/write/flush/fsync/replace/retry nào chậm; 1523 publications không phân loại call site. Sau: hai path có metric/sub-stage/retry/WinError/identity/reason riêng, bounded trong RAM và persist trong timing artifacts; execution vẫn synchronous và crash-safe.
+- Static audit: 1335 frame +187 PLC update +1 terminal giải thích đủ Q1 count; một writer duy nhất. Replace retry viết/fsync temp file lại với backoff là cơ chế có thể gây stall nhưng chưa được hardware Q2A chứng minh.
+- Kiểm thử: focused ran17=16PASS/1 expected skip; combined ran32=31PASS/1skip; Vision preview18, realtime20, Vision Standalone24 PASS; source compile và diff check PASS. Một broad invocation sai discovery và Phase09F baseline drift không thuộc Q2A được ghi trong report.
+- Chưa hoàn thành: hardware Q2A capture và Q2B optimization. Không đổi queue/policy/publication frequency/thread/fsync/atomic replace, không camera/PLC hardware, write/motion/dispatch hoặc commit.
+
+## 2026-10-22 — V1.6 PC→PLC RESULT offline DATA TEST
+
+- Before: read-only MC and blockedVisionhandoff. After: pureMCmailboxframe codecs reused in TESTsender/ACK/journal and in-memory Ladder model; no networkwriter or livecommand. PROPOSEDaddressranges only, hardwareallocation/conflicts unknown. SymbolicLadder/HMI design documented, noGXprojectmodified.
+-4TESTcodes end-to-end4DELIVERED/accepted4; UNKNOWN/stale/duplicate/epochreset/incomplete/queue/network/permissionguard tests.104PASS/0FAIL/0SKIP, diffcheckPASS, outputSIMULATED-20261022T061910685926Z. Fullreport VISION_V1_6_RESULT_HANDOFF.md.
+-Allmachine/calibration/sync/quality gates preserved; noPLCwrite/parameter/Ladder/map/Vision/modelchange, no commit. MissingGX/GOTcross-reference, actualmailboxapproval, CRC/epoch/retention/scanreview and gatedliveintegration remain required before hardwaretest.
+
+## 2026-10-22 — V1.5.1 REAL replay/timebase
+
+- Replayed638realframes through existing VisionSession/V1 profile/ROI/tracker/ledger, independentUIDs. S1fragmented3tracks, S2oneIDwithlost; allCALROIreject, noBOARD. Produced2MP4/JSONL/CSV/plots and hostarrivalproxy diagnostics, not capture sync. Sourcehashes/model/H/ROI verified unchanged.
+- Before dualhostclockGetTickCount64 quantizedRTT; after optional perf_counter_ns injection in existing read_sample/live_frames and same-clock dualscheduler/markers/revision/rawns. Existing nondual defaults preserved; no transport/client/enginefork. Real sync rejects missing ROI/CPU/servo status. No duration/rate change.
+-139focusedPASS/0FAIL/0SKIP, dryrunQPC100nsmetadataPASS, diffcheckPASS. No hardware/PLCwrite/motion/commit. Report VISION_V1_5_1_REAL_REPLAY_TIMEBASE.md; output run-20261022T054103274187Z. Highspeed notaccepted: CPU11–13FPSvs31.79, sourceclock/epoch/coherence/uncertainty/MACHINE pending. Next optionaloperator stationary10s jointtest for newtimebase, not dynamicaccuracy acceptance.
+
+## 2026-10-22 — Dual real audit và R/S usability
+
+- Audited both real sessions separately,638BMP/39valid MC responses, all hashes/CSV/JSONL match, both contain R/S in-window despite user describing post-COMPLETE keys. Moving blister visible, encoder deltas20.7526/22.1689mm. AcquisitionPASS/syncPARTIAL; host15.625msquantization prevents precise RTT interpretation; no source artifact edits.
+- Before: one startup message/no immediate marker feedback. After: countdown, focus/noEnter guidance, durable marker ack, explicit end banner, result marker status and deadline guard. Kept existing acquisition/MC/window/polling/clock; no hardware/motion.
+-134focusedPASS/0FAIL/0SKIP, diff-checkPASS; report VISION_V1_5_TWO_REAL_RECORDINGS.md and runtime audit-20261022. No recapture requested now; clarify marker relation to HMI, then review timing evidence. No commit/model/calibration/ROI/PLC changes.
+
+## 2026-10-22 — V1.5 dual recording
+
+- Before: separate captures and pure sync helper, no common recording session. After: scripts/dual_recorder.py coordinates existing live_frames and MC read_sample with shared session/host-clock metadata; distinct camera clock retained. No new transport/engine/GUI; tick_frequency_hz metadata added to live_frames.
+- Bounded streaming BMP and encoder logs, existing camera/diagnostic ownership locks, default offline/two explicit LIVE flags, stop/error cleanup, human R/S annotations. 2Hz/max20/10s/0.5s retained; request starts stop at9.5s. Source validity/epoch/coherence and actual synchronization remain unknown. Same-UID motor delta helper only accepts qualified associations.
+-132 focused tests PASS/0FAIL/0SKIP; real-path CLI dry-run exit0. No camera/PLC accessed, no Ladder/map/model/H/ROI/GUI edits, no commit. Full baseline/operator/evidence limits: Documentation/VISION_V1_5_DUAL_RECORDING.md. Next operator joint capture after baseline/safety review; high-speed and MACHINE/TCP not accepted.
+
+## 2026-10-21 — Pr.21 newRUN + V1.5 offline synchronization
+
+- NewofficialRUN11495320/20MCpass,+31.698mm,observed200.0513mm/min;19positiveintervals. PriorC−0.0469mm retainedhistorical. Pr.21revisionUSERconfirmed; source-time/coherence/limits/backupnotaccepted. Fullreport VISION_V1_5_OFFLINE_SYNC.md/artifacts run-20261021T115417559505Z.
+- Before synchronizationdesignonly; after pureencoder_sync helper+12tests, reuseexistingObjectLedgeridentity/encoderresult. Simulatedclockinterpolation11mm; unrelatedrealBasler/encoder rejectedNO_CLOCK_MAPPING. Machine/belt/blister/pickremainblocked; noGUI/transport/parser/Ladder/map/model/calibrationchanges.
+-95PASS/0FAIL/0SKIP (32MC+20Axis4+12sync+17tracking+14V1.4),nohardware. Nextbaselineparameterpackage then separatelyapprovedjointtimestampcapture. No commit.
+
+## 2026-10-21 — Batch3realencoder sessions analyzed
+
+- All3folders/12logs audited,60MCresponses valid,CSV/JSONL/rawdecode consistent. A/BdirectionPASS,+11.0637/−9.8133mm. C continuousmotion not verified:net−0.0469mm despite20/20MCpass. No arbitrarytolerance/reset explanation; no needrepeatA/B.
+-52regressionPASS, runtimeanalysis/chart/sourcehashes saved run-20261021T112533735964Z. Report `AXIS4_BATCH_V15_PREPARATION.md` plus context updated; V1.5clock/UIDcontract design only, held before implementation/control. No production source/test or hardware changes/commit. Next:C-only correlatedHMI/status/source evidence.
+
+## 2026-10-21 — P4.6 official encoder log audit / Phase A ready
+
+- Verified110348session4files/20packets/counts/CSV/JSONL:COMPLETE20/20,endcode0,raw29360constant. RTTmedian3.643650/max8.983300ms,intervalstddev0.154519ms,no>1sgap. Stationary-valueLIVEreadPASS,notmotionPASS.105348unavailable;103428notused.
+- Existing dynamic observer sufficient, no source changes.52PASS/0FAIL/0SKIP,dryrunPASS; only updated report/context/progress with evidence/hash and gated A/B/C protocol. No PLC/camera request,motion,map/Ladder/model/calibration/commit. Stop pending operatorPhaseA.
+
+## 2026-10-21 — Axis4 dynamic observer preparation
+
+- Follow-up checked operator-supplied103428folder: JSON/CSV1failed sample,WinError10054,no raw/endcode. Logged hashes; not20/20successfulsession. Pending correct105348files for independentRTT/jitter audit; no logs altered.
+
+- Before stationary-only flag; after separate --mode dynamic/--confirm-dynamic-observation-safe in same runner. No transport duplication or motor code; fixedpair/limits preserved. Adds diagnostic-only rawdelta/direction, rejects missing/error/timegap/wrap; never certifies epoch/coherence.
+-52PASS (32MC+10encoder+10diagnostic), dynamic dryrun verified; no hardware requests. USER successful stationary folder absent locally, stats remain reported pending files; no replacement by old READ_FAILED log. Report `AXIS4_DYNAMIC_OBSERVER.md`. Context updated; no Ladder/map/Vision/model/calibration edits/commit. Pending operator log and dynamic test.
+
+## 2026-10-21 — Axis4 stationary read-only diagnostic command
+
+- Trước parser offline chưa có runner log/timing. Thêm script fixedD400:D401 dùng MCreader/parser cũ, defaultdryrun;2cờ explicit cho operator LIVE,2Hz/max20/10s,timeout0.5s,dừng lỗi,lock,Ctrl+C cleanup,JSON/CSV. Không fake source freshness/epoch/atomicity; validityfalse.
+-49PASS/0FAIL/0SKIP và dry-run thực; tests mock socket. Lỗi test tempfile ACL Windows đã tránh bằng unique runtime fixture directories. Mẫu JSON/CSV đánh dấu SIMULATED. Không đọc PLC thật, không sửa transport/parser/map/Ladder/Vision/artifact. Report `AXIS4_READONLY_DIAGNOSTIC.md`; chờ operator stationary logs, chưa nghiệm thuLIVE. Không commit.
+
+## 2026-10-21 — 4.4.6 Axis4 MC audit / offline encoder contract
+
+- Trước: shared MC0401 reader có int32/2words nhưng chưa có encoder contract/timing/epoch. Sau: thêm pure parser `gateway/plc/axis4_encoder.py` reuse response decoder, không thêm client/socket/polling. Host timestamps/RTT, proposed sequence consistency, reset/epoch/stale/error guards; camera UNSYNCHRONIZED, validity=false, machine_ready=false.
+-32MC regression +10encoder tests =42PASS/0FAIL/0SKIP. Synthetic packet/clock/sequence; ba raw USER kiểm tra số học100.1067/129.6889mm, không LIVE read evidence.
+- Manual builtin Ethernet không hỗ trợ0601/directMd.101; đề xuất CPU mirror symbolic TBD. Thiếu GX/Ladder/AutoRefresh/cross-reference, chưa chọn D hoặc đổi map. Report `AXIS4_MC_ENCODER_AUDIT.md` chứa evidence/manual, limitations, design và kế hoạch READ-ONLY tương lai cần duyệt. Không PLC/camera/motion, không Vision/model/calibration/artifact edits, không commit.
+
+## 2026-10-21 — V1.4 Detection ROI + per-object contract offline
+
+- Trước chỉ calibration ROI, vẫn track pixel ngoài vùng nhưng không có observation-window config/contract object evidence. Sau thêm detection_roi helper/config riêng +4biên trong Setup/files; center gate và bbox-visible flag, parent index giữ nguyên sau filter. Không nới polygon H, không đổi matching/association; projection ngoài guard không xuất. Bounds95/110/1210/958 là PROPOSED vì thiếu screenshot khung đỏ để đối chiếu.
+- ObjectLedger cùng session: unique UID qua Reset/generation, event sequence/id, temporal raw evidence riêng từng track, duplicate/stale/clock guards, LOST/expiry/session-end invalidation; candidate vocabulary có5labels nhưng mọi final decision/result_code/encoder/deadline còn null, UNKNOWN/BLOCKED/NOT_SENT. Các state commit/handoff/ack chỉ là thiết kế reserved, không code routing/transport.
+- 137PASS/0FAIL/0SKIP (14tests mới); V0/V1 thật60BMP, V1 one UID,37observation DETpass/CALreject khôngBOARD,16geometryPASS PROVISIONAL,7LOSTframes/5lost-events,61object events. Actual Tk full/simple/setup và60native overlays; multi-object/ROI exit/five-label proposals chỉ SIMULATED, không quality accuracy/hardware PASS.
+- Report `VISION_V1_4_ROI_CLASSIFICATION_CONTRACT.md`, runtime `.runtime/vision_standalone/v14-review-20261021-01/` backups/hash, `final/` evidence cuối. Operator xác nhận V1.3.1 LIVE; V1.4 chỉ OFFLINE RUNNABLE, cần duyệt ROI/recipe/slot/mapping/temporal/UNKNOWN policy. Không camera/PLC/motion/encoder read/weights/calibration/Web/Device Map/Ladder/commit changes.
+
+## 2026-10-20 — V1.3.1 pocket UI readability
+
+- Trước: pocket tím nhạt1px thu nhỏ, label dài không nền, E/O/W khó đọc và panel nhiều track không có selection. Sau: palette class rõ + short label nền tối + viền ≥2px sau resize, legend; FULL chọn Track ID/counts đúng frame, SIMPLE tóm tắt cùng track. LOST/no track/Reset không giữ số cũ; V0 N/A, Counter zero buckets xử lý đúng.
+- Chỉ3source presentation files: standalone, tracking_offline overlay, standalone_session hoãn vẽ pocket đến GUI. Không đổi association/quality/ROI/inference/worker ownership/model/guards. Setup/files, Reset và view switching giữ.
+- 123PASS/0FAIL/0SKIP (11tests UI mới); replay V0/V1 thật60BMP mỗi model, actual Tk screenshots SIMPLE/FULL. Frame30real10ok/0empty/0wrong, 0/7/3 chỉ SIMULATED UI test. No camera/PLC/motion/commit. Rendering median worker1.78→1.54ms, preview35.69→1.29ms; không kết luận LIVE FPS từ benchmark này.
+- Report `VISION_STANDALONE_V1_3_1.md`, evidence/backups `.runtime/vision_standalone/v131-review-20261020-01/`. Operator xác nhận V1.3 LIVE hoạt động; V1.3.1 UI offline PASS, LIVE readability/performance chờ operator reload và kiểm tra. Quality NOT_EVALUATED/calibration PROVISIONAL/flagsfalse giữ nguyên.
+
+## 2026-10-20 — V1.3 support V0 + five-class parent/pocket model
+
+- Trước: Start từ chối V1 vì guard V0; bridge/map/tracker/GUI đều giả định Blister. Nay detect exact V0/V1 profile, giữ raw class names/IDs; chỉ parent blister tracking, pocket ownership hình học full-bbox/unique parent; uncertain không đoán owner/quality. Không engine/camera owner/framework mới.
+- Refactor shared bridge normalization giữ Web V0 filter, reuse P3/H/track gates; thêm pure profile/group helper, stopped-only background model inspect/metadata, worker model cleanup, GUI parent+pocket overlays/FULL counts, Reset/SIMPLE/Setup giữ. Default model từ env/Browse, không ép path V0.
+- Baseline101testsPASS; final112PASS/0FAIL/0SKIP. Real V0 replay60BMP khớp semantic baseline; V1 real60BMP/1ID,7double-parent ambiguous frames gây5lost/0expired,530assigned+70ambiguous pocket observations. Không có pocket_empty/wrong trong chuỗi; không quality/accuracy acceptance. V1 CPU median70.52ms; LIVE model mới cần operator test.
+- Evidence/backups/hash/GUI saved-real screenshots `.runtime/vision_standalone/v13-review-20261020-01/`, report `VISION_STANDALONE_V1_3.md`. Operator đã xác nhận V1.2 LIVE/Reset, nhưng task này không camera/PLC/motion/train/dataset/model/calibration change/commit. Tiếp theo V1 LIVE static test và BMP lỗi thật+recipe/quality mapping; chưa machine-ready.
+
+## 2026-10-17 — PLC Axis4 encoder handoff: hồ sơ evidence offline
+
+- Đọc Device Map/HW handoff/BOM, electrical/commissioning/wiring, draft Vision contract và PLCInterface; tìm cả ignored files nhưng chưa có GX Works2/Ladder/parameter export. Không tuyên bố review rung đã nạp. StartXY0080H là lịch sử cần xác minh; không dùng D100/D104 suy Axis4. Ghi rõ BOM QD77/Y cũ mâu thuẫn checkpoint QD75MH4.
+- Thêm `PLC_AXIS4_ENCODER_EVIDENCE.md`: bảng nguồn/địa chỉ/TBD/type/unit/cycle, phân biệt actual/command/belt displacement, yêu cầu parameter và screenshot theo5bước; XYZ/HOME/limits/TCP/camera→pick còn thiếu. Đối chiếu manual QD75MH chính hãng chỉ để hiểu semantics, không cấp mapping runtime.
+- Không sửa source/map/Ladder/parameter, không test máy/PLC/camera/motion/commit. Tests101PASS là lịch sử V1.2, không chạy lại khi chỉ sửa docs. Tiếp theo cần operator gửi I/O Assignment, module tree, Axis4 Basic/Detailed và bản project offline/revision; chưa mở PLC AUTO/read-only integration/flying pick.
+
+## 2026-10-17 — V1.2 audit LIVE / Reset ID / handoff draft
+
+- Trước: New54/Lost77/Expired53 nghi ngờ fragmentation, chưa biết operator đưa vỉ ra/vào; không có Reset UI/generation liên kết reset event. Nay đối chiếu1790frames thực:60lost do không qua gate,13no detection,4ambiguity. User xác nhận in/out nhiều lần; không kết luận tracker lỗi hay tăng timeout.108frames riêng9.5s giữ1ID/0lost/expiry, center range0.741×0.255px; chưa đủ60s. LIVE streaming có evidence, thay cho checkpoint0frame cũ.
+- Chỉ thêm diagnostics trong tracker, không đổi matching/ROI/gates. Session thêm stopped-only reset/lifecycle lock/UUID generation/event persistence + timestamp tuổi host; GUI thêm nút chung SIMPLE/FULL, clear counters0000/table/packet, giữ Setup/files. Start mới dùng tracker rỗng/T00001, không giả Product_ID; histories cũ giữ nguyên. Reset đang running/stopping/error bị từ chối, disk-write failure không xóa state.
+-101PASS/0FAIL/0SKIP, gồm5tests mới. Logged real detections replay1790+108+7532frames khớp old fields. Actual Tk synthetic/mock demo3tracks→Reset0000→Start T00001/new generation, view switching và history hashes PASS; không camera/network. Screenshots/logs/backup `.runtime/vision_standalone/v12-review-20261017T092310905932Z/`.
+- Báo cáo/lệnh/operator steps `VISION_STANDALONE_V1_2.md`; draft `VISION_PLC_ENCODER_HANDOFF_DRAFT.md` chỉ schema/TBD, không nối PLC/encoder, không sửa map/backend/SCADA/model/P1 guards. Cập nhật context. Tiếp: operator static60s + Reset/Start/Stop/Exit thật; **V1.2 PENDING OPERATOR TEST**, không nghiệm thu machine. Không commit/tag/push.
+
+## 2026-10-17 — V1.1 LIVE audit, sửa Stop khi đang chờ frame
+
+- Trước: SDK timeout trong lúc operator Stop có thể bị báo ERROR; LIVE worker đặt RUNNING khi mới chuẩn bị mở nguồn. Regression mới tái hiện1error trước sửa. Nay: chỉ timeout khi Stop/Exit đang chờ mới hủy sạch; timeout thường vẫn lỗi rõ ràng500ms, disconnect/cleanup errors không bị che. LIVE giữ STARTING đến frame đầu đã qua inference. Sửa tối thiểu `vision/standalone_session.py`; GUI/launcher/P1–P4 không đổi.
+- Thêm5tests vào `tests/test_vision_standalone.py`, gồm stop khi Retrieve/inference, restart không chồng owner, disconnect/model-error cleanup và cleanup-failure.96focused testsPASS/0FAIL/0SKIP, mock hardware. Không mở camera hoặc PLC; không screenshot LIVE mới. Operator live log có0frames, chưa đủ nghiệm thu hardware.
+- Hướng dẫn exact PowerShell + static blister/Start/Stop/restart/Exit tại `Documentation/VISION_STANDALONE_V1_1_LIVE.md`; source backup/logs/hash ledger `.runtime/vision_standalone/v11-review-20261017T044029222097Z/`. BASLER LIVE PENDING OPERATOR TEST. Không engine/service mới, không Web transport/encoder/PLC/motion/model changes/commit/tag/push; giữ mọi sessions cũ.
+
+## 2026-10-17 — Resume P4, Standalone V1 AI TEST chạy được
+
+- Chốt P4 real sau gián đoạn:60BMP/hash/timestamp/BlockID,60MP4frames và746protected files kiểm tra lại. PASS một vỉ chuyển động thật,1track/0IDchange/14ROI PASS/46REJECT; không nghiệm thu multi-object/exit/encoder/metric/flying pick. User cho phép tiếp tục GUI trong cùng lượt.
+- Trước: chỉ CLI replay. Nay thêm `run_vision.py`, `vision/standalone.py`, `vision/standalone_session.py`; một worker/model/camera owner, cùng lõi YOLO→P3→P4, SIMPLE/FULL đổi view không reset. Tk dùng dependency có sẵn; không service/DB/GUI demo khác. Khắc phục cấu hình chiếm quá nhiều chiều cao bằng Setup/files thu gọn và footer được dành chỗ. Không sửa P1–P4/Backend/SCADA/model/worker.
+- Replay GUI thật60/60frames khớp từng detection/track/time/guard với P4, Start/Stop/Exit PASS. Screenshot HWND thật + report `.runtime/vision_standalone/verification/verify-20261016T175605923058Z/`; replay `sessions/run-20261016T175610623852Z/`. Capture31.79FPS/inference khoảng10FPS phân biệt rõ, không claim live realtime. Các lần thử screen-grab và automation chưa đạt được giữ nguyên, lần cuối passed=true.
+-91testsPASS/0FAIL/0SKIP:72regression+8capture mock+11Standalone. Live adapter chỉ unit-tested, mở khi operator Start+confirm; kiểm tra serial/settings/timestamp và finally close. **LIVE HARDWARE NOT VERIFIED**. PROVISIONAL/NOT_EVALUATED/flagsfalse giữ nguyên; PLC LIVE khóa. Không truy cập camera/PLC/motion trong task; không commit/tag/push.
+- Report/lệnh độc lập: `Documentation/VISION_STANDALONE_V1.md`. Dừng để operator kiểm tra GUI; bước sau cần duyệt LIVE thực/shared Web transport, chưa P5/P6/routing/encoder/quality classifier.
+
+## 2026-10-16 — P4 real verification PASS cho một vỉ di chuyển
+
+- Trước: chỉ simulation, chờ frame thật. Nay operator cung cấp60BMP Basler serial22452240;60hash/CSV/H hash và1280×960 khớp, capture ticks125MHz, span1.855940576s/FPS31.789810925, BlockID1–60 không gap. Replay bằng code hiện hữu, source/tests không đổi.
+- Một detection mỗi frame, unique/new track1 (T00001),0IDchange/lost/expired; tâm bbox dịch410.737681px lên ảnh, source frames đối chiếu xác nhận chuyển động thật.14ROI PASS/46REJECT, track REJECT không BOARD; PROVISIONAL/NOT_EVALUATED/flagsfalse giữ nguyên. Chưa full-exit/expiry/multi-object/encoder; không giả frame trống hoặc tự nâng machine-ready.
+- 72testsPASS/0FAIL/0SKIP;60overlayPNG+JSON/CSV+MP4 decode60frames dưới `.runtime/p4_tracking/real_verification/run-20261016T104803534323Z/`. Audit/displacement/statistics riêng `audit-20261016-01/`; report `Documentation/VISION_P4_REAL_VERIFICATION.md` có lệnh replay đã chạy và giới hạn noise/metric. Không mở camera/PLC/motion/GUI hoặc commit trong đợt P4 này; Standalone được user duyệt và triển khai ở entry2026-10-17 phía trên.
+
+## 2026-10-16 — P4 REAL capture preparation, chờ operator
+
+- Trước: capture script bên ngoài chỉ SPACE→PNG/no timestamps; tài liệu P4 có SDK snippet chưa thành CLI. Nay: `vision/capture_sequence.py` dùng lại flow đã mô tả, thu hữu hạn40–60BMP nguyên1280×960+hardware timestamps/host arrival/BlockID/setup/hash. Không GUI/engine mới; một camera owner theo serial, từ chối busy trước Open, không auto-reconfigure; timeout/Ctrl+C đóng camera, giữ incomplete evidence. Không sửa script ngoài hoặc P1–P4 core/artifacts.
+- 8capture mock tests +16tracking regression =24PASS/0FAIL/0SKIP; --help PASS; chưa chạy RECORD/hardware hoặc simulation demo mới. Chưa có Basler sequence thật, không tracking real PASS/overlay thật mới. Báo cáo/lệnh operator trong phần cuối `Documentation/VISION_P4_TRACKING.md`; logs `.runtime/p4_capture_review/`. Bước tiếp: operator chạy RECORD60frames rồi gửi folder, trước khi replay YOLO→ROI→tracker. Calibration PROVISIONAL/quality NOT_EVALUATED/machine false giữ nguyên; không PLC/motion/model/Backend/SCADA/GUI/commit/tag/push.
+
+## 2026-10-16 — P4 offline multi-object tracking; real data pending
+
+- Trước: P3 xử lý độc lập từng ảnh, chưa có visual track identity/time/expiry. Nay: thêm tracker thuần dữ liệu và runner saved-sequence dùng lại P3/bridge/calibration/YOLO; không sửa P1–P3 hoặc engine/backend đang chạy. IDs chỉ trong session, không Product_ID; count là confirmed tracks, không production count. Association mơ hồ deferred; LOST/REJECT không xuất BOARD hiện tại, mọi machine/calibration flags vẫnfalse.
+- Timestamp capture phải có clock/provenance, simulated time ghi rõ; không dùng inference time/mtime. Chưa có encoder contract/scaling/direction/clock đã xác minh. Không PLC/camera/motion/vacuum/conveyor commands, UI, routing hoặc model changes.
+- Chưa tìm thấy chuỗi Basler vỉ thật. Đã chạy36frame synthetic,3track, mất detection2frame nối lại đúngID, expiry từngtrack một lần. Overlay/JSON/CSV `.runtime/p4_tracking/demo/run-20261016T094741017617Z/`; source/time đều SIMULATED, không real tracking PASS.16tracking+9P2/ROI+39calibration+8bridge=72PASS/0FAIL/0SKIP. Initial fixture numpy/tensor mismatch đã sửa ở phần mới, giữ log lỗi và kết quả rerun.
+- Báo cáo/lệnh độc lập/hướng dẫn operator thu40BMP+camera timestamps (chưa chạy hardware): `Documentation/VISION_P4_TRACKING.md`. Còn thiếu20–60frame thật, review ID switch/count error/gate và encoder evidence; chưa triển khai Standalone/Web integration. P4 REAL TRACKING PENDING DATA. Bảo toàn artifacts, không commit/tag/push.
+
+## 2026-10-16 — P3 ROI offline runnable demo PASS
+
+- Tiếp tục sau gián đoạn: không phát hiện lỗi cần sửa source/tests; chạy lại56 tests (9 P2+ROI,39 calibration,8 bridge),0 FAIL/0 SKIP. Demo/overlay mới `run-20261016T091309870632Z` giữ nguyên kết quả;521 protected hashes và git diff --check PASS. Chỉ cập nhật bằng chứng trong report/context/progress, giữ mọi artifact cũ; P3 ROI OFFLINE DEMO — PASS, dừng trước commit/P4.
+- Trước: P2 kiểm tra bbox trong ảnh và tâm trong ROI; chưa phân biệt toàn bbox vượt ROI/sát biên ảnh. Nay: tận dụng core.inside để kiểm tra4góc trong polygon lồi, thêm center/full-bbox/image bounds/clipping suspicion/ROI decision; không thay H, guard hay module calibration/bridge.
+- BMP P2 thật vẫn center(614.454834,483.981995)px→BOARD(44.561504,26.438453)mm; toàn bbox trong ROI, không sát ảnh, ROI PASS. Calibration PROVISIONAL/quality NOT_EVALUATED/validity flags false; future PICK ROI chưa định nghĩa. Không coi không chạm biên là bằng chứng vật thể không bị cắt.
+- 9/9 P2+ROI +39/39 calibration tests PASS; chưa có bộ ảnh cùng vỉ thật ở biên/cắt nên các ca đó là SIMULATED TEST CASE. Real demo/overlay kiểm tra; 521 protected files SHA unchanged, git diff --check PASS. Report `Documentation/VISION_P3_ROI.md`; output riêng `.runtime/p3_roi/`, không đè P1/P2. Chưa P4/tracking/PLC/motion/Backend/SCADA/V3/commit. Dừng sau demo.
+
+## 2026-10-16 — Close P1 diagnostic, P2 offline YOLO → BOARD
+
+- Trước: có YOLO/bridge và calibration riêng, chưa nối saved BMP detection sang BOARD; context chưa có số đo P1 mới. Nay: thêm `vision/offline_board_demo.py` dùng lại bridge trong RAM và calibration.predict, không sửa checkerboard/worker/model/Backend/SCADA.
+- P1 sáu controls hash khớp, RMS0,6405849804/max0,8864869098mm, diagnostic threshold1e-6mm. Operator đóng PHYSICAL DIAGNOSTIC COMPLETE, không ACCEPTED cho máy.155mm được đính chính là khoảng cách lens→mặt đo; giữ hồ sơ gốc và backup7file+SHA manifest.
+- BMP thật operator chỉ định: một Blister/conf0,6721848249; center(614,45483398;483,98199463)px→BOARD(44,56150421;26,43845291)mm. PROVISIONAL/quality NOT_EVALUATED/calibration_valid=false/machine_ready=false; chưa PICK/TCP.
+- Kiểm chứng5/5 adapter +39/39 calibration tests PASS; demo CPU chạy lại ổn định; xem overlay1280×960; git diff --check PASS; hash protected inputs/source giữ nguyên. Report/command/backup: `Documentation/VISION_P2_OFFLINE_DEMO.md`. Chưa có tolerance nghiệm thu, validation trên mặt vỉ hay BOARD→MACHINE/TCP. Dừng sau demo; không mở thiết bị hoặc commit/tag/push.
+
+## 2026-10-15 — Vision Gate P1: READY FOR PHYSICAL VALIDATION, NOT ACCEPTED
+
+- Audit lại Direct H của A12-20-34: (640,480)→BOARD(43,25982345;27,68551317)mm giữ nguyên; H/schema/size/setup/ROI checks PASS. Bổ sung từ chối status thiếu/lạ, cờ validity mâu thuẫn và horizon qua ROI khi load. Không đổi H hoặc bắt dùng K chưa ổn định.
+- Template physical-controls.csv vẫn sáu dòng trống; validation/ chưa có ảnh thật, tolerance chưa có. P1 NOT ACCEPTED, P2 chưa mở theo gate. Hold-out mean0,070566/RMS0,091467/max0,315889mm không phải independent physical error. Không tìm thấy LO_TRINH_VISION_4_4_2_DEN_4_4_8_BLISTER_AI.md trong repo; đối chiếu yêu cầu hiện tại, không tự nhận toàn lộ trình đã đạt.
+- Thêm lệnh `python -B -m vision.calibration collect-controls`: ảnh lưu sẵn, zoom/cuộn/click pixel gốc, X/Y đo độc lập nhập tay; ghi CSV và measurement-record.json (hash calibration/image/CSV, dụng cụ/độ chia/uncertainty/frame/plane/setup/tolerance). Thiếu dữ liệu thì không điền0; không dự đoán H để điền measured. Không camera/PLC/backend. Output mới, không overwrite; lưu controls vẫn NOT_ACCEPTED.
+- Validation core giữ guard validity cũ, bổ sung RMS_X/Y,max|X/Y|, residual từng vùng với vùng trống=null. Raw H có thể được kiểm tra sai số mà không cần K; CLIcalibration_valid vẫnfalse với lens=None. GateP1 cần review physical controls/tolerance/uncertainty, không bậtVALID bằng việc gắn K unstable.
+- Hướng dẫn rõ giữ O/+X/+Y; nếu mất mốc cũ thì không nhận gốc bảng đã di chuyển là BOARD cũ: cần registration độc lập với>=3fiducial cũ đã biết hoặc revision plane mới (bảo toànH cũ), rồi>=6controls khác mốcfit/registration. Không cần chụp lại bộintrinsics chỉ để đo controls.
+- Report `Documentation/VISION_GATE_P1.md`; source core/__main__ sửa tối thiểu, controls.py và tests/test_camera_calibration_p1.py mới. 39/39focused testsPASS,0skip; TkGUI smoke cửa sổẩn PASS (zoom100/200%,scroll,measured còntrống), chưa operator thử với controls thật. Evidence `reprint/output-p1-01/`; source calibration vẫnuncommitted, HEAD705ecff/indexempty. Không reset/revert/clean/commit/tag/push, không motion/YOLO/worker/Backend/SCADA/V3/tracking/routing/DigitalTwin.
+
+## 2026-10-15 — PIXEL TO BOARD MM: READY FOR REVIEW, PROVISIONAL
+
+- Yêu cầu hiện tại cho phép directH raw và hold-out bằng dữ liệu hiện có; không chặn bước thử bằng yêu cầu chụp thêm intrinsics. Giữ NEW16B/4A, ô6×7; không nguồn cũ/ảnhmàn hình.3 modelOpenCV (5coeff/fixk3/fixk2k3), cùng16B và21fit/model (full16+16LOO+4split), sourceCLI khôngđổi.
+- Fixk3 candidate hợp lý hơn cho review: RMS0,675858 vs0,674548; maxdelta correctedA split6,196px vs17,734px. Fixk2k3 RMS0,675963/maxdelta7,633px. Focalstability chưa cải thiện: fixk3 LOOfx2029,59…2213,68;early8/late8fx1927,82/2283,73. KhôngchọnRMSthấpnhất, chưaVALIDoptics; radialbậccao nhạy dataset là bằngchứng, chưachốtphysicalrootcause.
+- DirectH khôngkhửméo trên4A; ảnhchọn12-20-34 theo quality đãghi trướcholdout. Detector có thểđảo180° cùngpixel; canonical reindexgốc trongdưới-phải,+Xtrái,+Ylên, khôngtráo6/7/sửapixel. Hfinal135góc cho(640,480)→BOARD(43,25982345;27,68551317)mm. CLIpredict vẫnINVALID/calibration_valid=false/machine_ready=false, khônggantry.
+- Splitprimaryfit68/held67 xen kẽ toànlưới:mean0,070566/RMS0,091467/max0,315889mm,bias(+0,007197;−0,000528)mm. RMSX/Y0,083710/0,036864. Maxindex75 gầnphảitrênảnh;4heldpoints sátbiên ngoài hulltrain vẫnđượcbáocáo. ComplementaryOOF135RMS0,092755. Tấtcảlàcornerhold-out từgeometrygrid, KHÔNGindependentphysicalvalidation.
+- Evidenceignored `reprint/output-pixel-mm-01/`; dùng `planes/12-20-34-board-frame-plane.json`, `planes/prediction-640-480.json`, holdoutresidualCSV, modelcomparison vàpixel-to-board-reviewPNG. Root-level2planeattempts đượcđánh dấu supersededdoassertordering. Report `Documentation/CAM_CAL_PIXEL_TO_BOARD.md`, CSV6dòngtrống/hướngdẫnđo6controlsđộc lập; ưu tiênđo vàchốttolerance, khôngyêucầuthêmảnhintrinsicsđểlàmbướcnày. SettingsB/A vàframe/setup phảiđượcxácnhậntrướcsửdụngảnhkhác.
+- 28/28focusedtestsPASS,0skip; source/tests khôngđổi. HEAD705ecff/indexempty; bảo toànartifactcũ, khôngcamera/PLC/motion/worker/backend/SCADA/V3/commit/tag/push. BOARDregistration/TCP/Z vàVALID vẫnchưađạt.
+
+## 2026-10-15 — Reprint verified6×7: PROVISIONAL intrinsics, mapping INVALID
+
+- Operator in lại A15×9/B9×5, xác nhận vạch50mm, outer96×70/60×42 và spans84×56/48×28mm. Ô chữ nhật6×7 là cố ý; CAM-CAL-04 geometry conflict thuộc bản cũ. NEW inputs22B/4A nguyên1280×960 được copy SHA-identical vào `.runtime/camera_calibration/reprint/intrinsics_B/` và `plane_A/`, tách `validation/`; không dùng ảnh cũ thu nhỏ/màn hình cho fit.
+- B21/22 đủ45corners;12-24-40 thiếugrid. Fit all21 giữ riêng RMS0,923978px. Native blur/corner sensitivity loại5 ảnh khỏi quality candidate:12-23-15,12-23-27,12-23-45,12-24-10,12-24-13; không chọn theoRMS/sửađiểm. CLI hiện hữu fit16, đúngpitch6/7:Kfx2168,543600/fy2154,702786/cx585,835767/cy478,787218;d=[−0,1519438940,2,6355008688,0,0034516794,−0,0114026824,−27,5187336988],RMS0,674548px.
+- K/d chưa ổn định:LOOfx2032,189…2218,024;nhómđầu8/cuối8fx1927,017/2281,779. Chênh corrected cùnggócA tối đa17,734px so main16 trong nhóm8; đây không phải accuracy độc lập. Pose candidate2,15…19,00°, coverageunion50,99%; cần thêm pose nghiêng rõ hai trục và ảnh nét ởbiên. Rotation90°audit giữ9×5/pitch6×7, không swaptrục.
+- Operator xác nhận4A đúng cao độ; chưa trả lời tường minh settingsB/A giữ nguyên. K/d chưa phù hợp nên khôngH/validate/predict; previewundistortedPROVISIONAL chỉđểxem. Cần>=6controlsđộc lập, tolerance/uncertainty, BOARDorigin và sau này machine/TCP/Z. calibration_valid=false,machine_ready=false; chưaPLC/PICK.
+- Đã chạy28/28focusedtestsPASS (0skip) trong lượt này; source/tests unchanged. Evidence/CLI argv/quality/selection/subset/preview/validationheader/hash ở `reprint/output-20261015-01/`; report `Documentation/CAM_CAL_REPRINT_20261015.md`. HEAD705ecff/indexempty, không source/YOLO/backend/SCADA/V3/device/commit/tag/push. Giữ mọi thay đổi/artifact cũ.
+
+## 2026-10-14 — CAM-CAL-04: GEOMETRY_CONFLICT, chưa refit (UNCOMMITTED)
+
+- Operator xác nhận outer A≈92×67mm/B≈58×40mm không gồm viền trắng; tiếp tục báo ô6×6 rồi sửa khoảng6×6,5mm. Các số chưa nhất quán: pitch6×6,5 đòi outer A96×65/B60×39mm. Không làm tròn6,5 thành7; không tự dùng lại6×7mm. Xác nhận span48×28/84×56 cũ bên dưới là lịch sử đang bị phép đo mới đặt lại vấn đề.
+- Source/CLI đã hỗ trợ pitchX/Y riêng và phân số; không sửa source/tests. Grid/parser với A5,75×6,70 và B5,80×(40/6) PASS nhưng đây chỉ là phép tính điều kiện, chưa geometry thực đã nghiệm thu. 21 ảnhB và4 ảnhA khớp SHA; tái dùng được nếu đo đúng bản không đổi hình học từ lúc chụp. Không trộn ảnh màn hình.
+- Không refit khi geometry mâu thuẫn, không K/d/RMS mới hoặc finalH. Baseline21 RMS1,800200px/K-d unstable giữ nguyên làm lịch sử, mapping INVALID cho PLC/PICK. Chưa kết luận cần in lại: cần đo qua nhiều ô, nhiều hàng/cột, dụng cụ/độ chia/độ phẳng; chỉ in lại nếu hình học/khả năng đo không đạt yêu cầu đã thống nhất. >=6 controls độc lập, tolerance và mặt chuẩnA vẫn thiếu.
+- Báo cáo `Documentation/CAM_CAL_04.md`; evidence mới `output-cam-cal-04-geometry-01/geometry-review-v2.json`, form đo trống trong cùng thư mục ignored. Không chạy máy/PLC; không stage/commit/tag/push. 28/28 tests là checkpoint trước, không tuyên bố chạy lại trong đợt chỉ sửa tài liệu này.
+
+## 2026-10-14 — CAM-CAL RECAPTURE B9×5 / A15×9: PROVISIONAL
+
+- Trước:10 ảnh in cũ đã được fit theo quyết định mới, không tiếp tục chặn bằng quota15–25. K/RMS/subset/corner35/28tests và hình minh họa có tại `CAM_CAL_03_NUMERICAL_FIT.md`, output ignored `output-cam-cal-03-numerical-01/`; giữ nguyên. Source CLI min8 không cản10, không cần sửa. Old K unstable:fx324,8…1963,6px khi LOO.
+- Sau:24 ảnhB mới9×5,4 ảnhA15×9 nguyên1280×960. Operator xác nhận spans48×28/84×56mm vàsetup giữ nguyên; metric6×7mm không suy từ print100%. CLI hỗ trợ sẵn9×5. Không mix pattern/ảnh màn hình.22 B detect;2 ảnh18-25-39/18-26-00 reject grid.18-26-33 blur + detector disagreement20,785px → reject quality. Giữ all22fit và final21fit riêng, không chỉnh góc.
+- Candidate21 Kfx2376,013636/fy2373,261317/cx713,826653/cy549,493128; RMS1,800200px. Pose cải thiện nhưng distortion instability chưa đạt: cùngA corners chênh31,651px giữa subsets. Không homography/predict/validation thật; PROVISIONAL, mappingINVALID, PLC không được dùng. Nguyên nhân physical các ảnh lỗi chưa chốt; không ép RMS thấp bằng xóa điểm.
+- Newreport `Documentation/CAM_CAL_RECAPTURE.md`, updateCAM_CAL_03/context/handoff; outputs `.runtime/camera_calibration/output-recapture-01/` gồm metadata/selection/K/per-image/subset/overlays/controls-header/checks. Hướng dẫn đo>=6 controls độc lập, approved tolerance, A plane/origin/height/uncertainty; cần kiểm tra ảnh blur/cục bộ/bảng phẳng/edge coverage.
+- Tests28/28 PASS trong cùng lượt liên tục; source/tests không đổi sau chạy, không claim rerun. New9×5 rectangular geometry/CLI persistence/flags/AST PASS. Giữ artifacts từ lượt cũ, không sửaYOLO/model/backend/SCADA/source/tests, không thiết bị/motion/tracking/commit/tag/push. HEAD705ecff/index empty; preservation records lưu ở output.
+
+## 2026-10-14 — CAM-CAL-03 continuation: mixed target geometry / NEEDS MORE EVIDENCE
+
+- Trước:10 ảnh bảng in6×7mm; operator chỉ dẫn thêm11 BMP tại `.runtime/cam-cal-02/`. Sau kiểm tra:21 ảnh gốc1280×960,17 đủ135 góc/4 không detect đủ; không phải17 views có thể ghép chung geometry.
+- Operator xác nhận **mẫu mới trên màn hình, ô4×4mm**, expected inner span56×32mm.42×65mm là kích thước ảnh hiển thị. Camera/lens/focus/ROI giữ nguyên; zoom xuyên bộ và uncertainty chưa xác nhận. Bảng in cũ vẫn6×7mm/span84×56. CLI hiện dùng chung một grid cho một fit nên không trộn hai nhóm hoặc đổi pitch theo rotation.
+- Nhóm in10 và màn hình7 chưa đạt15–25 views; chưa chứng minh tilt hai trục. Giữ toàn bộ originals/copies; tạo nhóm copy11 màn hình trong ignored `intrinsics/screen_4mm/`, hashes khớp. Detection rejects có lý do không đủgrid135 ở cả hai detector; chưa xác định cause. Audit topology/coverage/perspective/blur/saturation/subpixel đã lưu; không thay corner/detector để giảm lỗi.
+- Corner35: bằng chứng cũ dịch9,76–10,17px vẫn còn; màn hình khác mẫu không kiểm chứng đã sửa lỗi bảng in. Cause chưa chốt. Chưa fit K/d, chưa đánh giá subset stability, chưa có corrected plane/independent validation (plane/validation0file). Mapping INVALID; không tạo số đo/K/error giả.
+- Cập nhật CAM_CAL_03/context/handoff; quality/order audit, contact sheet17 overlays, groups/status/baseline/preservation records dưới `output-cam-cal-03-followup-01/`. Source/tests giữ nguyên;28/28 là checkpoint trước. Bước tiếp: thêm8–10 ảnh màn hình4mm đạt với tilt trái/phải/trước/sau, kiểm tra zoom/span/phẳng, reference plane và >=6 controls/approved tolerances. Không thiết bị/PLC/camera/motion/backend/SCADA/worker/model/stage/commit/tag/push.
+
+## 2026-10-14 — CAM-CAL-03 preflight (AWAITING REAL IMAGES)
+
+- Giữ nguyên source/tests CAM-CAL-01/02; HEAD `705ecff`, index trống. Không tạo lại tool, không sửa detector hay ghi đè artifacts calibration cũ.
+- Vấn đề: cần intrinsics/validation thật nhưng dataset ban đầu 15 ảnh cắt bảng chỉ 1 full grid. Dataset được thay đổi bên ngoài task; snapshot cuối có 10 BMP mới 14-42-02…14-43-18, **10/10 đủ135 góc**, nguyên1280×960. Copy nguyên byte vào ignored `.runtime/camera_calibration/intrinsics/`; plane/validation trống. Evidence current: `output-cam-cal-03/dataset-inventory-v3.json`.
+- Còn thiếu >=5 ảnh tốt để đạt15–25 và tilt diversity/settings xác nhận, ảnh plane và >=6 independent controls/ảnh validation, approved tolerance. Dừng physical calibration, không fit K/d hoặc tạo corrected H/prediction giả. Mapping INVALID; RMS/max/bias độc lập null. Không tự dùng mức min8 của tool thay yêu cầu15–25.
+- Điều tra góc35 ảnh cũ: window11/15 tinh chỉnh lệch ~9,76/10,17 px so với điểm lưu; chứng cứ nhạy định vị detector, chưa khẳng định ground truth. Crop/JSON saved; không thay điểm/refit để giảm max. Không biến kết quả refinement thành validation độc lập.
+- Thêm `Documentation/CAM_CAL_03.md`, update context/handoff; lưu inventory/overlay/contact sheet/checklist trong ignored output. CLI help đã xác nhận tham số; 28/28 là kết quả phase trước, không chạy lại suite không đổi. Bước tiếp: operator bổ sung ảnh/controls/limits theo hướng dẫn rồi mới calibration offline. Không PLC, camera startup, motion, tracking execution, Sensor/Digital Twin, worker/model/backend/SCADA/DB hoặc commit.
+- Bàn giao: SHA-256 157 tệp ngoài ba tài liệu cập nhật không đổi; source/tests/worker/model giữ nguyên. 10 bản copy ảnh khớp hash; đếm cuối intrinsics10/plane0/validation0. Git ignore/whitespace/diff PASS, index trống, HEAD `705ecff`.
+
+## 2026-10-14 — CAM-CAL-02 REAL saved-image calibration (PROVISIONAL, READY FOR REVIEW)
+
+- Trước: CLI CAM-CAL-01 chỉ có square-mm, sai mô hình nếu áp cho bảng 6×7 mm. Sau: mở rộng đúng module hiện có bằng cell-width-mm/cell-height-mm, cả hai bắt buộc khi dùng rectangular, không trộn square; lưu hai bước và span riêng. Giữ toàn bộ 24 tests cũ, thêm 4 tests rectangular (grid/H, invalid args, K recovery, CLI/persistence): **28/28 PASS**.
+- Git prerequisite PASS: HEAD `705ecff`, S-V0.3 commit riêng; CAM-CAL-01 pending được giữ nguyên và mở rộng có giới hạn. Không stage/commit.
+- Hai BMP trong Downloads đã đọc ở nguyên 1280×960, copy nguyên byte vào ignored `.runtime/cam-cal-02/input/`. 13-04-37 không có bảng → reject; 13-05-01 có 135 góc. Plane/predict chạy qua CLI hiện hữu. K/d chưa có; không chạy intrinsics từ một ảnh hoặc validate với controls bịa.
+- Artifact A–F và lệnh/path/SHA tại `.runtime/cam-cal-02/`; báo cáo review `Documentation/CAM_CAL_02.md`. H raw→BOARD mm có expected span 84×56; gốc detector dưới-phải, +X trái/+Y lên. Fit RMS **0,111725 mm**, max **0,822872 mm** ở index 35; không loại điểm lệch. Independent RMS/max/bias **null**. Ví dụ (640,480)→(42,107188;28,068199) mm vẫn INVALID. JSON reload/transform persistence PASS; chưa kiểm chứng độ chính xác thực.
+- Chưa đủ VALID: thiếu nhiều view intrinsics, physical frame/height/flatness và camera setup provenance, ít nhất 6 controls đo độc lập cùng frame/ảnh riêng, tolerance RMS/max; cần kiểm tra vùng góc 35. BOARD→gantry/TCP/Z chưa đo, không PICK. Bước tiếp: review rồi cung cấp ảnh/số đo bổ sung, chỉ xử lý offline. Không PLC/camera startup, worker/model/SCADA/DB, servo/vacuum, tracking execution, Sensor hoặc Digital Twin.
+- Final AST/whitespace/diff PASS; SHA-256 152 tệp ngoài phạm vi (gồm worker/model) không đổi, BMP gốc/copy khớp hash. Artifacts Git ignored, index trống, HEAD `705ecff`.
 
 ## 2026-10-14 — S-V0.3 FINAL REVIEW / OPERATOR ACCEPTED
 
@@ -7,6 +349,17 @@
 - Scope-only commit message: `feat: integrate basler vision live preview into scada`. Preserve unrelated CAM-CAL-01 files and shared-doc changes outside index. No runtime edit, reset, camera/PLC access, DB migration, push or tag during this review.
 - External worker backup and hashes verified; exact unified diff and replay instructions saved in `Documentation/VISION_V0_LIVE_PREVIEW.md`. No credentials/model/dataset/runtime files staged. FakePLC, SimulatedVision, production statistics and PLC Device Map unchanged.
 - Next checkpoint CAM-CAL-01 only: reported 1280×960 / 15×9 inner corners / 6×7 mm cells require dimension orientation and real print-size confirmation; camera→gantry transform remains unverified. Digital Twin deferred to end of project.
+
+## 2026-10-14 — CAM-CAL-01 offline camera calibration (READY FOR REVIEW, UNCOMMITTED)
+
+- Vấn đề trước: YOLO V0 có pixel gốc nhưng chưa có công cụ đổi sang mm mặt phẳng camera; chưa có cơ sở chuyển tới PICK. Camera fixed, không eye-in-hand. S-V0.3 REAL hoạt động theo người dùng; tối ưu preview deferred, sensor deferred và Device Map frozen.
+- Sau: thêm module calibration offline riêng, không nối worker/backend. Intrinsics từ nhiều ảnh; full-grid detection/overlay; khử méo trước homography; lưu metadata/version/source/setup/transform; kiểm tra control độc lập RMS/max/bias và ROI; predict BOARD mm kèm validity. Không mặc định kích thước bảng 100×75 thành kích thước ô, không gán tọa độ gantry/TCP hoặc PLC addresses.
+- Git trước sửa: HEAD `af36758`, S-V0.3 15 modified + 8 untracked, index trống. Giữ nguyên 23 tệp đó ngoài việc thêm mục CAM-CAL vào context/progress; code/tài liệu calibration tệp mới riêng. Không stage/commit. Khi review commit sau cần tách shared-doc hunks, không `git add .`.
+- Kiểm thử: **24/24 PASS** bằng external Vision Python 3.10 / OpenCV 5.0.0 / NumPy 2.2.6. Ảnh/points tổng hợp, temp files dưới `.runtime`; không camera/model/network/DB. Bao phủ actual saved-image CLI intrinsics và plane→validate→predict, độ méo/phối cảnh, error gates, partial/occluded/missing corners, original size/setup/source, ROI, stale geometry và chống overwrite. Test tìm ra khác biệt OpenCV 5 (iterative undistort overload) và detector cần fallback; đã sửa, test lại PASS.
+- Không cài dependency; backend venv thiếu cv2 nên không lấy skipped tests làm PASS. Full backend/JS regression không chạy lại vì không sửa runtime tích hợp. OpenCV 4 branch chưa chạy. Không giả kết quả REAL từ fixture: calibration_valid false cho SIMULATION, machine_ready luôn false.
+- Tài liệu mới `Documentation/CAM_CAL_01.md`, `VISION_PICK_HANDOFF.md`: cách đo/chụp bảng và chạy offline; công thức frame/encoder displacement, capture timestamp và clock synchronization, latency/slip/error budget, một vỉ/correlation thật, logical target handoff/expiry/ACK. Chưa triển khai tracking hay PLC handoff.
+- Chưa hoàn thành ở phần cứng: board/image/control measurements, tolerance, lens/plane REAL validation, BOARD→MACHINE/TCP/Z, encoder scaling/time sync, slip, correlation/PLC AUTO. Bước tiếp: review; chốt S-V0.3 riêng; người dùng cung cấp ảnh gốc/số đo, thử calibration offline theo tài liệu. Dừng trước commit và mọi thao tác máy thật.
+- Kiểm tra bàn giao cuối: 24/24 PASS; AST 4 Python files mới/whitespace/diff PASS. SHA-256 21 tệp S-V0.3 ngoài context/progress + worker/model (23 tệp) không đổi. Index vẫn trống và HEAD `af36758`; chưa commit.
 
 ## 2026-10-13 — S-V0.3 restore continuous preview at 5 FPS (UNCOMMITTED)
 
@@ -570,3 +923,212 @@ Report smoke MAIN đã xác nhận hai role login/me/monitoring/logout PASS, Obs
 - Python113/JS53 PASS; syntax/pip/diff PASS. 13 tests mới mock SMTP/DB, gồm concurrent ACK khi SMTP chờ, timeout không rollback. Local config DISABLED; chưa email thật.
 - MAIN read-only smoke query/lock BLOCKED ngay connect (OperationalError, SQLSTATE null), chưa SQL runtime PASS. Không migration/write/reset/history/account/session/FakePLC.
 - Policy best-effort: không replay downtime, không delivery ledger/retry; cursor có thể bỏ sót khi concurrent producers commit lệch ID. Không tuyên bố exactly-once delivery. Bàn giao EMAIL_NOTIFICATION.md/context; dừng chưa commit, không Final AI/E2E.
+## 2026-10-30 — Unified launcher + one-shot Mailbox V2 TEST gate
+
+- Lỗi/thiếu trước: launcher chưa có kết quả validation cuối; official sender chỉ simulator và retry; Web chưa có trạng thái one real TEST; bằng chứng PLC hiện không cho live write.
+- Sau sửa: launcher validation PASS. Thêm one-shot source1 TEST theo official codec, strict live D allowlist, commit-last, stable CRC ACK/full correlation, durable one-attempt ledger và no-resend UNCERTAIN behavior. Thêm authenticated Web status; ACK vẫn không phải Job DONE.
+- Current PLC preflight: BLOCKED trước socket vì thiếu `PHASE30_REVC_PLC_LIVE_MONITOR_HANDOFF_20261030.zip` và specialist approval; RevC live NO-GO/GXSim NOT_RUN cộng các gate M896/State900/Reason310/epoch0/lease0/Battery1600 chưa clear. DRY_RUN write=false.
+- Kiểm thử: 38 focused Python PASS, 97 dashboard PASS, py_compile/node syntax/diff check/launcher ValidateOnly PASS. Không hardware/write/motion/GX/model/ROI/tracker/commit.
+- Chưa hoàn thành: real CPU ACK. Bước tiếp theo là nhận package+approval hash-bound từ PLC specialist; operator review rồi mới chạy đúng một lệnh LIVE trong report Phase09F.
+## 2026-10-31 — One-click launcher and RevD binding
+
+- Trước: PowerShell chỉ LOCAL, DB không auto-start, Vision UI còn cần thao tác Start, status ghi RUNNING sớm; Phase09F bind RevC và `WRITER_LOCK` chưa dùng.
+- Sau: Python GUI chính thức điều khiển một PowerShell owner; LOCAL/REMOTE, current tunnel URL/origin security, exact existing PostgreSQL container, programmatic existing VisionSession BASLER LIVE, service matrix/DEGRADED, bounded backend restart và owned-only STOP. STOP không được mô tả là E-Stop.
+- RevD audit ghi đúng 1488/1488 + GS02/06/07/08/16 Simulator PASS; không suy physical CPU MATCH. Phase09F bind exact RevD hash, physical approval gates và exclusive writer lock; launcher vẫn read-only.
+- Chưa hoàn thành: operator hardware one-click run; Docker engine hiện DOWN trong Codex environment, nên full LOCAL/REMOTE services không start ở lượt này. Physical Mailbox TEST vẫn BLOCKED.
+- Kiểm thử cuối: 52 focused Python PASS/1 expected skip, 21 Vision environment PASS, 97 dashboard PASS; LOCAL/REMOTE ValidateOnly, PowerShell/Python/JS syntax và diff check PASS.
+- Chốt GUI: Close khi coordinator còn chạy sẽ chờ owned-only STOP hoàn tất; STOP nonzero/timeout được báo lỗi và không đóng GUI giả thành công. Rerun trực tiếp 10 launcher + 7 Mailbox gate tests PASS.
+
+## 2026-11-02 — Critical one-click publisher/lifecycle recovery
+
+- Trước: session `0bee6560-...` start backend/Vision rồi chết tại `File.Replace(temp,active,$null)` trên Windows PowerShell 5.1; cleanup dừng children nhưng state kẹt STARTING. Tái hiện độc lập: source/destination absolute, HResult `0x80131501`, backup path null bị coi empty/illegal. Vision stdout chỉ có startup line và bị coordinator cleanup; không có bằng chứng model crash.
+- Sau: atomic publisher dùng full same-directory temp, flush-to-disk/close và `MoveFileEx` replace/write-through; retry hữu hạn Win32 5/32/33, structured failure log. `active.json` chỉ do coordinator ghi; STOP là session-bound request. Dead coordinator recovery phải giữ lifecycle lock và exact session. GUI fail-closed thành COORDINATOR_EXITED/STALE và xóa current UID/camera/PLC.
+- Vision headless nhận session stop-file, log elapsed startup milestones, gọi existing `VisionSession.stop()` trước PID escalation. Health RUNNING bắt buộc fresh frame/inference progress, fresh PLC response progress, canonical RUNNING, backend và canonical Gateway hợp lệ. Stale không giữ STREAMING/CONNECTED/UID.
+- Focused validation: 15 launcher tests +22 VisionSession mock tests PASS; PowerShell parser/Python compile/LOCAL+REMOTE ValidateOnly/atomic 100 updates+concurrent GUI reader PASS. Session lỗi đã recovery idempotent thành STOPPED/RECOVERED_AFTER_COORDINATOR_EXIT, active_owned_pids rỗng. Không camera/model inference/PLC write/motion/hardware start.
+- Còn lại: operator hardware 60 giây START→STOP→START. RevD physical CPU MATCH, receiver READY, epoch/lease, isolation và Mailbox V2 LIVE ACK vẫn PENDING/BLOCKED.
+## 2026-11-02 — One-click Vision GUI auto-live prepared
+
+- Lỗi UX: LOCAL launcher khởi động headless bằng `python.exe`, nên Windows hiện console child trống dù Vision/camera vẫn chạy. Đây không phải bằng chứng lỗi model hoặc camera.
+- Hành vi mới: LOCAL dùng `pythonw.exe` trong đúng Vision environment, mở `VisionApp` hiện hữu và auto-start BASLER LIVE trên chính `VisionSession`/canonical sink của cửa sổ. REMOTE giữ headless. Lệnh thủ công `run_vision.py` không cờ không đổi.
+- Ownership/shutdown: vẫn giữ `vision_standalone/owner.lock`; không thêm viewer, camera reader hay inference engine. STOP theo session được GUI theo dõi; đóng GUI, callback GUI lỗi hoặc process thoát đều dừng session và để coordinator cleanup launcher-owned processes. Canonical `ERROR` làm coordinator fail ngay.
+- Observability: launcher state có `vision_preview` riêng (`OPEN`, `HEADLESS`, `EXTERNAL_OWNER`, `STALE`, `STOPPED`); stdout/stderr vẫn redirect vào session logs. Không PLC WRITE, motion, model/ROI/calibration/tracker/Gateway contract change.
+- Web audit: header SIMULATION/ENDED là machine collection/run lịch sử; REAL VISION là canonical live stream; Latest Recorded Product là record lịch sử. Không sửa DB/source hoặc đổi quality.
+- Kiểm chứng offline: Python compile PASS; PowerShell LOCAL ValidateOnly PASS; 15 launcher tests PASS; 24 Vision-env mocked tests PASS. Không mở Basler/PLC và chưa xác nhận hardware GUI display. Bước tiếp theo duy nhất: operator chạy LOCAL START→STOP→START và đối chiếu GUI/Web cùng Object UID.
+## 2026-11-02 — One-click Vision GUI hardware acceptance: NOT ACCEPTED
+
+- Có một phiên sạch `3038980e-...` / Vision `run-20261102T041100329240Z`: GUI auto-live, 609 frames trong 81.752 s canonical history, 3 Vision UID = 3 canonical UID, 83/83 PLC polls hợp lệ, max success gap 1.016 s, không stale/error/write/motion; STOP operator cleanup thành công.
+- START kế tiếp thực sự mở camera và xử lý 721 frames/94.240 s, nhưng canonical kết thúc `ERROR: SNAPSHOT_QUEUE_OVERFLOW_NEWEST_REJECTED`; coordinator cleanup với ERROR. Phiên sau xử lý 2524 frames/327.912 s rồi Basler báo incomplete grab/buffer/network performance; 6 PLC poll thất bại.
+- Hai lần mới nhất 11:38–11:39 không phải acceptance: một lần `Khong tim thay dung mot camera theo serial`, lần cuối STOP sau khoảng 9.4 s với 0 frame. Canonical cuối ghi PLC DISCONNECTED, 5/5 vùng READ timeout và 0 valid response.
+- Safety toàn bộ ba canonical session dài: không record nào có PLC write hoặc motion true. Active state cuối STOPPED/OPERATOR_STOP_REQUESTED, owned PID list rỗng; các PID coordinator/backend/Vision đã kiểm tra đều không còn sống.
+- Có chênh PID giữa `Start-Process -PassThru` record và PID thật do Python tự in (ví dụ record3968, runtime12920). Stop-file đã đóng child trong các phiên quan sát, nhưng fallback escalation chưa chứng minh nhắm đúng interpreter child nếu nó treo.
+- Kết luận: một clean cycle PASS nhưng checkpoint tổng thể FAIL; chưa commit. Sửa tối thiểu đề xuất: giữ lỗi gốc trong canonical/coordinator, xử lý queue overflow đúng policy không biến thành lỗi mơ hồ, và ghi identity của actual interpreter child/process group; sau đó chạy lại một START→>=60s→STOP→START→>=60s với PLC Ethernet fresh.
+## 2026-11-02 — Phase Q1 canonical queue diagnostics
+
+- Trước: overflow chỉ có code sticky; không biết queue wait/consumer stage/I/O, coordinator làm mất message và có thể đọc ERROR còn lại từ runtime trước.
+- Sau: monotonic bounded timing cho Queue/Quality/Ledger/JPEG/Status/JSONL/Total, status gap, queue depth, current/slow stage và latest successful frame; final session giữ `timing_diagnostics.json` cùng structured overflow evidence.
+- Launcher forward code/message và pin canonical runtime UUID mới, bỏ qua baseline document cũ; mismatch sau pin fail-closed. Policy capacity8/reject-newest/ERROR không đổi.
+- Tests: Canonical7 PASS trong project env (preview test skip vì OpenCV ở Vision env); Launcher15 PASS; Vision24 PASS; Job39 PASS; Quality15 PASS; atomic focused rerun2 PASS. Một lượt atomic concurrent-reader trước rerun có 1 bounded-read miss; rerun tách PASS. Vision-env canonical import bị chặn do environment đó không có FastAPI, không phải runtime failure.
+- Chưa xác định stage hardware thực sự chậm: old session không có timing. Operator cần một hardware run mới và trả canonical timing artifacts. Không PLC write/motion/hardware run/commit. PID-child cleanup giữ thành issue riêng.
+
+## 2026-11-03 — Q2A hardware closeout; Q2B deferred
+
+- Trước closeout: Q2A mới chỉ offline-validated; hardware publication stall/queue impact chưa biết. Hai lần START mới cần tách vì lần đầu operator quên bật PLC.
+- START1 verified direct failure là Vision camera serial lookup, zero frame; không có MC artifact để xác minh PLC unreachable. Cleanup fail-closed. START2 chạy 511.095s launcher/497.557s live evidence: 3887 accepted, queue max1, overflow/reject/error/stale=0, operator STOP và toàn bộ PID ghi nhận đã dừng.
+- PLC JSONL 498poll/2490 valid response/endcode0000, RTT avg/p95/max4.979/7.492/14.070ms, gap max1.022s; write/motion/dispatch luôn false. Readiness ZERO_EPOCH_LEASE vẫn là blocker riêng, không thay đổi durable RevD Sequence1 ledger.
+- Global atomic4390 total avg/p95/max4.304/10.233/24.025ms; session4385 5.204/11.026/17.207ms. Tám WinError5 global retry một lần đều thành công, không slow atomic/publisher failure. Total consumer có một spike785.504ms nhưng queue0 và Vision producer cũng gap; root cause chưa xác minh, không đủ lý do sửa Q2B.
+- Sau closeout: Q2A hardware và Canonical Basic Stability PASS trong cửa sổ test; Q2B NOT REQUIRED FOR CURRENT BASIC ACCEPTANCE. Không sửa runtime, không chạy lại tests đã PASS. Còn backlog PID mismatch/hung fallback, Phase09F broad helper drift, readiness zero. Báo cáo `Documentation/PHASE_Q2_CANONICAL_STABILITY_CLOSEOUT.md`.
+
+## 2026-11-03 — Q3 Vision-to-Pick read-only foundation
+
+- Trước: Canonical chỉ có UID/bbox center; provisional BOARD nằm trong ObjectLedger nhưng không có Pick Target contract/UI. Vision artifact REAL vẫn UNVALIDATED; không có Conveyor/MACHINE/TCP/encoder transform.
+- Sau: một pure read-only builder phát provenance đầy đủ và fail-closed reason codes. Snapshot giữ calibration identity/status/size/frame; Canonical và Web hiển thị cùng target. Pixel bbox-center ghi rõ diagnostic; BOARD chỉ hiện khi validity thật; world/TCP/encoder null và mọi motion/write/dispatch flag false.
+- Real stored Q2 audit:3852 confirmed nhưng0 board projection/0 calibration ROI pass. Example `.runtime/q3_pick_target/real-live-stored-preview.json` target invalid do calibration unvalidated, outside region và thiếu transforms/encoder.
+- Tests:17 PickTarget+Canonical chạy=16PASS/1 expected skip; Vision env28 calibration+11 control guards+24 Standalone+7 PickTarget PASS; dashboard97 PASS direct. Initial py_compile hit existing tests/__pycache__ permission and Node test-runner spawn EPERM; source imports/unit tests/direct Node all pass.
+- Chưa hoàn thành: resolve checkerboard geometry, stable intrinsics, plane at blister height, independent controls+tolerances, BOARD→MACHINE/TCP/Z registration, Axis4 capture sync/slip. Không hardware/PLC/model/ROI/tracker/queue-policy/GXW/commit. Report `Documentation/WEB_SCADA_Q3_PICK_COORDINATE_FOUNDATION.md`.
+## 2026-11-03 — Q3B physical calibration forensic and recovery preparation
+
+- Lỗi đang xử lý: direct raw-pixel homography fit rất nhỏ nhưng sáu physical controls có RMS0.640585/max0.886487 mm; chưa biết do geometry, distortion, fixture hay phép đo.
+- Trước: bằng chứng nằm rời trong plane/measurement/validation JSON và không có lệnh tái tính hash-bound một lần; record 155 mm còn mâu thuẫn ý nghĩa.
+- Sau: `scripts/q3b_calibration_forensics.py` tái tính sáu điểm, vùng ảnh, bias, affine/metadata hypotheses, detector replay và hashes; luôn forensic-only, candidate/validity/write/motion false. Report v2 cho thấy grid15×9/pitch6×7/interval đúng; root cause sub-mm vẫn NOT VERIFIED.
+- Kiểm thử: Q3B3/3, calibration28/28, P1 guards11/11, Pick Target7/7 PASS bằng approved Vision Python. Không hardware, PLC packet, motion, model/ROI/tracker/Q2/ladder edits.
+- Chưa hoàn thành: lens distortion/setup ROI chưa được ràng buộc; tolerance/error budget và measurement uncertainty phù hợp chưa có; chưa recapture hoặc tạo candidate. Bước tiếp theo duy nhất là operator chốt tolerance/error budget và đo lại pitch A/B trước bộ ảnh Q3B mới.
+## 2026-11-03 — Q4 read-only conveyor shadow
+
+- Trước: Canonical PLC poller không đọc D400; calibration UNVALIDATED làm Web không có demo BOARD; current encoder chưa gắn vào cùng canonical status.
+- Sau: cùng poller read-only đọc D400–D401, Web có provisional BOARD riêng và conveyor shadow diagnostic. Không camera/tracker/MC codec/PLC owner thứ hai; current D400 không bị gọi là encoder-at-capture.
+- Safety: calibration/world/TCP/target/shadow/motion/write/dispatch vẫn false hoặc null; stale/disconnect/reset/rollover fail-closed. Phase09D/Mailbox/Epoch/Lease/Sequence 1 không đổi.
+- Validation: 54 Python focused PASS +1 SKIP, 11 dual-recorder PASS, 97 JS PASS; tổng162PASS/1SKIP, diff check PASS. Hardware Q4 chưa chạy.
+- Còn thiếu: encoder latch+epoch, Camera↔PLC clock mapping/uncertainty, belt mm/count+sign, conveyor datum/transform, TCP/tool/pick point acceptance. Next: One-Click LOCAL read-only 60s và thu canonical artifacts.
+
+## 2026-11-03 — Final Web SCADA demo baseline
+
+- Lỗi xử lý: `Start-Process -PassThru` có thể ghi PID wrapper khác PID Python thực, khiến fallback cleanup không chứng minh đúng owner; terminal Vision error cũng có thể bị che bởi thông báo Canonical rỗng.
+- Trước: launcher dùng record từ wrapper; graceful stop đã hoạt động nhưng hung-child fallback chưa có identity actual interpreter. Sau: `core/launcher_identity.py` và `scripts/launcher_process_ownership.ps1` tạo handshake token/session/executable, xác minh PID start time và ancestry bằng Toolhelp, theo dõi wrapper/actual riêng, stop graceful trước exact owned-tree fallback. Không kill theo tên/PID đơn thuần.
+- Ba lỗi Phase09F broad drift nằm ở test helper cũ (`approval_package`, old hash constant, in-process lock assumption), không phải sender hiện tại. Tests đã đổi sang RevD project/main/trace, current approval fields và cross-process OS lock; 7/7 PASS.
+- Validation: 63 focused Python PASS +1 skip, 24 approved Vision-env PASS, 97 Dashboard DOM PASS, LOCAL ValidateOnly PASS, compile/parser PASS. Monolithic project-env discover chạy 107 tests rồi dừng ở import `cv2`; calibration/Vision được tách sang approved Vision env.
+- Readiness: Q4 read-only evidence map đúng zero epoch/lease→`NOT_READY_ZERO_EPOCH_LEASE`, zero ACK→`ALL_ZERO_UNVERIFIED`. Durable Sequence1 ledger lại là `UNCERTAIN_PLC_EPOCH_CHANGED`, trái với operator Physical PASS statement; không sửa/xóa/resend ledger. Cần specialist read-only reconciliation.
+- Chưa hoàn thành: forced cleanup trên Vision hardware treo, hardware visual DOM sau source change và một START→>=60s→STOP→START acceptance. Full report/staging: `Documentation/WEB_SCADA_FINAL_DEMO_ACCEPTANCE.md`. Không Camera/PLC/write/motion/commit.
+
+## 2026-11-03 — Milestone 2 integrated sorting foundation
+
+- Blocker xử lý: PC chưa có versioned Motion Job/lifecycle tách receipt ACK khỏi EXECUTING/DONE; PLC AUTO Executor device/status contract chưa được bàn giao.
+- Sau: `gateway/motion_job.py` tạo immutable DRY_RUN shadow, null/invalid cho field chưa có, SHA256 integrity và durable lifecycle ledger. Simulator chỉ nhận fixture SIMULATED_TEST; REAL source fail-closed `WAITING_FOR_PLC_EXECUTOR`.
+- Canonical sử dụng contract mới để phát `gateway.motion_job` và lưu `motion_jobs.jsonl`/`motion_lifecycle.jsonl`; Dashboard thêm Job/lifecycle/ACK/execution/blocker read-only. Không writer/client/device address mới.
+- Safety giữ nguyên: provisional calibration, unsynchronized encoder, proposed recipe, source2/write/motion/dispatch false; ACK không tạo DONE; timeout/epoch mismatch không tự resend.
+- PLC cần trả versioned executor contract cho atomic identity, queue/readiness, EXECUTING/DONE/FAULT evidence, axis ownership và recovery. Chi tiết `Documentation/MILESTONE2_INTEGRATION_CONTRACT.md`.
+- Validation: 142 Python PASS +1 expected OpenCV skip; 97 Dashboard DOM PASS; compile/diff check PASS. Initial package-style invocation có2 stale helper import errors và đã được rerun đúng tests import path. Không hardware/network test.
+
+## 2026-11-03 — Urgent launcher Vision identity handshake hotfix
+
+- Lỗi trước: session `5e4dec92-29fc-4a83-899a-bd4bfc715df1` launch đúng `yolo_basler_env\Scripts\pythonw.exe`, nhưng Windows venv redirector chạy actual child bằng base image `Python310\pythonw.exe`. Handshake v1 so hai binary path khác vai trò và từ chối hợp lệ; vòng chờ sau đó báo sai thành `VISION_IDENTITY_HANDSHAKE_TIMEOUT`.
+- Hành vi sau: Vision identity v2 báo riêng `sys.executable`, `sys._base_executable`, `sys.prefix`, `sys.base_prefix` và loại environment. PowerShell xác minh exact approved launch path, exact venv prefix, exact base mapping từ `pyvenv.cfg`, process image, token/session, PID/creation time và ancestry. Redirector hợp lệ PASS; wrong venv/base/path, stale PID, token/session mismatch và foreign process REJECT.
+- Error semantics: identity hiện diện nhưng sai trả `VISION_IDENTITY_REJECTED` ngay; wrapper/child thoát trước identity trả `VISION_CHILD_EXITED_BEFORE_IDENTITY`; không có identity khi wrapper còn sống mới là timeout. STOP/hung fallback chỉ kill exact owned process tree; test chứng minh stale/unowned process còn sống.
+- Files: `core/launcher_identity.py`, `scripts/launcher_process_ownership.ps1`, `tests/test_launcher_process_ownership.py`, cùng context/progress này. Không đổi `START_BLISTER_SYSTEM.ps1` invocation vì nó đã dùng đúng executable; không đổi Vision/model/ROI/Camera/PLC/Gateway/Motion.
+- Validation: ownership10 PASS. Launcher/Python GUI/atomic/canonical31 PASS +1 expected OpenCV skip. Standalone24 PASS bằng approved Vision env. Một invocation Standalone bằng project env ERROR do thiếu `cv2`, đúng ranh giới environment và không phải regression. Không chạy launcher/camera/PLC.
+- Trạng thái: `FIXED OFFLINE`, `HARDWARE PASS PENDING`. Bước tiếp theo duy nhất là operator chạy LOCAL_REAL_READ_ONLY, xác nhận session chuyển qua handshake vào RUNNING rồi STOP; giữ PLC write/motion/dispatch false.
+
+## 2026-11-03 — Final post-hotfix hardware signoff audit
+
+- Audit read-only không tìm thấy session launcher hardware mới có identity v2. `active.json` và newest real system_launcher directory vẫn thuộc failure `5e4dec92-...`; identity v2 chỉ có trong offline ownership tests. Ba system_gui log mới nhất 0 byte là artifacts do tests tạo.
+- Không sửa source. Không thể xác nhận post-hotfix actual/wrapper PID ancestry, Camera/YOLO/Canonical/PLC/Web, STOP cleanup hoặc restart từ artifact; tất cả giữ NOT VERIFIED.
+- Q4 pre-hotfix evidence vẫn hợp lệ trong phạm vi cũ: launcher `00676249-...`, Canonical `08adbc43-...`, Vision `a854d0ad-...`, 1270frames,1056 valid MC responses, overflow0, STOPPED, safety flags false. Không nâng evidence cũ thành post-hotfix PASS.
+- Mailbox Sequence1 ledger vẫn terminal `UNCERTAIN_PLC_EPOCH_CHANGED`, ACK invalid/unknown và no-auto-resend. Không replay hoặc sửa ledger.
+- Tạo `Documentation/WEB_SCADA_DEMO_FINAL_SIGNOFF.md` với explicit staging inventory và evidence/non-Git split. Kết luận PARTIAL; cần capture post-hotfix START→STOP→START đầy đủ trước acceptance handoff/commit.
+
+## 2026-11-04 — Vision Track ID fragmentation
+
+- Lỗi trước: parent dropout 7–9 processed frames tại mép ảnh làm bbox height đổi 1.427×/1.679×/.664×; strict generic grace từ chối hoặc retention1.20s hết, tạo 7 ID và 7 invalid Candidate trong session thật. CAL ROI chỉ tương quan vị trí, không gây reset.
+- Hành vi sau: confirmed track bị cắt cùng image edge được recovery tối đa1.35s chỉ khi có robust velocity, chuyển động đúng hướng, predicted distance<=60px, IoU>=.50, size ratio.5–2 và existing ambiguity/one-to-one gates PASS. Successful recovery có diagnostic evidence; mặc định tracker chung vẫn tắt, Standalone bật rõ cấu hình.
+- Replay detection metadata 507 frames: 7→4 IDs, 6→3 expiries, ba bounded recoveries tại frames144/355/427; Candidate one-per-UID 7→4, dedup274, released0, PLC write/motion/dispatch false. Không gọi đây là physical accuracy vì thiếu saved images/ground truth.
+- Tests: edge7 + tracking17 + V1.5.2 12 + V1.5.3 8 + V1.4 14 + model profiles11 + Standalone24 + pocket UI11 = Vision104 PASS trên approved Vision environment; Candidate12 + Gateway16 = 28 PASS project env; tổng132 PASS. Project env broad Vision discovery có expected dependency errors (`cv2`/PIL); targeted approved-env rerun sạch.
+- Files: `vision/tracking.py`, `vision/standalone_session.py`, `tests/test_vision_edge_recovery.py`, report `Documentation/VISION_TRACK_ID_FRAGMENTATION_20261104.md`, context/progress. Chưa chạy Camera/PLC/Launcher; hardware validation read-only còn PENDING.
+
+## 2026-11-04 — Final inspection quality decision
+
+- Lỗi sửa: Quality Engine từng loại pocket evidence theo CAL ROI dù CAL ROI chỉ thuộc phép chiếu BOARD; live pocket counts theo frame cũng chưa được tách rõ khỏi kết quả cuối.
+- Trước/sau: engine nay dùng Detection ROI + parent image clipping, lưu temporal slot evidence/rejection reason và commit một immutable final result theo gate/expiry/session end. Canonical/Web hiển thị live evidence và final result riêng.
+- Decision Gate là cấu hình explicit, mặc định DISABLED vì chưa có geometry/direction đo thật. Không chọn production coordinate, không approve recipe, không mở write/motion/dispatch.
+- Real replay 3650 frames/335 observations/5 UIDs: 5 final UNKNOWN,0 quality-valid,0 eligible. Partial T00005 giữ một UID; một tentative one-frame track không phát Candidate. Ground truth và accuracy vẫn NOT AVAILABLE/NOT MEASURED.
+- Kiểm thử: core focused82 PASS/1 expected OpenCV skip; Vision tracking17 PASS; Dashboard97 PASS. Báo cáo `Documentation/VISION_FINAL_INSPECTION_DECISION.md`.
+- Chưa hoàn thành: recipe approval, marked ground truth, measured gate geometry/direction, representative image persistence, calibration/timebase/TCP/motion executor acceptance.
+
+## 2026-11-04 — Final inspection hardware readiness guards
+
+- Audit thật:335 observations nhưng chỉ76 fully-visible và0 frame đủ10 slot/policy; draft slot layout không đăng ký tốt với pose của session5-vỉ. Partial UID có13 fully-visible/high-confidence parent frames.
+- Trước/sau: partial parent trước đây bị buộc qua10 slot nguyên vỉ; nay có temporal parent evidence riêng. `pocket_wrong` trước ánh xạ cứng WRONG_MODEL; nay draft chỉ giữ evidence, production mapping cần explicit `WRONG_MODEL_OPERATOR_VALIDATED` semantics. Gate trước chỉ kiểm tra timestamp numeric; nay timing unknown/stale hoặc clock đổi không thể crossing.
+- Gate proposal chỉ là band Y520..560, direction -Y. Exact coordinate/hysteresis/max-gap null, runtime disabled; metadata overlay/proposal nằm trong `.runtime/final_inspection_readiness/run-20261104T052153127213Z/`.
+- Replay: official5 UNKNOWN, diagnostic4 UNKNOWN+1 BROKEN, quality-valid0/motion0/write0. Tests: core99 PASS/1 skip, Vision44 PASS, Dashboard97 PASS.
+- Còn thiếu: operator gate review, new-pose slot registration, real UID ground truth, recipe/class semantics approval, exact-frame image persistence, calibration/encoder/TCP/PLC executor acceptance.
+
+## 2026-11-04 — REAL 2×5 slot registration correction
+
+- Lỗi trước: matcher dùng tâm slot cố định trong parent-local space; pose/perspective làm grid bị affine deformation. Trong 76 fully-visible frames có 44 frame đúng 10 detections nhưng fixed matcher khớp hoàn chỉnh 0. Exact inspection-frame images không được persist, nên chỉ dùng numerical diagnostics và ghi `IMAGE NOT AVAILABLE`.
+- Sửa tối thiểu: `PARENT_LOCAL_AFFINE_2X5` chỉ nhận đúng 10 assigned pockets của một parent, topology hai hàng 5+5, determinant dương và residual ≤ tolerance 0.015 hiện hữu. Thiếu/thừa/ambiguous/low confidence vẫn fail-closed; partial parent vẫn được xét BROKEN độc lập. Old recipe giữ nguyên.
+- Revision mới `blister_live_2x5_affine_proposed_20261104.json` vẫn PROPOSED và `pocket_wrong=EVIDENCE_ONLY`. Same-session replay: engine geometry 0→22, accepted 0→17; diagnostic 4 UNKNOWN+1 BROKEN → 2 OK+2 UNKNOWN+1 BROKEN; official vẫn 5 UNKNOWN, valid/motion/write đều 0/false.
+- T3 còn 9/11 detections và ambiguity; T6 có geometry nhưng low pocket confidence/extra detections. Accuracy/false merge NOT VERIFIED vì chưa có ground truth/exact images. Gate Y540/band520..560 vẫn proposal, runtime DISABLED.
+- Offline regression: project 101 PASS/1 expected skip; approved Vision env 44 PASS. Không mở hardware/PLC/Launcher, không dispatch/motion/write.
+
+## 2026-11-04 — Track ID 500/1000 REAL video forensic
+
+- Đã đọc screen video 1000: 1920×992,30.7555FPS,46.528s; frame/UID GUI khớp chắc chắn Vision run `112224...`. Video chứng minh5 vỉ,5 confirmed IDs/Candidates; T00005 là tentative continuation của partial T00004 do edge IoU .49052<.50, T00007 là one-frame nested false parent; cả hai không Candidate.
+- Session ứng viên500 `111323...`:5 confirmed Candidates +2 tentative IDs. Strongest event T1→T2 có same-TOP geometry, distance36.48, IoU.62564 nhưng next sample1.352635s vượt retention1.35s chỉ2.635ms; physical sameness và speed label vẫn PARTIAL vì không có synchronized500 video.
+- So sánh: product window58.98s vs37.12s, LOST18 vs12, dropout episodes11 vs5; slower residence hỗ trợ hypothesis nhiều cơ hội dropout nhưng cả hai vẫn7 allocated/5 confirmed IDs, nên “500 phân mảnh tổng nhiều hơn” chưa được chứng minh trên cặp này.
+- CAL ROI/Direct H không reset/filter identity; Detection ROI rejection thực tế cao hơn ở1000. Edge recovery active và giảm deterministic replay từ8new/6confirmed xuống7/5 ở cả hai. Affine/Final Inspection downstream, không regression. Không sửa source/test/hardware; report `Documentation/VISION_TRACK_ID_500_1000_FORENSIC_20261104.md`.
+## 2026-11-04 — Web SCADA / PLC AUTO Executor v3 MOCK integration
+
+- Phát hiện numeric conflict: Quality/Mailbox dùng BROKEN3/WRONG_MODEL4 nhưng Executor v3 dùng WRONG3/BROKEN4. Thêm mapping canonical riêng; giữ nguyên Quality và Mailbox contracts. UNKNOWN, unapproved recipe và raw pocket_wrong đều blocked; Class1 là PASS_THROUGH/no pick.
+- Motion Job shadow giữ full identity, executor route/build/revision và wire CRC `CONTRACT_PENDING`; lifecycle bổ sung HOLD, BLOCKED_NOT_READY, NEEDS_RECONCILIATION và explicit TEST events. Boot HOLD310 không resend/clear/DONE.
+- Dashboard hiển thị read-only v3/build/state/HOLD/restart/queue/production/class-route; thiếu live v3 telemetry hiển thị UNAVAILABLE/BLOCKED. Không thêm control.
+- Mock class2→BOX1 tạo8 hash-chain events trong `.runtime/auto_executor_v3_mock/run-20261104T132352173094Z`; Sequence1 không dùng, historical ledger không sửa, write/motion/dispatchfalse.
+- Validation:94 Python PASS/1 expected OpenCV skip;97 Dashboard PASS. No Camera/PLC/Launcher/GX/commit. Report `Documentation/WEB_SCADA_PLC_AUTO_EXECUTOR_V3.md`.
+- Chưa hoàn thành: approved v3 read map/wire CRC/atomic identity states, timeout units, hardware AUTO DONE, recipe/calibration/TCP/encoder acceptance. Next: PLC specialist bàn giao identity-bound v3 read/status contract và commissioning trace trước production integration.
+## 2026-11-05 — Web SCADA → real PLC one-job preparation
+
+- [x] Build 20261105 word-order decoder and wrong/stale/invalid build block.
+- [x] Independent READ / WRITE_AUTHORIZED / MOTION_PERMITTED gates, default false.
+- [x] Local Manager+CSRF one-job grant/revoke with machine identity and audit chain.
+- [x] Existing launcher capability mode kept local-only; remote production denied.
+- [x] Coherent read-only HOLD310 snapshot and durable EMPTY reconciliation checks.
+- [x] ACK/State125 separated from PHYSICAL_DONE telemetry.
+- [x] Focused offline tests PASS (11 authority/backend + 15 auth + 11 MC transport
+  + 97 dashboard); syntax PASS.
+- [ ] BLOCKED: PLC production source 2 receiver contract is not native-approved;
+  current Ladder candidate explicitly accepts TEST/source 1 only.
+- [ ] BLOCKED: no APPROVED real recipe, valid MACHINE/TCP calibration, eligible
+  canonical Vision Job, or live readback proving Build 20261105.
+- [ ] NOT RUN: PLC write, recovery M892/M897, Camera, Launcher, QD75/servo, live Job.
+
+## 2026-11-05 — ONE_JOB launcher + Source2 offline fix
+
+- Lỗi trước: GUI ONE_JOB không chuyển Machine ID; PowerShell fail trước session commit và để lại `active.json` READ_ONLY cũ. Sau sửa: GUI có Machine ID, chuyển đúng `-Mode/-MachineId/-EnableProductionAuthority`, persist start request và startup diagnostics.
+- Lỗi trước: Mailbox encoder chỉ có TEST `(1,1)`. Sau sửa: pure production encoder `(2,2)` có 64 word/identity/epoch/lease/class/CRC/commit; transport LIVE vẫn từ chối.
+- Authority bổ sung launcher-session, Web-session, exact Job và 10-minute expiry gates; stale/cross-session grant không thể authorize write.
+- Test: 85 Python focused + 15 auth + 97 Dashboard PASS; syntax PASS. Không Camera/PLC/Launcher/hardware write/motion.
+- Chưa hoàn thành: Online Compare/readback Source2, HOLD310 recovery evidence, APPROVED recipe, validated MACHINE/TCP target, synchronized encoder và eligible REAL_LIVE Job. Verdict BLOCKED.
+## 2026-11-05 — Fix existing ONE_JOB Web binding and Source2 sender path
+
+- Before: Dashboard header reused the old database collection (`SIMULATION/ENDED`) even while Canonical ONE_JOB was live; Executor Build shown by Web was configuration fallback; Source2 stopped at a pure encoder and had no existing-owner sender.
+- After: Dashboard requires fresh launcher/runtime/vision session correlation before showing `REAL / CANONICAL LIVE`; recorded collection remains labeled separately. The same PLC poll owner can read coherent Executor/HOLD blocks and publish actual Build/state. Source2 now reaches one-shot sender via the existing writer owner/exchange, fresh authority callback, durable PREPARED evidence, exact full-frame readback and no resend.
+- Safety: no live sender invocation, PLC write, recovery bit, motion, fake Job, calibration/recipe approval or validation bypass. Current hardware evidence remains BLOCKED: zero epoch/lease, no new-range readback, invalid Vision gates and unresolved durable Sequence 1.
+- Verification: 120 focused Python PASS/1 SKIP; 99 Dashboard PASS; 28 Quality PASS; 18 Pick/Conveyor/Motion PASS; compile PASS. Session `aad9b646-...` later ended on Canonical queue overflow, tracked separately from this integration fix.
+
+## 2026-11-05 — Canonical overflow fix and PLC bootstrap audit
+
+- Fixed the proven ONE_JOB consumer bottleneck: bounded routine global/session status publication and preview-only backpressure. No second queue/owner, queue-size increase, silent snapshot drop, freshness bypass or safety relaxation.
+- Validation: 100 focused PASS/1 expected OpenCV skip. Slow fsync accepted and processed 15/15 snapshots with overflow 0; explicit 2.5 s consumer stall still rejects newest and remains fail-closed.
+- PLC audit found no SET/OUT owner for M899/M699 and no positive writer for D3195/D3196. New M1336 cannot bootstrap because it requires D3703 already active, but the first D3703 transition requires M640 from the M540 path.
+- Status: `BLOCKED_PLC_BRIDGE_BOOTSTRAP`. No PLC source/GXW, ledger, hardware runtime, write or motion was changed. Next action is PLC-specialist correction and native verification of a production-only Source2 bootstrap plus approved timeout ownership.
+
+## 2026-11-05 — Source2 Bridge bootstrap working-copy correction (partial)
+
+- Before: production `M1336` required post-start `D3703/D3719` identity, creating a circular dependency on `M640`.
+- Current offline working copy: Source2/active/AUTO/READY/IDLE/fault/positive-timeout gates replace that circular dependency; no `M899/M699`. Generator checks PASS with one bootstrap pulse and fail-closed negative cases.
+- Still blocked: `M1336` does not stage `D210-D213`; downstream `M511` requires `D210>0`. Automatic approval review rejected this internal staging change pending explicit authorization due older no-direct-D210 constraints.
+- `D3195/D3196` have no positive approved owner; first-scan zero remains fail-closed. Timer base, native GX import/rebuild/cross-reference and hardware deployment are NOT VERIFIED/NOT RUN.
+## 2026-11-06 — Safe curated Git checkpoint (không sửa hành vi runtime)
+
+- Mục tiêu: đóng gói development snapshot đủ để review Web SCADA, Vision và Gateway qua GitHub Private; không phải sửa lỗi runtime hay production release.
+- Trước/sau: trước đây 11 tracked changes + 276 untracked chưa có checkpoint; sau tác vụ chỉ source/tests/scripts đã review và tài liệu trạng thái cốt lõi được đưa vào một local commit chọn lọc. Không sửa Python/JS/Ladder trong tác vụ G1; chỉ bổ sung `.gitignore` và ghi nhận context/progress.
+- Kiểm chứng: preflight khớp audit; secret scan không thấy key/token/credential thật; 201 Python AST + 6 JSON + 6 JavaScript + 3 PowerShell syntax PASS; staged diff/secret/large-file review được thực hiện trước commit. Không chạy Camera, Gateway, PLC, Motion hoặc database-writing test.
+- Loại trừ: video/model/dataset/runtime DB/backup, PLC GXW/PDF/ZIP/binary, DATN duplicated handoff, approval template chưa duyệt, source backup và tài liệu chưa chọn lọc. Không push/tag/configure remote/rewrite history.
+- Chưa hoàn thành: publish GitHub Private vẫn do người dùng thực hiện; hardware/PLC/production acceptance và các blocker kỹ thuật trước đó không thay đổi.
