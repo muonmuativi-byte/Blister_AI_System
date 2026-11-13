@@ -34,14 +34,21 @@ function runTimeFilters() {
 function renderRunList() {
     const body=byId('run-rows');body.replaceChildren();
     for(const run of runList) {
-        const row=document.createElement('tr');row.className=selectedRun?.id===run.id ? 'selected' : '';
-        const first=document.createElement('td'), button=document.createElement('button');
-        button.type='button';button.textContent=timeLabel(run.started_at);button.title=run.id;
-        button.setAttribute('aria-pressed',String(selectedRun?.id===run.id));
-        button.addEventListener('click',()=>selectHistoryRun(run.id));first.appendChild(button);row.appendChild(first);
+        const row=document.createElement('tr');
+        row.className=selectedRun?.id===run.id ? 'selected' : '';
+        row.style.cursor='pointer';
+        row.title='Nhấp vào đây để xem chi tiết';
+        row.addEventListener('click',()=>selectHistoryRun(run.id));
+
+        const first=document.createElement('td');
+        first.textContent=timeLabel(run.started_at);
+        first.style.fontWeight='bold';
+        row.appendChild(first);
+
         cell(row,runState(run)==='ACTIVE' ? '—' : (run.ended_at ? timeLabel(run.ended_at) : '—'));
-        cell(row,runState(run),runDuration(run));cellBadge(row,sourceLabel(run.source),'info');
-        cell(row,run.end_reason,run.collection_run_id);body.appendChild(row);
+        const stateVi = runState(run)==='ACTIVE' ? 'ĐANG CHẠY' : (runState(run)==='ENDED' ? 'ĐÃ KẾT THÚC' : 'BỊ NGẮT QUÃNG');
+        cell(row,stateVi,runDuration(run));
+        body.appendChild(row);
     }
 }
 async function loadRunHistory() {
@@ -53,7 +60,7 @@ async function loadRunHistory() {
         if(revision!==runListRevision || generation!==authGeneration || !authUser)return;
         if(!Array.isArray(data) || data.length>100 || data.some(r=>!r || typeof r.id!=='string' || typeof r.collection_run_id!=='string'))throw new Error('Machine run response không hợp lệ.');
         runList=data;renderRunList();clearRunDetail();
-        text('runs-status',data.length ? data.length+' run • Start time trong khoảng đã Apply • Tối đa 100 kết quả mới nhất, chưa có pagination.' : 'Không có machine run phù hợp.');
+        text('runs-status',data.length ? data.length+' run • Tối đa 100 kết quả mới nhất.' : 'Không có machine run phù hợp.');
     }catch(error) {
         if(revision!==runListRevision || generation!==authGeneration)return;
         clearRunDetail('Không đọc được danh sách.');text('runs-status','Không tải được History: '+error.message);
@@ -125,7 +132,7 @@ async function selectHistoryRun(id) {
     const run=runList.find(r=>r.id===id);if(!run)return;
     clearRunDetail('Đang tải selected run…');selectedRun=run;renderRunList();
     const revision=runDetailRevision,generation=authGeneration;
-    text('hist-id',run.id);badge('hist-source',sourceLabel(run.source),'info');
+    text('hist-id',null);badge('hist-source',sourceLabel(run.source),'info');
     try {
         const data=await requestJSON('/snapshot?'+new URLSearchParams({run_id:run.collection_run_id,machine_run_id:run.id}));
         if(revision!==runDetailRevision || generation!==authGeneration || !authUser)return;
@@ -136,8 +143,8 @@ async function selectHistoryRun(id) {
         const state=runState(run);
         text('hist-status',(state==='ACTIVE' ? 'ACTIVE RUN • Giá trị đã đọc, chưa final' : state==='ENDED' ? 'HISTORICAL / ENDED • Giá trị đã lưu' :
             'HISTORICAL / '+state+' • Phiên không hoàn chỉnh')+' • AS OF '+timeLabel(data.as_of)+' • Refresh để cập nhật danh sách/trạng thái run.');
-        text('hist-times','Start: '+timeLabel(run.started_at)+' • End: '+(state==='ACTIVE' ? '—' : run.ended_at ? timeLabel(run.ended_at) : '—')+
-            ' • Duration: '+runDuration(run)+(state==='INTERRUPTED' ? ' • End là mốc ghi nhận cuối, không phải STOP đã xác minh.' : ''));
+        text('hist-times','Bắt đầu: '+timeLabel(run.started_at)+' • Kết thúc: '+(state==='ACTIVE' ? '—' : run.ended_at ? timeLabel(run.ended_at) : '—')+
+            ' • Thời lượng: '+runDuration(run)+(state==='INTERRUPTED' ? ' • Kết thúc là mốc ghi nhận cuối, không phải STOP đã xác minh.' : ''));
         const v=summaryValid(data.vision_status) ? data.vision_status : null;
         for(const [key,field] of [['total','total_checked'],['ok','OK'],['ng','NG'],['error','ERROR'],['timeout','TIMEOUT']])text('hist-'+key,v?.[field]);
         text('hist-ok-rate',v ? percent(v.OK_rate_percent) : null);text('hist-ng-rate',v ? percent(v.NG_rate_percent) : null);
@@ -146,12 +153,16 @@ async function selectHistoryRun(id) {
         text('hist-mismatch',v && validCount(v.sort_mismatch) && validCount(v.sorted_count) && v.sort_mismatch<=v.sorted_count ? v.sort_mismatch : null);
         const body=byId('hist-products');body.replaceChildren();
         for(const p of data.products) {
-            const row=document.createElement('tr');cell(row,timeLabel(p.timestamp));cell(row,p.product_id);
-            const result=resultLabel(p.result);cellBadge(row,result,result==='OK' ? 'normal' : result==='UNKNOWN' ? 'unknown' : 'critical');
-            cell(row,p.defect_type);cell(row,['OK','NG','UNKNOWN'].includes(p.sorted_to) ? p.sorted_to : null);
-            cell(row,inspectionTime(p));cellBadge(row,sourceLabel(p.source),'info');body.appendChild(row);
+            const row=document.createElement('tr');
+            cell(row,timeLabel(p.timestamp));
+            cell(row,p.product_id);
+            const result=resultLabel(p.result);
+            cellBadge(row,result,result==='OK' ? 'normal' : result==='UNKNOWN' ? 'unknown' : 'critical');
+            const defect=result==='OK' ? 'OK_Model' : (p.defect_type ?? '—');
+            cell(row,defect);
+            body.appendChild(row);
         }
-        text('hist-product-note',data.products.length ? data.products.length+' kết quả gần nhất • API giới hạn 10, chưa hỗ trợ pagination; không phải toàn bộ products.' : 'Run chưa có product đã hoàn tất.');
+        text('hist-product-note',data.products.length ? data.products.length+' kết quả gần nhất • Tối đa 10 sản phẩm.' : 'Run chưa có product đã hoàn tất.');
         renderHistoryCharts(data,run);runExportReady=true;refreshExportButtons();
     }catch(error) {
         if(revision!==runDetailRevision || generation!==authGeneration)return;

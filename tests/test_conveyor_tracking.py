@@ -1,6 +1,6 @@
 import unittest
 
-from vision.conveyor_tracking import ConveyorShadowTracker, signed32_from_words
+from vision.conveyor_tracking import ConveyorShadowTracker, signed32_from_words, compute_conveyor_tracking
 
 
 def camera():
@@ -72,6 +72,34 @@ class ConveyorTrackingTests(unittest.TestCase):
         self.assertEqual(third["capture_frame_id"], "42")
         self.assertEqual(third["diagnostic_board_xy_estimate"]["validity"],
                          "PROVISIONAL_UNVALIDATED")
+
+    def test_flypick_conveyor_tracking_math(self):
+        # Initial capture at X = 50.0 mm with encoder = 10000
+        # Belt scale = 0.05 mm / count (20 counts / mm)
+        # Current encoder = 12000 (belt moved 2000 counts = 100.0 mm)
+        # Current blister position should be 50.0 + 100.0 = 150.0 mm
+        result_static = compute_conveyor_tracking(
+            x_capture_mm=50.0,
+            encoder_at_capture=10000,
+            current_encoder=12000,
+            mm_per_count=0.05,
+        )
+        self.assertEqual(result_static["delta_encoder_counts"], 2000)
+        self.assertEqual(result_static["displacement_mm"], 100.0)
+        self.assertEqual(result_static["current_x_mm"], 150.0)
+        self.assertEqual(result_static["flypick_target_x_mm"], 150.0)
+
+        # Dynamic flypick: belt speed = 200 mm/s, robot approach time = 0.15 s (30 mm advance)
+        result_flypick = compute_conveyor_tracking(
+            x_capture_mm=50.0,
+            encoder_at_capture=10000,
+            current_encoder=12000,
+            mm_per_count=0.05,
+            belt_speed_mm_s=200.0,
+            approach_time_s=0.15,
+        )
+        self.assertEqual(result_flypick["current_x_mm"], 150.0)
+        self.assertEqual(result_flypick["flypick_target_x_mm"], 180.0)
 
 
 if __name__ == "__main__":

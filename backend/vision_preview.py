@@ -84,12 +84,12 @@ def canonical_preview_state():
     """Compatibility preview sourced from the one canonical camera owner."""
     status = load_integration_status()
     value = status.get('integration')
-    if status.get('status') != 'FRESH' or not value or value.get('source') != 'REAL_LIVE':
+    if status.get('status') != 'FRESH' or not value or value.get('source') not in ('REAL_LIVE', 'REAL_REPLAY'):
         return None
     camera = value.get('camera', {})
     preview = camera.get('preview') or {}
     name = preview.get('file_name')
-    if (camera.get('status') != 'STREAMING' or preview.get('status') != 'LIVE'
+    if (camera.get('status') not in ('STREAMING', 'REPLAY') or preview.get('status') != 'LIVE'
             or not isinstance(name, str)
             or not re.fullmatch(r'[0-9a-f-]{36}-[1-9][0-9]*\.jpg', name)):
         return None

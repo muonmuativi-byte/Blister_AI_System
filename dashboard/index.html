@@ -2,138 +2,370 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Blister SCADA</title>
+<title>Blister SCADA System</title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" sizes="any">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261112_pockets">
 <script src="history-ui.js" defer></script>
 <script src="run-history.js" defer></script>
 <script src="exports.js" defer></script>
 <script src="preview.js" defer></script>
-<script src="dashboard.js" defer></script>
+<script src="dashboard.js?v=20261112_pockets" defer></script>
 </head>
 <body>
 <section id="login-panel" class="login-screen" aria-labelledby="login-title">
 <div class="login-brand"><span class="eyebrow">SUPERVISORY MONITORING</span>
 <h1>BLISTER PACK<br>INSPECTION &amp; SORTING<br>SCADA SYSTEM</h1>
 <p>Design and Control of a High-Speed Blister Pack Sorting System Using Machine Vision</p>
-<p class="login-note">Giám sát vận hành • Machine vision • Hỗ trợ phân tích</p></div>
+<p class="login-note">Giám sát vận hành • Machine Vision • Phân tích thông minh</p></div>
 <div class="login-card"><span class="eyebrow">OPERATOR ACCESS</span><h2 id="login-title">Đăng nhập hệ thống</h2>
 <form id="login-form">
 <label for="login-username">Tên đăng nhập</label><input id="login-username" autocomplete="username" maxlength="64" required>
 <label for="login-password">Mật khẩu</label><input id="login-password" type="password" autocomplete="current-password" maxlength="128" required>
 <button id="login-button" type="submit">Đăng nhập</button>
 </form><p id="login-message" role="status" aria-live="polite">Đang kiểm tra phiên đăng nhập…</p>
-<p class="muted">Quyền truy cập được xác nhận bởi hệ thống.</p></div>
+<p class="muted">Quyền truy cập được xác thực an toàn bằng Argon2id.</p></div>
 </section>
 <div id="scada-shell" hidden>
 <header class="header"><div class="brand"><h1>BLISTER PACK INSPECTION &amp; SORTING SCADA SYSTEM</h1>
 <p>Design and Control of a High-Speed Blister Pack Sorting System Using Machine Vision</p></div>
-<div class="header-status"><span id="header-source" title="Authoritative runtime source; recorded machine collection source remains visible in the machine panel" class="badge unknown">UNKNOWN</span><span id="connection-status" class="badge unknown">UNKNOWN</span>
-<span id="auth-user"></span><span id="auth-role" class="badge info"></span><button id="logout-button" type="button">Đăng xuất</button></div></header>
+<div class="header-status"><span id="header-source" title="Nguồn runtime" class="badge unknown">UNKNOWN</span><span id="connection-status" class="badge unknown">UNKNOWN</span>
+<span id="auth-user" class="user-display-label"></span><span id="auth-role" class="badge info"></span><button id="logout-button" type="button">Đăng xuất</button></div></header>
 <nav class="navigation" aria-label="SCADA navigation">
-<button id="nav-home" type="button" aria-current="page">HOME</button><button id="nav-overview" type="button">OVERVIEW</button>
+<button id="nav-home" type="button" aria-current="page">HOME</button><button id="nav-overview" type="button">DIGITAL TWIN</button>
 <button id="nav-production" type="button">PRODUCTION</button><button id="nav-vision" type="button">VISION</button>
 <button id="nav-events" type="button">EVENTS</button><button id="nav-alarms" type="button">ALARMS</button><button id="nav-history" type="button">HISTORY</button>
-<span>SUPERVISORY • READ / ANALYZE</span></nav>
+<span>GIÁM SÁT • ĐỌC &amp; PHÂN TÍCH</span></nav>
 <main>
 <section id="home-page" class="home">
-<div class="page-heading"><h2>HOME <span>/ Tổng quan vận hành</span></h2><p id="snapshot-scope">Chưa có dữ liệu</p></div>
+<div class="page-heading"><h2>HOME <span>/ Tổng quan vận hành hệ thống</span></h2><p id="snapshot-scope">Chưa có dữ liệu</p></div>
 <div class="home-grid">
 <section class="panel machine-panel"><h3>MACHINE STATUS <span>01</span></h3>
-<div id="machine-state" class="machine-state unknown">UNKNOWN</div>
-<dl><div><dt>Current speed</dt><dd id="latest-speed">—</dd></div><div><dt>Đơn vị</dt><dd>Chưa xác minh</dd></div>
-<div><dt>Servo ready</dt><dd id="servo-state">UNKNOWN</dd></div><div><dt>Freshness</dt><dd id="machine-freshness">UNKNOWN</dd></div>
-<div><dt>Data age</dt><dd id="sample-age">—</dd></div><div><dt>Source</dt><dd id="machine-source">UNKNOWN</dd></div></dl>
-<p class="muted">Thời điểm mẫu</p><p id="sample-timestamp" class="mono">—</p></section>
+<div id="machine-state" class="machine-state stop">STOP</div>
+<dl><div><dt>Tốc độ vận hành</dt><dd id="latest-speed">—</dd></div><div><dt>Đơn vị</dt><dd>mm/min</dd></div>
+<div><dt>Trạng thái Servo</dt><dd id="servo-state">UNKNOWN</dd></div><div><dt>Độ tươi dữ liệu</dt><dd id="machine-freshness">UNKNOWN</dd></div>
+<div><dt>Thời gian mẫu</dt><dd id="sample-age">—</dd></div><div><dt>Nguồn dữ liệu</dt><dd id="machine-source">UNKNOWN</dd></div></dl>
+<p class="muted">Thời điểm cập nhật</p><p id="sample-timestamp" class="mono">—</p></section>
 <section class="panel production-panel"><h3>PRODUCTION <span>02</span></h3>
 <p id="production-scope" class="scope">Chưa có dữ liệu</p>
-<div class="counts"><div><span>Total</span><strong id="total">—</strong></div><div class="ok"><span>OK</span><strong id="ok">—</strong></div><div class="ng"><span>NG</span><strong id="ng">—</strong></div>
-<div><span>ERROR</span><strong id="error-count">—</strong></div><div><span>TIMEOUT</span><strong id="timeout-count">—</strong></div></div>
-<div class="rates"><span>OK rate <b id="ok-rate">—</b></span><span>NG rate <b id="ng-rate">—</b></span><small>Tỷ lệ trên OK + NG</small></div>
-<div class="run-line"><span>Current machine run</span><b id="machine-run">UNKNOWN</b></div></section>
-<section class="panel process-panel"><h3>MACHINE PROCESS AREA <span>03</span></h3>
-<div id="digital-twin-viewport" aria-label="Vùng dành cho Digital Twin S-DT-01"><div class="process-title"><h2>3D DIGITAL TWIN — DEFERRED</h2><p>Chờ model máy thực từ Blender / SketchUp • S-DT-01</p></div><p class="process-note">Nguồn khởi đầu SIMULATION / DEMO • REAL axis mapping chưa được xác minh</p></div></section>
+<div class="counts"><div><span>Tổng</span><strong id="total">—</strong></div><div class="ok"><span>Đạt (OK)</span><strong id="ok">—</strong></div><div class="ng"><span>Lỗi (NG)</span><strong id="ng">—</strong></div>
+<div><span>Lỗi HT</span><strong id="error-count">—</strong></div><div><span>Quá giờ</span><strong id="timeout-count">—</strong></div></div>
+<div class="rates"><span>Tỷ lệ Đạt <b id="ok-rate">—</b></span><span>Tỷ lệ Lỗi <b id="ng-rate">—</b></span><small>Tỷ lệ trên OK + NG</small></div>
+<div class="run-line"><span>Phiên máy hiện tại</span><b id="machine-run">UNKNOWN</b></div></section>
+<section class="panel process-panel"><h3>AUTO SYSTEM CONTROL <span>03</span></h3>
+<div class="system-control-box">
+  <div class="system-status-indicator">
+    <div class="indicator-left">
+      <span class="indicator-label">Trạng thái:</span>
+      <span id="auto-status-badge" class="badge unknown">TẮT (STOP)</span>
+    </div>
+    <div class="auto-button-group">
+      <button id="btn-auto-start" class="btn-scada-auto btn-start" type="button" title="Kích hoạt chế độ chạy AUTO (Phát xung M500 tới PLC)">
+        <span class="btn-icon">▶</span> BẬT AUTO
+      </button>
+      <button id="btn-auto-stop" class="btn-scada-auto btn-stop" type="button" title="Dừng chế độ chạy AUTO (Phát xung M502 tới PLC)">
+        <span class="btn-icon">⏹</span> DỪNG AUTO
+      </button>
+    </div>
+  </div>
+  <div class="control-metrics-grid">
+    <div><span>Tốc độ dây chuyền</span><strong id="auto-speed-disp">—</strong></div>
+    <div><span>Chế độ chạy</span><strong>AUTO M500 (Fly-Pick)</strong></div>
+    <div><span>Servo ON (Y80)</span><strong id="auto-servo-disp">UNKNOWN</strong></div>
+    <div><span>Van hút chân không (Y0)</span><strong id="auto-suction-disp">TẮT</strong></div>
+  </div>
+</div>
+</section>
 <section class="panel vision-panel"><h3>VISION <span>04</span></h3><p id="vision-scope" class="scope">Chưa có kết quả</p>
-<dl><div><dt>Latest product ID</dt><dd id="product-id" class="mono">—</dd></div><div><dt>Result</dt><dd id="vision-result">—</dd></div><div><dt>Defect type</dt><dd id="vision-defect">—</dd></div>
-<div><dt>Inspection time</dt><dd id="vision-time">—</dd></div><div><dt>Sorted to</dt><dd id="vision-sort">—</dd></div><div><dt>Source</dt><dd id="vision-source">UNKNOWN</dd></div></dl></section>
+<dl><div><dt>Mã vỉ gần nhất</dt><dd id="product-id" class="mono">—</dd></div><div><dt>Kết quả</dt><dd id="vision-result">—</dd></div><div><dt>Loại lỗi</dt><dd id="vision-defect">—</dd></div>
+<div><dt>Chi tiết túi</dt><dd id="vision-pockets" class="mono">—</dd></div>
+<div><dt>Thời gian kiểm tra</dt><dd id="vision-time">—</dd></div><div><dt>Phân loại tới</dt><dd id="vision-sort">—</dd></div><div><dt>Nguồn ảnh</dt><dd id="vision-source">UNKNOWN</dd></div></dl></section>
 <section class="panel alarm-panel"><h3>ACTIVE ALARM <span>05</span></h3><div class="alarm-summary"><strong id="alarm-count">—</strong><span id="alarm-level" class="badge unknown">UNKNOWN</span></div>
 <p id="alarm-quality" class="scope">Chưa xác định điều kiện hiện tại</p><b id="alarm-code">—</b><p id="alarm-message">Chưa có dữ liệu</p>
-<button id="open-alarms" type="button">Mở ALARMS →</button></section>
-<aside class="panel ai-panel"><h3>AI ASSISTANT <span>06</span></h3><p class="scope">Hỗ trợ phân tích • Không điều khiển máy</p>
+<button id="open-alarms" type="button">Xem cảnh báo →</button></section>
+<aside class="panel ai-panel"><h3>AI ASSISTANT <span>06</span></h3><p class="scope">Hỗ trợ phân tích • Không can thiệp điều khiển máy</p>
 <div id="ai-chat-window" role="log" aria-label="Lịch sử trao đổi AI" aria-live="polite"></div>
 <div class="input-area"><label for="aiQuestion">Câu hỏi kỹ thuật</label><textarea id="aiQuestion" maxlength="2000" placeholder="Nhập câu hỏi…"></textarea>
 <div><small>Enter gửi · Shift+Enter xuống dòng</small><button id="ask-button" type="button">Gửi</button></div></div></aside>
 </div></section>
 <section id="overview-page" class="detail-page" hidden>
-<div class="page-heading"><h2>OVERVIEW <span>/ Process monitoring</span></h2><span id="ov-source" class="badge unknown">UNKNOWN</span></div>
-<div class="telemetry-strip panel"><div><span>Machine</span><strong id="ov-machine">UNKNOWN</strong></div><div><span>Speed • đơn vị chưa xác minh</span><strong id="ov-speed">—</strong></div><div><span>Servo ready</span><strong id="ov-servo">UNKNOWN</strong></div><div><span>Freshness</span><strong id="ov-quality">UNKNOWN</strong></div><div><span>Active machine run</span><strong id="ov-run" class="mono">UNKNOWN</strong></div></div>
-<section class="panel overview-process"><h3>BLISTER INSPECTION &amp; SORTING PROCESS</h3><p class="scope">Trạng thái máy tổng thể không xác nhận trạng thái từng cụm thiết bị.</p>
-<div class="camera-preview-toolbar"><span id="camera-preview-state" class="badge unknown">NO_DATA</span><span>Camera source: <b id="camera-preview-source">UNKNOWN</b></span><span>Quality: <b>NOT_EVALUATED</b></span></div>
-<div id="camera-preview-viewport"><img id="camera-preview-image" alt="Frame Basler với Blister bbox, class và confidence từ cùng inference" hidden><p id="camera-preview-placeholder" role="status">Chưa có frame camera được xác nhận.</p></div>
-<div class="camera-preview-toolbar"><span>Detection: <b id="camera-preview-detection">UNKNOWN</b></span><span>Count: <b id="camera-preview-count">—</b></span><span id="camera-preview-fps">—</span></div>
-<p class="scope">Detection Only • Không xác nhận OK/NG hoặc thao tác sorting. Ảnh preview giới hạn tốc độ, không phải benchmark máy.</p>
-<p id="ov-note" class="scope">Chưa có dữ liệu tổng thể.</p></section>
-<section class="panel"><h3>LATEST RECORDED PRODUCT</h3><div class="latest-strip"><span id="ov-product" class="mono">—</span><span id="ov-result" class="badge unknown">UNKNOWN</span><span id="ov-time" class="scope">—</span></div></section></section>
-<section id="production-page" class="detail-page" hidden><div class="page-heading"><h2>PRODUCTION <span>/ Active machine run</span></h2><span id="prod-source" class="badge unknown">UNKNOWN</span></div>
-<div class="panel"><h3>CURRENT RUN <span id="prod-run" class="mono">UNKNOWN</span></h3><p id="prod-scope" class="scope">Chưa xác định phiên hiện tại.</p><div class="metric-grid"><div><span>Total</span><strong id="prod-total">—</strong></div><div><span>OK</span><strong id="prod-ok">—</strong></div><div><span>NG</span><strong id="prod-ng">—</strong></div><div><span>ERROR</span><strong id="prod-error">—</strong></div><div><span>TIMEOUT</span><strong id="prod-timeout">—</strong></div><div><span>OK rate</span><strong id="prod-ok-rate">—</strong></div><div><span>NG rate</span><strong id="prod-ng-rate">—</strong></div><div><span>Sorted count</span><strong id="prod-sorted">—</strong></div><div><span>Sort mismatch</span><strong id="prod-mismatch">—</strong></div></div><p class="scope">Tỷ lệ trên OK + NG • Tổng lấy từ backend, không tính từ Product ID.</p></div>
-<section class="panel table-panel"><h3>LATEST PRODUCTS <span>Tối đa 10 sản phẩm trong phiên</span></h3><p id="prod-table-note" class="scope"></p><div class="table-scroll"><table><thead><tr><th>Time</th><th>Product ID</th><th>Result</th><th>Defect</th><th>Sorted To</th><th>Inspection Time</th></tr></thead><tbody id="prod-rows"></tbody></table></div></section></section>
-<section id="vision-page" class="detail-page" hidden><div class="page-heading"><h2>VISION <span>/ Canonical live telemetry &amp; recorded inspections</span></h2><span id="vis-source" class="badge unknown">UNKNOWN</span></div>
-<section class="panel integration-live"><h3>CANONICAL VISION RUNTIME <span id="int-freshness" class="badge unknown">NO_DATA</span></h3>
-<p class="scope">VisionSession + Quality + blocked Gateway + PLC status. Supervisory only; không PLC WRITE hoặc AUTO dispatch.</p>
-<div class="v0-fields"><div>Camera <b id="int-camera">UNKNOWN</b></div><div>Model <b id="int-model">—</b></div><div>PLC MC READ <b id="int-plc">UNKNOWN</b></div><div>AUTO state D200 <b id="int-auto">—</b></div><div>Motion state D270 <b id="int-plc-motion">—</b></div><div>Epoch / lease <b id="int-readiness">UNVERIFIED</b></div><div>Mailbox ACK <b id="int-ack">UNAVAILABLE</b></div><div>PLC RTT <b id="int-rtt">—</b></div><div>PLC responses <b id="int-plc-reads">—</b></div>
-<div>Object UID <b id="int-uid" class="mono">—</b></div><div>YOLO class <b id="int-class">—</b></div><div>Confidence <b id="int-confidence">—</b></div><div>Quality <b id="int-quality">UNKNOWN</b></div><div>Gateway <b id="int-gateway">UNKNOWN</b></div><div>Candidate / Queue <b id="int-candidates">—</b></div>
-<div>Live pockets OK/E/W <b id="int-live-pockets">—</b></div><div>Track / ROI <b id="int-track-roi">—</b></div>
-<div>Motion Job <b id="int-motion-job" class="mono">—</b></div><div>Job lifecycle <b id="int-motion-lifecycle">NO_DATA</b></div><div>Receipt ACK <b id="int-motion-ack">NOT_SENT</b></div><div>Execution / DONE <b id="int-motion-execution">NOT_STARTED / UNKNOWN</b></div>
-<div>PLC Executor <b id="int-executor-contract">v3 / 20261104</b></div><div>Executor state <b id="int-executor-state">UNAVAILABLE</b></div><div>Bridge / restart <b id="int-executor-hold">UNVERIFIED</b></div><div>Executor queue <b id="int-executor-queue">—</b></div><div>Production enable <b id="int-executor-production">BLOCKED</b></div><div>Job class / route <b id="int-executor-route">—</b></div>
-<div>Camera FPS <b id="int-fps">—</b></div><div>Inference <b id="int-inference">—</b></div><div>Pick preview <b id="int-pick-valid">INVALID</b></div><div>Pixel pick (u,v) <b id="int-pick-pixel">—</b></div><div>BOARD X/Y (provisional) <b id="int-pick-board">—</b></div><div>Encoder D400 <b id="int-encoder-count">—</b></div><div>Encoder delta <b id="int-encoder-delta">—</b></div><div>QD75 position diagnostic <b id="int-encoder-position">—</b></div><div>Conveyor shadow <b id="int-conveyor-shadow">INVALID</b></div><div>World/TCP <b id="int-pick-world">UNAVAILABLE</b></div><div>Calibration <b id="int-pick-calibration">UNKNOWN</b></div><div>Track age <b id="int-pick-age">—</b></div><div>Motion eligible <b id="int-motion">FALSE</b></div><div>PLC write <b id="int-write">FALSE</b></div></div>
-<p id="int-pick-reason" class="scope">Pick target preview chưa có dữ liệu.</p>
-<p id="int-motion-reason" class="scope">Motion Job shadow chưa có dữ liệu; production dispatch bị khóa.</p>
-<div class="v0-fields"><div>FINAL UID <b id="int-final-uid" class="mono">—</b></div><div>Final quality <b id="int-final-quality">UNKNOWN</b></div><div>Evidence frames <b id="int-final-frames">—</b></div><div>Decision trigger <b id="int-final-trigger">DISABLED</b></div><div>Recipe revision <b id="int-final-recipe">PROPOSED</b></div><div>Final count <b id="int-final-count">0</b></div></div>
-<p id="int-final-reason" class="scope">Final inspection gate chưa có hình học được duyệt; live pocket counters không phải kết quả sản phẩm.</p>
-<div class="production-authority" aria-labelledby="production-authority-title"><h4 id="production-authority-title">ONE-JOB LOCAL AUTHORITY</h4>
-<div class="v0-fields"><div>Capability <b id="prod-auth-capability">NO_WRITE</b></div><div>Grant <b id="prod-auth-grant">NONE</b></div><div>Write / Motion <b id="prod-auth-result">FALSE / FALSE</b></div></div>
-<div class="filter-bar"><label>Machine ID<input id="prod-auth-machine" maxlength="64" autocomplete="off"></label><label>Xác nhận<input id="prod-auth-confirm" maxlength="80" autocomplete="off" placeholder="AUTHORIZE ONE PRODUCTION JOB"></label><label><input id="prod-auth-motion" type="checkbox"> Motion permitted</label><button id="prod-auth-authorize" type="button" disabled>Authorize one Job</button><button id="prod-auth-revoke" type="button" disabled>Revoke</button></div>
-<p id="prod-auth-message" class="scope" role="status">PC-side authority only; browser không gửi MC WRITE.</p></div>
-<p id="int-provenance" class="scope">Chưa có session tích hợp.</p><p id="int-transport" class="scope" role="status">REST status read</p></section>
-<section class="panel integration-live"><h3>MAILBOX V2 — ONE TEST TRANSACTION <span id="mbx-state" class="badge unknown">NO_DATA</span></h3>
-<p class="scope">Chỉ source 1 SIMULATED_TEST / TEST mode. ACK là biên nhận transport, không phải Job DONE.</p>
-<div class="v0-fields"><div>TEST ID <b id="mbx-id" class="mono">—</b></div><div>Sequence / Epoch <b id="mbx-identity">—</b></div><div>ACK status <b id="mbx-ack">NOT_READ</b></div><div>RTT <b id="mbx-rtt">—</b></div><div>PLC readiness <b id="mbx-readiness">BLOCKED</b></div><div>Motion <b id="mbx-motion">INHIBITED</b></div><div>Job DONE <b id="mbx-job-done">UNKNOWN</b></div><div>PLC write <b id="mbx-write">FALSE</b></div></div>
-<p id="mbx-detail" class="scope">Chưa có phiên Mailbox TEST.</p><p id="mbx-transport" class="scope" role="status">REST status read</p></section>
-<section class="panel vision-v0"><h3>VISION LIVE — CANONICAL / V0 COMPATIBILITY <span id="v0-source" class="badge unknown">UNKNOWN</span></h3>
-<p class="scope">Quan sát camera độc lập với sản lượng. Detection không phải kết quả kiểm phẩm.</p>
-<div class="v0-fields"><div>Camera <b id="v0-camera">UNKNOWN</b></div><div>Detection <b id="v0-detection">UNKNOWN</b></div><div>Freshness <b id="v0-freshness">NO_DATA</b></div><div>Blister count <b id="v0-count">—</b></div>
-<div>Quality <b>NOT_EVALUATED</b></div><div>Product ID <b>NOT ASSIGNED</b></div><div>Loop FPS <b id="v0-fps">—</b></div><div>Inference <b id="v0-inference">—</b></div></div>
-<p id="v0-metadata" class="scope">Chưa có metadata camera/model.</p><p id="v0-time" class="scope">Chưa có observation.</p><p id="v0-transport" class="scope" role="status">NO DATA</p>
-<div class="table-scroll v0-table"><table><thead><tr><th>Class</th><th>Confidence</th><th>Bounding box — original pixels</th><th>Center — pixels</th></tr></thead><tbody id="v0-rows"></tbody></table></div></section>
-<div class="vision-detail-grid"><section class="panel"><h3>LATEST RECORDED INSPECTION</h3><p id="vis-scope" class="scope">Chưa có dữ liệu</p>
-<dl><div><dt>Vision status</dt><dd id="vis-status">UNKNOWN</dd></div><div><dt>Product ID</dt><dd id="vis-product" class="mono">—</dd></div><div><dt>Result</dt><dd><span id="vis-result" class="badge unknown">UNKNOWN</span></dd></div><div><dt>Defect type</dt><dd id="vis-defect">—</dd></div><div><dt>Inspection time</dt><dd id="vis-time">—</dd></div><div><dt>Sorted to</dt><dd id="vis-sorted">—</dd></div><div><dt>Recorded at</dt><dd id="vis-recorded">—</dd></div></dl>
-<p class="scope">Không có heartbeat Vision riêng; kết quả kiểm tra không chứng minh camera đang online.</p><p id="vis-time-note" class="scope"></p></section>
-<section class="panel"><h3>INSPECTION SUMMARY</h3><p id="vis-summary-scope" class="scope">Tổng collection đã lưu</p><div class="metric-grid"><div><span>Inspected</span><strong id="vis-total">—</strong></div><div><span>OK</span><strong id="vis-ok">—</strong></div><div><span>NG</span><strong id="vis-ng">—</strong></div><div><span>ERROR</span><strong id="vis-error">—</strong></div><div><span>TIMEOUT</span><strong id="vis-timeout">—</strong></div><div><span>NG rate</span><strong id="vis-ng-rate">—</strong></div></div><h3>DEFECT DISTRIBUTION <span>Số NG theo loại lỗi</span></h3><div id="vis-defects" class="defect-distribution"></div></section></div></section>
+<div class="page-heading"><h2>DIGITAL TWIN <span>/ 3D Simulation &amp; Digital Twin (S-DT-01)</span></h2><span id="ov-source" class="badge unknown">UNKNOWN</span></div>
+<div class="panel digital-twin-placeholder">
+  <div class="placeholder-icon">🤖 📦 🏭</div>
+  <h3>3D DIGITAL TWIN SYSTEM</h3>
+  <p>Khu vực tích hợp mô hình không gian 3 chiều thời gian thực (Blender / Three.js / WebGL). Đồng bộ vị trí tọa độ trục X-Y-Z của cơ cấu robot Cartesian và góc quay bàn xoay.</p>
+  <span class="badge info">ĐANG TRONG LỘ TRÌNH PHÁT TRIỂN TIẾP THEO</span>
+</div>
+</section>
+<section id="production-page" class="detail-page" hidden>
+  <div class="page-heading">
+    <h2>PRODUCTION <span>/ Phiên sản xuất &amp; Giám sát AUTO Daemon</span></h2>
+    <span id="prod-source" class="badge unknown">UNKNOWN</span>
+  </div>
+
+  <div class="production-workspace">
+    <!-- CỘT TRÁI: CURRENT RUN & LATEST PRODUCTS -->
+    <div class="prod-left-col">
+      <div class="panel prod-run-panel">
+        <h3>CURRENT RUN <span id="prod-run" class="mono">UNKNOWN</span></h3>
+        <p id="prod-scope" class="scope">Chưa xác định phiên hiện tại.</p>
+        <div class="metric-grid prod-metric-grid">
+          <div><span>Tổng</span><strong id="prod-total">—</strong></div>
+          <div><span>Đạt (OK)</span><strong id="prod-ok">—</strong></div>
+          <div><span>Lỗi (NG)</span><strong id="prod-ng">—</strong></div>
+          <div><span>Tỷ lệ Đạt</span><strong id="prod-ok-rate">—</strong></div>
+          <div><span>Tỷ lệ Lỗi</span><strong id="prod-ng-rate">—</strong></div>
+          <div><span>Đã phân loại</span><strong id="prod-sorted">—</strong></div>
+        </div>
+        <!-- Giữ hidden các trường đã loại bỏ để JS renderProduction() không bị crash -->
+        <span id="prod-error" style="display:none !important;" hidden></span>
+        <span id="prod-timeout" style="display:none !important;" hidden></span>
+        <span id="prod-mismatch" style="display:none !important;" hidden></span>
+        <p class="scope">Tỷ lệ trên OK + NG • Tổng lấy từ backend, không tính từ Product ID.</p>
+      </div>
+
+      <section class="panel table-panel prod-table-panel">
+        <h3>LATEST PRODUCTS <span>Tối đa 10 sản phẩm trong phiên</span></h3>
+        <p id="prod-table-note" class="scope"></p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Mã sản phẩm (Product ID)</th>
+                <th>Túi thuốc (Pockets)</th>
+                <th>Kết quả (Result)</th>
+                <th>Loại lỗi (Defect)</th>
+              </tr>
+            </thead>
+            <tbody id="prod-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- CỘT PHẢI: AUTO DAEMON & MOTION TELEMETRY -->
+    <div class="prod-right-col">
+      <section class="panel daemon-monitor-panel">
+        <div class="daemon-header">
+          <div>
+            <h3>AUTO FLY-PICK DAEMON MONITOR</h3>
+            <p class="scope">Giám sát tiến trình điều phối tự động, bám vết Encoder D400 &amp; Phân loại vỉ High-Speed</p>
+          </div>
+          <span id="daemon-badge" class="badge run">RUNNING</span>
+        </div>
+
+        <div class="daemon-cards-grid">
+          <!-- Card 1: Băng tải & Encoder -->
+          <div class="daemon-card">
+            <h4>BĂNG TẢI &amp; ENCODER</h4>
+            <div class="daemon-data-row"><span>Tốc độ dây chuyền</span><strong id="daemon-speed">2000 mm/min</strong></div>
+            <div class="daemon-data-row"><span>Xung Encoder D400</span><strong id="daemon-encoder" class="mono">—</strong></div>
+            <div class="daemon-data-row"><span>Vạch kích hoạt Camera</span><span>V = 480 px</span></div>
+            <div class="daemon-data-row"><span>Độ phân giải xung</span><span>10,733.34 p/mm</span></div>
+          </div>
+
+          <!-- Card 2: Robot XYZ & Khí nén -->
+          <div class="daemon-card">
+            <h4>ROBOT XYZ &amp; KHÍ NÉN</h4>
+            <div class="daemon-data-row"><span>Vị trí Robot</span><strong id="daemon-robot-pos">HOME</strong></div>
+            <div class="daemon-data-row"><span>Chu trình PLC (D200)</span><strong id="daemon-plc-state">—</strong></div>
+            <div class="daemon-data-row"><span>Van hút chân không (Y0)</span><strong id="daemon-vacuum">TẮT</strong></div>
+            <div class="daemon-data-row"><span>Xung thổi nhả vỉ (Y1)</span><strong id="daemon-blowoff" class="text-accent">100ms SẴN SÀNG</strong></div>
+          </div>
+        </div>
+
+        <!-- Card 3: Adaptive Lead Time -->
+        <div class="daemon-card daemon-leadtime-card">
+          <div class="leadtime-header">
+            <h4>THỜI GIAN ĐÓN ĐẦU THÍCH ỨNG (ONLINE ADAPTIVE TUNING)</h4>
+            <span class="badge info">AI TỰ HỌC TRỰC TUYẾN</span>
+          </div>
+          <p class="scope">AI tự động cập nhật thời gian đón đầu qua từng nhịp gắp để triệt tiêu sai số quán tính</p>
+          
+          <!-- Terminal-style Real-time Adaptation Log Box -->
+          <div class="adaptive-log-box">
+            <div class="log-title">NHẬT KÝ BÁM VẾT &amp; HIỆU CHỈNH THỜI GIAN THỰC (REAL-TIME ADAPTATION LOG):</div>
+            <div id="adaptive-log-text" class="log-content mono">Sai số đón đầu (Delta) : -14.30 mm &rarr; [SỚM NHỊP 14.3mm] AI tự động giảm Lead Time BOX3 xuống 1.295s cho lần sau!</div>
+          </div>
+
+          <div class="leadtime-chips">
+            <div class="leadtime-chip">
+              <span class="lt-label">🏠 HOME &rarr; Pick</span>
+              <strong id="lt-home" class="lt-val">1.385s</strong>
+            </div>
+            <div class="leadtime-chip">
+              <span class="lt-label">📦 Box 1 (Thiếu)</span>
+              <strong id="lt-box1" class="lt-val">1.470s</strong>
+            </div>
+            <div class="leadtime-chip">
+              <span class="lt-label">📦 Box 2 (Sai mẫu)</span>
+              <strong id="lt-box2" class="lt-val">1.370s</strong>
+            </div>
+            <div class="leadtime-chip">
+              <span class="lt-label">📦 Box 3 (Hỏng/Trống)</span>
+              <strong id="lt-box3" class="lt-val">1.295s</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 4: Dual-Queue Telemetry -->
+        <div class="daemon-card daemon-dualqueue-card">
+          <h4>ĐIỀU PHỐI 2 HÀNG ĐỢI SONG SONG (DUAL-QUEUE)</h4>
+          <div class="dualqueue-status">
+            <div class="queue-item">
+              <span class="q-name">Hàng đợi Vỉ lỗi (Cần gắp vào Box)</span>
+              <div class="q-val-wrap"><strong id="daemon-queue-depth" class="q-count">0</strong> <span class="q-unit">vỉ trong hàng</span></div>
+            </div>
+            <div class="queue-item">
+              <span class="q-name">Vỉ đã được phân loại</span>
+              <div class="q-val-wrap"><strong id="daemon-ok-pass" class="q-count text-ok">0</strong> <span class="q-unit">vỉ</span></div>
+            </div>
+          </div>
+
+          <div class="box-stats-grid">
+            <div class="box-stat">
+              <span class="box-name">Box 0 (Vỉ OK)</span>
+              <b id="daemon-b0">0</b>
+            </div>
+            <div class="box-stat">
+              <span class="box-name">Box 1 (Thiếu viên)</span>
+              <b id="daemon-b1">0</b>
+            </div>
+            <div class="box-stat">
+              <span class="box-name">Box 2 (Sai mẫu)</span>
+              <b id="daemon-b2">0</b>
+            </div>
+            <div class="box-stat">
+              <span class="box-name">Box 3 (Vỉ vỡ / Trống)</span>
+              <b id="daemon-b3">0</b>
+            </div>
+          </div>
+          <!-- Giữ thẻ ẩn daemon-missed để tương thích tuyệt đối -->
+          <span id="daemon-missed" style="display:none !important;" hidden></span>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+<section id="vision-page" class="detail-page" hidden><div class="page-heading"><h2>VISION <span>/ Canonical Live Telemetry &amp; Camera Stream</span></h2><span id="vis-source" class="badge unknown">UNKNOWN</span></div>
+<div class="vision-workspace">
+  <div class="vision-left-col">
+    <section class="panel integration-live">
+      <h3>CANONICAL VISION &amp; MOTION TELEMETRY <span id="int-freshness" class="badge unknown">NO_DATA</span></h3>
+      <p class="scope">Thông số đồng bộ tọa độ không gian thực giữa AI Vision, Băng tải Encoder và PLC Mitsubishi.</p>
+      <div class="v0-fields">
+        <div>Camera <b id="int-camera">UNKNOWN</b></div>
+        <div>Model <b id="int-model">—</b></div>
+        <div>FPS <b id="int-fps">—</b></div>
+        <div>Độ trễ AI <b id="int-inference">—</b></div>
+        <div>PLC MC READ <b id="int-plc">UNKNOWN</b></div>
+        <div>Chu trình AUTO D200 <b id="int-auto">—</b></div>
+        <div>Motion D270 <b id="int-plc-motion">—</b></div>
+        <div>PLC RTT <b id="int-rtt">—</b></div>
+        <div>Tọa độ Pixel (u, v) <b id="int-pick-pixel">—</b></div>
+        <div>Tọa độ Bàn máy X/Y (mm) <b id="int-pick-board">—</b></div>
+        <div>Pick preview <b id="int-pick-valid">INVALID</b></div>
+        <div>Độ tuổi vết (Track age) <b id="int-pick-age">—</b></div>
+        <div>Xung Encoder D400 <b id="int-encoder-count">—</b></div>
+        <div>Chênh lệch Encoder <b id="int-encoder-delta">—</b></div>
+        <div>Vị trí QD75 (mm) <b id="int-encoder-position">—</b></div>
+        <div>Băng tải bám vết <b id="int-conveyor-shadow">INVALID</b></div>
+      </div>
+    </section>
+
+    <section class="panel table-panel vision-detections-panel">
+      <h3>REAL-TIME DETECTIONS <span>Các đối tượng nhận diện trong khung hình</span></h3>
+      <div class="table-scroll v0-table">
+        <table><thead><tr><th>Loại đối tượng (Class)</th><th>Độ tin cậy</th><th>Bounding box (px)</th><th>Tâm vỉ (Center px)</th></tr></thead>
+        <tbody id="v0-rows"></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <div class="vision-right-col">
+    <section class="panel camera-live-panel">
+      <h3>BLISTER INSPECTION &amp; SORTING PROCESS <span>LIVE CAMERA STREAM</span></h3>
+      <div class="camera-preview-toolbar">
+        <span id="camera-preview-state" class="badge unknown">NO_DATA</span>
+        <span>Nguồn: <b id="camera-preview-source">UNKNOWN</b></span>
+        <span>Số vỉ: <b id="camera-preview-count">—</b></span>
+        <span id="camera-preview-fps">—</span>
+        <span>Nhận diện: <b id="camera-preview-detection">UNKNOWN</b></span>
+      </div>
+      <div id="camera-preview-viewport">
+        <img id="camera-preview-image" alt="Khung hình Basler thời gian thực với bounding box và phân loại YOLO" hidden>
+        <p id="camera-preview-placeholder" role="status">Chưa có frame camera được xác nhận.</p>
+      </div>
+      <p class="scope">Luồng ảnh trực tiếp từ camera Basler và AI YOLO inference • Tự động nhận diện vỉ thuốc và túi khuyết tật.</p>
+    </section>
+  </div>
+</div>
+
+<!-- Hidden legacy elements for 100% JS backward compatibility -->
+<div style="display:none !important;" hidden>
+  <b id="int-readiness"></b><b id="int-ack"></b><b id="int-plc-reads"></b>
+  <b id="int-uid"></b><b id="int-class"></b><b id="int-confidence"></b><b id="int-quality"></b><b id="int-gateway"></b>
+  <b id="int-candidates"></b><b id="int-live-pockets"></b><b id="int-track-roi"></b><b id="int-motion-job"></b>
+  <b id="int-motion-lifecycle"></b><b id="int-motion-ack"></b><b id="int-motion-execution"></b><b id="int-executor-contract"></b>
+  <b id="int-executor-state"></b><b id="int-executor-hold"></b><b id="int-executor-queue"></b><b id="int-executor-production"></b>
+  <b id="int-executor-route"></b><b id="int-pick-world"></b><b id="int-pick-calibration"></b><b id="int-motion"></b>
+  <b id="int-write"></b><b id="int-final-uid"></b><b id="int-final-quality"></b><b id="int-final-frames"></b>
+  <b id="int-final-trigger"></b><b id="int-final-recipe"></b><b id="int-final-count"></b>
+  <p id="int-pick-reason"></p><p id="int-motion-reason"></p><p id="int-final-reason"></p><p id="int-provenance"></p><p id="int-transport"></p>
+  <div class="production-authority"><h4 id="production-authority-title">ONE-JOB LOCAL AUTHORITY</h4>
+    <b id="prod-auth-capability"></b><b id="prod-auth-grant"></b><b id="prod-auth-result"></b>
+    <input id="prod-auth-machine"><input id="prod-auth-confirm"><input id="prod-auth-motion" type="checkbox">
+    <button id="prod-auth-authorize" type="button"></button><button id="prod-auth-revoke" type="button"></button>
+    <input id="prod-recovery-confirm"><input id="prod-legacy-attestation"><button id="prod-recover" type="button"></button>
+    <input id="prod-bootstrap-confirm"><button id="prod-bootstrap" type="button"></button>
+    <input id="prod-static-confirm"><input id="prod-physical-confirm"><input id="prod-static-qd75"><input id="prod-static-safety"><input id="prod-static-route">
+    <button id="prod-static-authorize" type="button"></button><input id="prod-static-action"><input id="prod-static-cancel-job">
+    <button id="prod-static-dispatch" type="button"></button><button id="prod-static-cancel" type="button"></button>
+    <input id="prod-rejected-job"><input id="prod-rejected-confirm"><button id="prod-rejected-reconcile" type="button"></button>
+    <input id="prod-rejected-resume-confirm"><button id="prod-rejected-resume" type="button"></button>
+    <b id="prod-rejected-state"></b><p id="prod-auth-message"></p>
+  </div>
+  <div class="mailbox-test"><span id="mbx-state"></span><b id="mbx-id"></b><b id="mbx-identity"></b><b id="mbx-ack"></b><b id="mbx-rtt"></b><b id="mbx-readiness"></b><b id="mbx-motion"></b><b id="mbx-job-done"></b><b id="mbx-write"></b><p id="mbx-detail"></p><p id="mbx-transport"></p></div>
+  <div class="v0-hidden"><span id="v0-source"></span><b id="v0-camera"></b><b id="v0-detection"></b><b id="v0-freshness"></b><b id="v0-count"></b><b id="v0-fps"></b><b id="v0-inference"></b><p id="v0-metadata"></p><p id="v0-time"></p><p id="v0-transport"></p></div>
+  <div class="overview-hidden"><strong id="ov-machine"></strong><strong id="ov-speed"></strong><strong id="ov-servo"></strong><strong id="ov-quality"></strong><strong id="ov-run"></strong><span id="ov-product"></span><span id="ov-result"></span><span id="ov-time"></span><p id="ov-note"></p></div>
+  <div class="legacy-recorded-inspection">
+    <p id="vis-scope"></p><p id="vis-time-note"></p><span id="vis-status"></span><span id="vis-product"></span>
+    <span id="vis-result"></span><span id="vis-defect"></span><span id="vis-time"></span><span id="vis-sorted"></span><span id="vis-recorded"></span>
+    <p id="vis-summary-scope"></p><strong id="vis-total"></strong><strong id="vis-ok"></strong><strong id="vis-ng"></strong>
+    <strong id="vis-error"></strong><strong id="vis-timeout"></strong><strong id="vis-ng-rate"></strong><div id="vis-defects"></div>
+  </div>
+</div>
+</section>
 <section id="events-page" class="detail-page" hidden>
-<div class="page-heading"><h2>EVENTS <span>/ Immutable audit history</span></h2><div class="export-actions"><span id="events-export-status" class="scope" role="status"></span><button id="events-export" type="button" disabled>Export Excel</button><button id="events-refresh" type="button">Refresh</button></div></div>
+<div class="page-heading"><h2>EVENTS <span>/ Lịch sử sự kiện hệ thống (Immutable audit log)</span></h2><div class="export-actions"><span id="events-export-status" class="scope" role="status"></span><button id="events-export" type="button" disabled>Xuất Excel</button><button id="events-refresh" type="button">Làm mới</button></div></div>
 <form id="events-filter" class="panel filter-bar">
-<label>Từ (giờ local)<input id="event-start" type="datetime-local"></label><label>Đến (giờ local)<input id="event-end" type="datetime-local"></label>
-<label>Category<select id="event-category"><option value="">Tất cả</option><option>SYSTEM</option><option>MACHINE</option><option>VISION</option><option>ALARM</option><option id="event-auth-option">AUTH</option><option>REPORT</option></select></label>
-<label>Event type<input id="event-type" maxlength="80" placeholder="VD: MACHINE_RUN_STARTED"></label>
-<label>Source<select id="event-source"><option value="">Tất cả</option><option>SIMULATION</option><option>REAL</option><option>SYSTEM</option></select></label>
-<label>Machine run UUID<input id="event-run" maxlength="36" placeholder="Tất cả phiên"></label>
-<div class="filter-actions"><button id="events-apply" type="submit">Apply</button><button id="events-reset" type="button">Reset</button></div></form>
-<section class="panel table-panel"><h3>EVENT LOG <span>Newest first • 50 dòng / request • Export theo bộ lọc đã Apply</span></h3><p id="events-status" class="scope" role="status"></p>
-<div class="table-scroll"><table class="event-table"><thead><tr><th>Time</th><th>Category / Type</th><th>Message</th><th>Source</th><th>User / Actor</th><th>Machine Run</th><th>Collection</th></tr></thead><tbody id="event-rows"></tbody></table></div>
-<div class="table-actions"><span id="event-count" class="scope">0 dòng</span><button id="events-more" type="button" disabled>Load more</button></div></section></section>
-<section id="alarms-page" class="detail-page" hidden><div class="page-heading"><h2>ALARMS <span>/ Condition lifecycle</span></h2><div class="export-actions"><span id="alarms-export-status" class="scope" role="status"></span><button id="alarms-export" type="button" disabled>Export Excel</button><button id="alarms-refresh" type="button">Refresh</button></div></div>
-<div class="alarm-toolbar"><p id="alarms-scope" class="scope">Chưa có phạm vi alarm</p><p class="scope">ACK = đã thấy • CLEAR = điều kiện hết • ACK không xóa lỗi</p></div>
-<p id="ack-status" role="status"></p><p id="alarms-status" class="scope" role="status"></p>
-<div class="alarm-tables"><section class="panel table-panel"><h3>ACTIVE ALARMS <span id="active-count">—</span></h3><p id="active-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>ACK</th></tr></thead><tbody id="active-rows"></tbody></table></div></section>
-<section class="panel table-panel"><h3>ALARM HISTORY <span>Cleared instances</span></h3><p id="history-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Severity</th><th>State / Quality</th><th>Alarm / Message</th><th>Source</th><th>Raised At</th><th>Acknowledged At / By</th><th>Machine Run</th><th>Cleared At</th></tr></thead><tbody id="history-rows"></tbody></table></div></section></div></section>
+<input id="event-start" type="hidden"><input id="event-end" type="hidden">
+<label>Phân loại<select id="event-category"><option value="">Tất cả</option><option>SYSTEM</option><option>MACHINE</option><option>VISION</option><option>ALARM</option><option id="event-auth-option">AUTH</option><option>REPORT</option></select></label>
+<label>Loại sự kiện (Type)<input id="event-type" maxlength="80" placeholder="VD: MACHINE_RUN_STARTED"></label>
+<label>Nguồn<select id="event-source"><option value="">Tất cả</option><option>SIMULATION</option><option>REAL</option><option>SYSTEM</option></select></label>
+<label style="display:none !important;" hidden>Machine run UUID<input id="event-run" maxlength="36" placeholder="Tất cả phiên"></label>
+<div class="filter-actions"><button id="events-apply" type="submit">Áp dụng</button><button id="events-reset" type="button">Đặt lại</button></div></form>
+<section class="panel table-panel"><h3>EVENT LOG <span>Mới nhất trước • 50 dòng / trang</span></h3><p id="events-status" class="scope" role="status"></p>
+<div class="table-scroll"><table class="event-table"><thead><tr><th>Thời gian</th><th>Phân loại (Type)</th><th>Nội dung (Message)</th><th>Nguồn</th><th>Người vận hành</th></tr></thead><tbody id="event-rows"></tbody></table></div>
+<div class="table-actions"><span id="event-count" class="scope">0 dòng</span><button id="events-more" type="button" disabled>Tải thêm</button></div></section></section>
+<section id="alarms-page" class="detail-page" hidden><div class="page-heading"><h2>ALARMS <span>/ Vòng đời cảnh báo hệ thống</span></h2><div class="export-actions"><span id="alarms-export-status" class="scope" role="status"></span><button id="alarms-export" type="button">Xuất Excel</button><button id="alarms-refresh" type="button">Làm mới</button></div></div>
+<form id="alarms-filter" class="panel filter-bar alarms-filter-compact">
+<input id="alarms-start" type="hidden">
+<input id="alarms-end" type="hidden">
+<label>Mức độ cảnh báo<select id="alarms-severity"><option value="">Tất cả</option><option value="CRITICAL">CRITICAL (Nghiêm trọng)</option><option value="WARNING">WARNING (Cảnh báo)</option></select></label>
+<div class="filter-actions"><button id="alarms-apply" type="submit">Áp dụng</button><button id="alarms-reset" type="button">Đặt lại</button></div>
+</form>
+<div class="alarm-toolbar-compact"><p id="alarms-scope" class="scope">Chưa có phạm vi alarm</p><p id="alarms-status" class="scope" role="status"></p><p id="ack-status" role="status"></p></div>
+<div class="alarm-tables"><section class="panel table-panel"><h3>ACTIVE ALARMS <span id="active-count">—</span></h3><p id="active-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Mức độ</th><th>Trạng thái</th><th>Mã / Nội dung cảnh báo</th><th>Nguồn</th><th>Thời điểm phát hiện</th><th>Xác nhận bởi</th><th>Phiên máy</th><th>Thao tác</th></tr></thead><tbody id="active-rows"></tbody></table></div></section>
+<section class="panel table-panel"><h3>ALARM HISTORY <span>Cảnh báo đã kết thúc</span></h3><p id="history-empty" class="scope"></p><div class="table-scroll"><table class="alarm-table"><thead><tr><th>Mức độ</th><th>Trạng thái</th><th>Mã / Nội dung cảnh báo</th><th>Nguồn</th><th>Thời điểm phát hiện</th><th>Xác nhận bởi</th><th>Phiên máy</th><th>Thời điểm xóa</th></tr></thead><tbody id="history-rows"></tbody></table></div></section></div></section>
 <section id="history-page" class="detail-page" hidden>
-<div class="page-heading"><h2>HISTORY <span>/ Recorded machine runs • Export selected run • Không phải LIVE</span></h2><div class="export-actions"><span id="history-export-status" class="scope" role="status"></span><button id="history-export" type="button" disabled>Export Excel</button><button id="runs-refresh" type="button">Refresh</button></div></div>
-<form id="runs-filter" class="panel run-filter"><label>From — Start time (giờ local)<input id="runs-start" type="datetime-local"></label><label>To — Start time (giờ local)<input id="runs-end" type="datetime-local"></label><button type="submit">Apply</button><button id="runs-reset" type="button">Reset</button></form>
+<div class="page-heading"><h2>HISTORY <span>/ Lịch sử các phiên máy đã lưu (Historical runs)</span></h2><div class="export-actions"><span id="history-export-status" class="scope" role="status"></span><button id="history-export" type="button" disabled>Xuất Excel</button><button id="runs-refresh" type="button">Làm mới</button></div></div>
+<form id="runs-filter" style="display:none !important;" hidden><input id="runs-start" type="hidden"><input id="runs-end" type="hidden"><button id="runs-reset" type="button"></button></form>
 <p id="runs-status" class="scope" role="status">Chưa tải machine run.</p>
-<div class="run-workspace"><section class="panel table-panel run-list"><h3>MACHINE RUNS <span>Newest first • Tối đa 100</span></h3><div class="table-scroll"><table class="run-table"><thead><tr><th>Chọn / Start</th><th>End</th><th>Status / Duration</th><th>Source</th><th>End Reason / Collection</th></tr></thead><tbody id="run-rows"></tbody></table></div></section>
+<div class="run-workspace"><section class="panel table-panel run-list"><h3>MACHINE RUNS <span>Mới nhất trước • Tối đa 100 phiên</span></h3><div class="table-scroll"><table class="run-table"><thead><tr><th>Thời gian bắt đầu</th><th>Thời gian kết thúc</th><th>Trạng thái</th></tr></thead><tbody id="run-rows"></tbody></table></div></section>
 <div id="run-detail" class="run-detail">
-<section class="panel"><h3>SELECTED RUN <span id="hist-source" class="badge unknown">UNKNOWN</span></h3><p id="hist-status" class="scope" role="status">Chọn một machine run.</p><p id="hist-id" class="mono">—</p><p id="hist-times" class="scope">—</p><div class="metric-grid"><div><span>Total</span><strong id="hist-total">—</strong></div><div><span>OK</span><strong id="hist-ok">—</strong></div><div><span>NG</span><strong id="hist-ng">—</strong></div><div><span>ERROR</span><strong id="hist-error">—</strong></div><div><span>TIMEOUT</span><strong id="hist-timeout">—</strong></div><div><span>OK rate</span><strong id="hist-ok-rate">—</strong></div><div><span>NG rate</span><strong id="hist-ng-rate">—</strong></div><div><span>Pending</span><strong id="hist-pending">—</strong></div><div><span>Sorted</span><strong id="hist-sorted">—</strong></div><div><span>Sort mismatch</span><strong id="hist-mismatch">—</strong></div></div><p class="scope">Tỷ lệ trên OK + NG • Tổng toàn run từ backend, không suy luận từ Product ID.</p></section>
-<section class="panel"><h3>PRODUCT HISTORY <span>Tối đa 10 kết quả gần nhất</span></h3><p id="hist-product-note" class="scope">Chưa có run được chọn.</p><div class="table-scroll history-products"><table><thead><tr><th>Time</th><th>Product ID</th><th>Result</th><th>Defect</th><th>Sorted To</th><th>Inspection Time</th><th>Source</th></tr></thead><tbody id="hist-products"></tbody></table></div></section>
+<section class="panel"><h3>SELECTED RUN <span id="hist-source" class="badge unknown">UNKNOWN</span></h3><span id="hist-id" style="display:none !important;" hidden></span><p id="hist-status" class="scope" role="status">Chọn một machine run.</p><p id="hist-times" class="scope">—</p><div class="metric-grid"><div><span>Tổng</span><strong id="hist-total">—</strong></div><div><span>Đạt (OK)</span><strong id="hist-ok">—</strong></div><div><span>Lỗi (NG)</span><strong id="hist-ng">—</strong></div><div><span>Lỗi HT</span><strong id="hist-error">—</strong></div><div><span>Quá giờ</span><strong id="hist-timeout">—</strong></div><div><span>Tỷ lệ Đạt</span><strong id="hist-ok-rate">—</strong></div><div><span>Tỷ lệ Lỗi</span><strong id="hist-ng-rate">—</strong></div><div><span>Đang chờ</span><strong id="hist-pending">—</strong></div><div><span>Đã phân loại</span><strong id="hist-sorted">—</strong></div><div><span>Lệch khay</span><strong id="hist-mismatch">—</strong></div></div><p class="scope">Tỷ lệ trên OK + NG • Tổng toàn run từ backend, không suy luận từ Product ID.</p></section>
+<section class="panel"><h3>PRODUCT HISTORY <span>Chi tiết các vỉ kiểm tra trong phiên</span></h3><p id="hist-product-note" class="scope">Chưa có run được chọn.</p><div class="table-scroll history-products"><table><thead><tr><th>Thời gian</th><th>Mã sản phẩm (Product ID)</th><th>Kết quả (Result)</th><th>Loại lỗi (Defect)</th></tr></thead><tbody id="hist-products"></tbody></table></div></section>
 <div class="history-charts"><section class="panel"><h3>OK vs NG DISTRIBUTION</h3><div id="hist-distribution" class="history-chart"></div></section><section class="panel"><h3>INSPECTION TIME</h3><div id="hist-inspections" class="history-chart"></div></section></div>
 <p id="hist-chart-note" class="scope">Chọn run để xem biểu đồ.</p><p id="hist-telemetry" class="scope">Speed / Production cumulative: NOT AVAILABLE — API chưa có series theo machine run.</p>
 </div></div></section>

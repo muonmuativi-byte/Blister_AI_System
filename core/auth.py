@@ -24,7 +24,7 @@ class LoginInput(Model):
 
 class NewUser(LoginInput):
     role: Role
-    password: SecretStr = Field(min_length=12,max_length=128)
+    password: SecretStr = Field(min_length=6,max_length=128)
 
 
 def hash_password(password):

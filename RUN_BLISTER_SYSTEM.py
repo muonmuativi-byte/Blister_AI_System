@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parent
 POWERSHELL_LAUNCHER = ROOT / 'START_BLISTER_SYSTEM.ps1'
 ACTIVE_STATE = ROOT / '.runtime' / 'system_launcher' / 'active.json'
 GUI_RUNTIME = ROOT / '.runtime' / 'system_gui'
-MODES = ('LOCAL_REAL_READ_ONLY', 'REMOTE_REAL_READ_ONLY', 'LOCAL_REAL_ONE_JOB')
+MODES = ('LOCAL_REAL', 'REMOTE_REAL', 'LOCAL_OFFLINE')
+ALL_ACCEPTED_MODES = set(MODES) | {'LOCAL_REAL_READ_ONLY', 'REMOTE_REAL_READ_ONLY', 'LOCAL_REAL_ONE_JOB', 'LOCAL_OFFLINE_SIMULATION'}
 SERVICE_NAMES = ('database', 'backend', 'camera', 'vision_preview', 'yolo', 'canonical_runtime',
                  'gateway', 'plc_connection', 'plc_readiness', 'web_scada', 'cloudflare')
 TELEMETRY_NAMES = ('object_uid', 'model', 'fps', 'candidate_queue', 'quality_recipe',
@@ -32,7 +33,7 @@ TUNNEL_PATTERN = re.compile(r'https://[a-z0-9-]+\.trycloudflare\.com')
 def powershell_command(mode, *, validate_only=False, stop=False,
                        camera_confirmed=True, no_browser=True, stop_session_id=None,
                        machine_id=None):
-    if mode not in MODES:
+    if mode not in ALL_ACCEPTED_MODES:
         raise ValueError('Unknown operating mode')
     command = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
                '-File', str(POWERSHELL_LAUNCHER)]
@@ -41,12 +42,14 @@ def powershell_command(mode, *, validate_only=False, stop=False,
         if stop_session_id:
             command += ['-StopSessionId', stop_session_id]
         return command
-    command += ['-Mode', mode, '-AutoStartBaslerLive']
-    if mode == 'LOCAL_REAL_ONE_JOB':
-        if not isinstance(machine_id, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{3,64}', machine_id):
-            raise ValueError('LOCAL_REAL_ONE_JOB requires Machine ID (3-64 safe characters)')
-        command += ['-EnableProductionAuthority', '-MachineId', machine_id]
-    if camera_confirmed:
+    if mode in ('LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE'):
+        command += ['-Mode', mode]
+    else:
+        command += ['-Mode', mode, '-AutoStartBaslerLive']
+    if mode in ('LOCAL_REAL_ONE_JOB', 'LOCAL_REAL'):
+        safe_machine_id = machine_id.strip() if (isinstance(machine_id, str) and machine_id.strip()) else 'BLISTER-01'
+        command += ['-EnableProductionAuthority', '-MachineId', safe_machine_id]
+    if camera_confirmed and mode not in ('LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE'):
         command.append('-CameraReleasedConfirmed')
     if validate_only:
         command.append('-ValidateOnly')
@@ -132,7 +135,7 @@ class LifecycleClient:
                          text=True, capture_output=True, timeout=45)
 
     def start(self, mode, *, camera_confirmed, machine_id=None):
-        if not camera_confirmed:
+        if mode not in ('LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE') and not camera_confirmed:
             raise PermissionError('Confirm camera released before BASLER LIVE Start')
         if self.process is not None and self.process.poll() is None:
             return 'ALREADY_RUNNING'
@@ -143,7 +146,7 @@ class LifecycleClient:
         self.gui_log = folder / 'coordinator.log'
         request = dict(schema_version='blister-launcher-start-request/v1',
                        requested_mode=mode, effective_mode=mode,
-                       machine_id=(machine_id if mode == 'LOCAL_REAL_ONE_JOB' else None),
+                       machine_id=(machine_id if mode in ('LOCAL_REAL_ONE_JOB', 'LOCAL_REAL') else None),
                        requested_at_utc=datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
                        requester_pid=os.getpid(), transition='START_REQUESTED')
         (folder/'start_request.json').write_text(json.dumps(request, indent=2), encoding='utf-8')
@@ -179,8 +182,9 @@ class LauncherGUI:
     def __init__(self, root, client=None):
         self.root, self.client = root, client or LifecycleClient()
         self.busy = False
+        self.daemon_process = None
         self.mode = tk.StringVar(value=MODES[0])
-        self.machine_id = tk.StringVar(value='')
+        self.machine_id = tk.StringVar(value='BLISTER-01')
         self.camera_confirmed = tk.BooleanVar(value=False)
         self.system = tk.StringVar(value='STOPPED')
         self.detail = tk.StringVar(value='Không có process nào được launcher xác nhận.')
@@ -194,9 +198,7 @@ class LauncherGUI:
         ttk.Label(outer, text='REAL camera + canonical Gateway + REAL PLC MC READ + Web SCADA').pack(anchor='w')
         top = ttk.Frame(outer); top.pack(fill='x', pady=(16, 8))
         ttk.Label(top, text='Mode').pack(side='left')
-        ttk.Combobox(top, textvariable=self.mode, values=MODES, state='readonly', width=28).pack(side='left', padx=8)
-        ttk.Label(top, text='Machine ID').pack(side='left', padx=(16, 0))
-        ttk.Entry(top, textvariable=self.machine_id, width=18).pack(side='left', padx=8)
+        ttk.Combobox(top, textvariable=self.mode, values=MODES, state='readonly', width=32).pack(side='left', padx=8)
         ttk.Checkbutton(outer, variable=self.camera_confirmed,
                         text='Tôi xác nhận camera đã được giải phóng và setup Basler không thay đổi').pack(anchor='w')
         buttons = ttk.Frame(outer); buttons.pack(fill='x', pady=12)
@@ -205,6 +207,8 @@ class LauncherGUI:
         self.stop_button = ttk.Button(buttons, text='STOP SYSTEM', command=self.stop)
         self.stop_button.pack(side='left', padx=8)
         ttk.Button(buttons, text='Open Web SCADA', command=self.open_web).pack(side='left', padx=8)
+        ttk.Button(buttons, text='Mở Camera GUI', command=self.open_vision_gui).pack(side='left', padx=8)
+        ttk.Button(buttons, text='Auto Daemon (Tủ điện/HMI)', command=self.open_auto_daemon).pack(side='left', padx=8)
         ttk.Button(buttons, text='View Logs', command=self.open_logs).pack(side='left')
         ttk.Label(outer, textvariable=self.system, font=('Segoe UI', 17, 'bold')).pack(anchor='w', pady=(5, 0))
         ttk.Label(outer, textvariable=self.detail, wraplength=700).pack(anchor='w', pady=(0, 12))
@@ -242,29 +246,64 @@ class LauncherGUI:
         self.busy = False; self.start_button.configure(state='normal'); self.stop_button.configure(state='normal')
         if error:
             self.system.set('ERROR'); self.detail.set(str(error)); messagebox.showerror('System launcher', str(error), parent=self.root)
+        else:
+            requested_mode = self.mode.get()
+            if requested_mode in ('LOCAL_REAL', 'LOCAL_REAL_ONE_JOB', 'REMOTE_REAL'):
+                if self.daemon_process is None or self.daemon_process.poll() is not None:
+                    self.root.after(1500, self.open_auto_daemon)
 
     def start(self):
-        if not self.camera_confirmed.get():
+        requested_mode = self.mode.get()
+        if requested_mode not in ('LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE') and not self.camera_confirmed.get():
             messagebox.showerror('Camera confirmation required',
                                  'Xác nhận camera đã được giải phóng trước khi START SYSTEM.', parent=self.root); return
-        requested_mode = self.mode.get()
-        machine_id = self.machine_id.get().strip() if requested_mode == 'LOCAL_REAL_ONE_JOB' else None
-        if requested_mode == 'LOCAL_REAL_ONE_JOB' and not re.fullmatch(r'[A-Za-z0-9_.-]{3,64}', machine_id or ''):
-            messagebox.showerror('Machine identity required',
-                'Nhập Machine ID gồm 3-64 ký tự A-Z, a-z, 0-9, dấu chấm, gạch dưới hoặc gạch ngang.',
-                parent=self.root); return
+        machine_id = 'BLISTER-01'
         self.system.set('STARTING'); self.detail.set(
             f'Đang gửi requested mode {requested_mode} cho START_BLISTER_SYSTEM.ps1…')
-        self._background(lambda: self.client.start(requested_mode, camera_confirmed=True,
+        confirmed = True if requested_mode in ('LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE') else self.camera_confirmed.get()
+        self._background(lambda: self.client.start(requested_mode, camera_confirmed=confirmed,
                                                    machine_id=machine_id), self._done)
 
     def stop(self):
         self.system.set('STOPPING'); self.detail.set('Đang dừng process do launcher sở hữu. Đây không phải E-Stop vật lý.')
+        if self.daemon_process is not None and self.daemon_process.poll() is None:
+            try:
+                self.daemon_process.terminate()
+            except Exception:
+                pass
+            self.daemon_process = None
         self._background(self.client.stop, self._done)
 
     def open_web(self):
         state = read_state(); url = state.get('dashboard_url') if state else 'http://127.0.0.1:8000/dashboard/'
         webbrowser.open(url)
+
+    def open_vision_gui(self):
+        vision_py = Path(r"D:\KhoaHocDoAn\Tailieu_Khoahoc\YOLOV11\Folder_TakePic_ToTrain\yolo_basler_env\Scripts\pythonw.exe")
+        if not vision_py.exists():
+            vision_py = Path(r"D:\KhoaHocDoAn\Tailieu_Khoahoc\YOLOV11\Folder_TakePic_ToTrain\yolo_basler_env\Scripts\python.exe")
+        vision_script = ROOT / "run_vision.py"
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.Popen([str(vision_py), "-X", "utf8", "-B", str(vision_script),
+                              "--gui-auto-live", "--basler-live", "--camera-released-confirmed"],
+                             cwd=ROOT, creationflags=creationflags)
+        except Exception as exc:
+            messagebox.showerror("Camera Vision GUI", f"Không thể mở BLISTER FLOW Vision Standalone: {exc}", parent=self.root)
+
+    def open_auto_daemon(self):
+        if self.daemon_process is not None and self.daemon_process.poll() is None:
+            return
+        daemon_script = ROOT / "scripts" / "run_flypick_auto_daemon.py"
+        venv_py = ROOT / "venv" / "Scripts" / "python.exe"
+        if not venv_py.exists():
+            venv_py = Path(sys.executable)
+        try:
+            creationflags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+            self.daemon_process = subprocess.Popen(["cmd.exe", "/k", str(venv_py), str(daemon_script)],
+                                                   cwd=ROOT, creationflags=creationflags)
+        except Exception as exc:
+            messagebox.showerror("Auto Daemon", f"Không thể mở Auto Daemon: {exc}", parent=self.root)
 
     def open_logs(self):
         state = read_state(); path = Path(state['log_directory']) if state and state.get('log_directory') else GUI_RUNTIME
@@ -295,6 +334,12 @@ class LauncherGUI:
         self.root.after(1000, self.poll)
 
     def close(self):
+        if self.daemon_process is not None and self.daemon_process.poll() is None:
+            try:
+                self.daemon_process.terminate()
+            except Exception:
+                pass
+            self.daemon_process = None
         if self.client.process is not None and self.client.process.poll() is None:
             if not messagebox.askyesno('Close launcher', 'Hệ thống còn chạy. Dừng process launcher-owned trước khi đóng?', parent=self.root):
                 return
@@ -305,6 +350,12 @@ class LauncherGUI:
         self.root.destroy()
 
     def _close_after_stop(self, _, error):
+        if self.daemon_process is not None and self.daemon_process.poll() is None:
+            try:
+                self.daemon_process.terminate()
+            except Exception:
+                pass
+            self.daemon_process = None
         if error:
             self._done(None, error)
             return

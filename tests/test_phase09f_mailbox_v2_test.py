@@ -8,7 +8,8 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from backend.mailbox_test_status import load_mailbox_test_status
-from gateway.plc.mc_udp import MCMailboxUDPExchange, build_mailbox_frame
+from gateway.plc.mc_udp import (MCMailboxUDPExchange, build_mailbox_frame,
+                                build_m_bit_frame, parse_m_bit_response)
 from gateway.plc.result_mailbox import send_one_test_transaction
 from gateway.plc.result_mailbox_sim import SimulatedMailbox
 import scripts.phase09f_mailbox_v2_test as runner
@@ -109,6 +110,52 @@ class MailboxOneShotTests(unittest.TestCase):
             build_mailbox_frame(210, 4, allowlist=((210, 213),), words=[0]*4),
             build_mailbox_frame(1000, 1, allowlist=((1000, 1063),), words=[0]),
         ):
+            with self.assertRaises(ValueError): transport._validate_request(frame)
+
+    def test_commissioning_bit_codec_and_exact_live_allowlist(self):
+        transport=MCMailboxUDPExchange('192.168.0.10',5040)
+        on=build_m_bit_frame(892,1,allowlist=((892,892),),values=[True])
+        read=build_m_bit_frame(892,6,allowlist=((892,897),))
+        transport._validate_request(on);transport._validate_request(read)
+        self.assertEqual(on[-1],0x10)
+        response=b'\xd0\x00'+on[2:7]+b'\x05\x00\x00\x00\x10\x01\x10'
+        self.assertEqual(parse_m_bit_response(response,count=6),
+                         [True,False,False,True,True,False])
+        for frame in (
+            build_m_bit_frame(1302,6,allowlist=((1302,1307),)),
+            build_m_bit_frame(1314,6,allowlist=((1314,1319),)),
+            build_m_bit_frame(1305,1,allowlist=((1305,1305),),values=[True]),
+            build_m_bit_frame(1307,1,allowlist=((1307,1307),),values=[True]),
+            build_m_bit_frame(1314,1,allowlist=((1314,1314),),values=[True]),
+        ): transport._validate_request(frame)
+        for address in (1305,1307,1314):
+            frame=build_m_bit_frame(address,1,allowlist=((address,address),))
+            with self.assertRaises(ValueError):transport._validate_request(frame)
+        # M1306/M1319 are production approvals and remain PLC/HMI-owned;
+        # the static commissioning owner may never write them.
+        for address in (510,540,699,670,896,1302,1306,1319):
+            frame=build_m_bit_frame(address,1,allowlist=((address,address),),values=[True])
+            with self.assertRaises(ValueError):transport._validate_request(frame)
+
+    def test_epoch_bootstrap_exact_read_and_staging_allowlist(self):
+        transport=MCMailboxUDPExchange('192.168.0.10',5040)
+        approved=(
+            build_mailbox_frame(4180,21,allowlist=((4180,4200),)),
+            build_mailbox_frame(4180,8,allowlist=((4180,4187),),words=[0]*8),
+            build_mailbox_frame(4188,8,allowlist=((4188,4195),),words=[0]*8),
+            build_m_bit_frame(410,1,allowlist=((410,410),)),
+            build_m_bit_frame(410,1,allowlist=((410,410),),values=[True]),
+        )
+        for frame in approved: transport._validate_request(frame)
+        rejected=(
+            build_mailbox_frame(4180,20,allowlist=((4180,4199),)),
+            build_mailbox_frame(4181,20,allowlist=((4181,4200),)),
+            build_mailbox_frame(4179,22,allowlist=((4179,4200),)),
+            build_mailbox_frame(4180,6,allowlist=((4180,4185),),words=[0]*6),
+            build_mailbox_frame(1480,4,allowlist=((1480,1483),),words=[0]*4),
+            build_m_bit_frame(411,1,allowlist=((411,411),),values=[True]),
+        )
+        for frame in rejected:
             with self.assertRaises(ValueError): transport._validate_request(frame)
 
     def test_web_status_accepts_blocked_and_rejects_fake_done(self):

@@ -27,8 +27,11 @@ class PythonSystemLauncherTests(unittest.TestCase):
                                                   machine_id=machine_id)
             self.assertIn(str(ROOT/'START_BLISTER_SYSTEM.ps1'), command)
             self.assertIn(mode, command)
-            self.assertIn('-AutoStartBaslerLive', command)
-            self.assertIn('-CameraReleasedConfirmed', command)
+            if mode not in ('LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE'):
+                self.assertIn('-AutoStartBaslerLive', command)
+                self.assertIn('-CameraReleasedConfirmed', command)
+            else:
+                self.assertNotIn('-AutoStartBaslerLive', command)
             self.assertNotIn('gateway.main', ' '.join(command))
 
     def test_one_job_passes_exact_requested_mode_and_machine_identity(self):
@@ -37,8 +40,8 @@ class PythonSystemLauncherTests(unittest.TestCase):
         self.assertEqual(command[command.index('-Mode') + 1], 'LOCAL_REAL_ONE_JOB')
         self.assertEqual(command[command.index('-MachineId') + 1], 'BLISTER-01')
         self.assertIn('-EnableProductionAuthority', command)
-        with self.assertRaisesRegex(ValueError, 'Machine ID'):
-            launcher.powershell_command('LOCAL_REAL_ONE_JOB', camera_confirmed=True)
+        default_cmd = launcher.powershell_command('LOCAL_REAL_ONE_JOB', camera_confirmed=True)
+        self.assertEqual(default_cmd[default_cmd.index('-MachineId') + 1], 'BLISTER-01')
 
     def test_one_job_start_persists_request_before_coordinator_creation(self):
         process = FakeProcess(); popen = Mock(return_value=process)

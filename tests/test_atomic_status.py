@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import tempfile
 import threading
 import time
 import unittest
@@ -13,6 +14,18 @@ from core.atomic_status import (ATOMIC_TIMING_STAGES, AtomicJSONPublisher,
 
 
 class AtomicStatusTests(unittest.TestCase):
+    def test_ephemeral_atomic_publication_skips_fsync_but_remains_complete(self):
+        path=Path('.runtime/atomic-tests')/uuid4().hex/'active.json'
+        publisher=AtomicJSONPublisher(path)
+        try:
+            with patch('core.atomic_status.os.fsync',side_effect=AssertionError('fsync')):
+                timing=publisher.publish({'state':'RUNNING'},context={
+                    'durability':'ATOMIC_EPHEMERAL','publication_reason':'PER_FRAME_ROUTINE'})
+            self.assertEqual(json.loads(path.read_text()),{'state':'RUNNING'})
+            self.assertEqual(timing['stages_ms']['FSYNC'],0.0)
+            self.assertEqual(timing['durability'],'ATOMIC_EPHEMERAL')
+        finally:
+            publisher.close()
     def folder(self):
         path = Path('.runtime/canonical_runtime/tests') / uuid4().hex
         path.mkdir(parents=True)

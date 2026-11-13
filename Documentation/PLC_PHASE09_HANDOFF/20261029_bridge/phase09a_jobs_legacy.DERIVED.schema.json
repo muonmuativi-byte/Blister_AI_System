@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Phase 09A Legacy Jobs Output - DERIVED FROM SOURCE, NOT LIVE GATEWAY",
+  "description": "DERIVED from phase09a_build_jobs.py in 2026-10-29 handoff. Do not use as a motion-ready schema. Source code remains authoritative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generated_utc", "origin", "frame_id", "queue_capacity_current", "job_count", "queue_overflow", "jobs", "plc_write_performed", "motion_command_performed"],
+  "properties": {
+    "generated_utc": {"type": "string", "format": "date-time"},
+    "origin": {"type": "string", "enum": ["DEMO_SAMPLE", "DETECTIONS_FILE"]},
+    "frame_id": {"type": "string"},
+    "queue_capacity_current": {"const": 4},
+    "job_count": {"type": "integer", "minimum": 0},
+    "queue_overflow": {"type": "boolean"},
+    "jobs": {"type": "array", "items": {"$ref": "#/$defs/job"}},
+    "plc_write_performed": {"const": false},
+    "motion_command_performed": {"const": false}
+  },
+  "$defs": {
+    "finiteNumber": {"type": "number"},
+    "pointPx": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/finiteNumber"}},
+    "job": {
+      "type": "object", "additionalProperties": false,
+      "required": ["job_id", "camera_id", "frame_id", "class_name", "class_code", "confidence", "center_px", "bbox_xyxy", "world_mm", "encoder_count_at_capture", "protocol_seq", "status"],
+      "properties": {
+        "job_id": {"type": "string", "description": "frame_id:zero_based_index (DEMO ONLY, not Object UID)"},
+        "camera_id": {"type": "string"},
+        "frame_id": {"type": "string"},
+        "class_name": {"type": "string"},
+        "class_code": {"type": "null"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "center_px": {"$ref": "#/$defs/pointPx"},
+        "bbox_xyxy": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"$ref": "#/$defs/finiteNumber"}, "description": "x1,y1,x2,y2 in IMAGE PIXELS"},
+        "world_mm": {"type": "null"},
+        "encoder_count_at_capture": {"type": "null"},
+        "protocol_seq": {"type": "null"},
+        "status": {"const": "WAITING_FOR_CALIBRATION_AND_PROTOCOL_MAPPER"}
+      }
+    }
+  }
+}

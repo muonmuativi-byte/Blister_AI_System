@@ -35,6 +35,7 @@ class Inspection(Model):
     camera_id: str | None = None
     model_version: str | None = None
     image_path: str | None = None
+    pocket_counts: dict[str, int] | None = None
 
     @model_validator(mode='after')
     def consistency(self):

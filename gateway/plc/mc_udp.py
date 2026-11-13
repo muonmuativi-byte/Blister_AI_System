@@ -1,6 +1,8 @@
 """Explicit, single-request Mitsubishi MC UDP reads; no runtime or network on import.
 
-Only connected-CPU Binary 3E D-word reads (0401/0000) are supported.
+Connected-CPU Binary 3E D-word reads are the normal telemetry path.  The
+Mailbox exchange also exposes an exact, commissioning-only M-bit allowlist;
+it cannot address arbitrary coils or outputs.
 Evidence fields are operator records, not independently verified permissions.
 """
 from dataclasses import dataclass
@@ -14,6 +16,11 @@ import struct
 # Connected CPU only: network 00, PC FF, module I/O 03FF, station 00.
 _ROUTE = bytes.fromhex('00 ff ff 03 00')
 _READ = bytes.fromhex('01 04 00 00')  # 0401, subcommand 0000; never caller supplied.
+_READ_BITS = bytes.fromhex('01 04 01 00')
+_WRITE_WORDS = bytes.fromhex('01 14 00 00')
+_WRITE_BITS = bytes.fromhex('01 14 01 00')
+_D_DEVICE = 0xA8
+_M_DEVICE = 0x90
 _TYPES = {'uint16': (1, False), 'int16': (1, True),
           'uint32': (2, False), 'int32': (2, True)}
 
@@ -137,8 +144,8 @@ class MCMailboxUDPExchange:
     """One datagram exchange for the fixed Mailbox V2 read/write allowlist.
 
     The caller owns transaction gates and correlation.  This transport accepts
-    only official frames for D1000..D1063 writes and D1100..D1115 reads; it
-    cannot address M/Y devices or the Direct Demo area.
+    only official Mailbox word frames and the reviewed recovery/commissioning
+    M bits.  There is no arbitrary device, Y-output or Direct Demo access.
     """
     def __init__(self, ip, port, *, timeout_seconds=1.0):
         parsed = IPv4Address(ip)
@@ -155,13 +162,13 @@ class MCMailboxUDPExchange:
     def _validate_request(frame):
         if (not isinstance(frame, bytes) or len(frame) < 21 or frame[:2] != b'\x50\x00'
                 or frame[2:7] != _ROUTE or int.from_bytes(frame[7:9], 'little') != len(frame)-9
-                or frame[9:11] != b'\x10\x00' or frame[14:15] != b'\x00'
-                or frame[18:19] != b'\xa8'):
-            raise ValueError('Only canonical connected-CPU D-word Mailbox frames are allowed')
+                or frame[9:11] != b'\x10\x00'):
+            raise ValueError('Only canonical connected-CPU Mailbox frames are allowed')
         command = frame[11:15]
         address = int.from_bytes(frame[15:18], 'little')
+        device = frame[18]
         count = int.from_bytes(frame[19:21], 'little')
-        if command == _READ:
+        if command == _READ and device == _D_DEVICE:
             # Read-only RevD cold-start evidence; no M/Y, positioning, or arbitrary D access.
             approved_reads = {
                 (1100, 16), (200, 1), (270, 1), (1063, 1),
@@ -169,19 +176,45 @@ class MCMailboxUDPExchange:
                 (3180, 1), (3182, 1), (3184, 1),
                 # Executor v3 / durable-reconciliation observation only.
                 (3180, 7), (3000, 64), (3100, 64),
-                (3700, 20), (3716, 1), (3720, 64),
-                (4000, 64), (4064, 6), (4070, 1),
+                (3700, 20), (3716, 1), (3720, 64), (3700, 84),
+                (4000, 64), (4064, 6), (4070, 1), (4000, 71),
+                (3100, 87), (1470, 14),
+                (3195, 2), (3910, 5),
+                (4080, 6), (4090, 1), (4100, 76),
+                # Epoch-bootstrap-resume/v1: exact staging + accepted readback
+                # image. This is observation only; D1480-D1483 remain PLC-owned.
+                (4180, 21),
             }
             if (address, count) not in approved_reads or len(frame) != 21:
                 raise ValueError('Live Mailbox read is outside exact RevD allowlist')
-        elif command == bytes.fromhex('01 14 00 00'):
-            if not (1000 <= address and 1 <= count <= 63
-                    and address + count - 1 <= 1063 and len(frame) == 21 + count*2):
-                raise ValueError('Live Mailbox write outside D1000..D1063 allowlist')
-            if not ((address, count) in ((1063, 1), (1000, 63))):
-                raise ValueError('Live write must be commit word or exact 63-word staging block')
+        elif command == _WRITE_WORDS and device == _D_DEVICE:
+            allowed = ((address, count) in (
+                (1063, 1), (1000, 63), (4080, 6),
+                # Two exact eight-word bootstrap staging copies: new
+                # Epoch/Lease/transaction plus the durably committed
+                # predecessor Epoch. Active
+                # D1480-D1483 are deliberately absent from this allowlist.
+                (4180, 8), (4188, 8)))
+            if not allowed or len(frame) != 21 + count * 2:
+                raise ValueError('Live D-word write is outside exact commissioning allowlist')
+        elif command in (_READ_BITS, _WRITE_BITS) and device == _M_DEVICE:
+            read_ranges = {(410, 1), (892, 6), (1302, 6), (1314, 6), (1339, 2)}
+            write_points = {(410, 1), (892, 1), (895, 1), (897, 1),
+                            (1305, 1), (1307, 1), (1314, 1),
+                            (1339, 1), (1340, 1)}
+            if command == _READ_BITS:
+                if (address, count) not in read_ranges or len(frame) != 21:
+                    raise ValueError('Live M-bit read is outside commissioning allowlist')
+            else:
+                if ((address, count) not in write_points
+                        or len(frame) != 21 + (count + 1) // 2):
+                    raise ValueError('Live M-bit write is outside commissioning allowlist')
+                payload = frame[21:]
+                if any((byte >> 4) not in (0, 1) or (byte & 0x0f) not in (0, 1)
+                       for byte in payload):
+                    raise ValueError('M-bit payload must use canonical 0/1 nibbles')
         else:
-            raise ValueError('Only MC 0401/1401 subcommand 0000 is allowed')
+            raise ValueError('MC command/device combination is not approved')
 
     def __call__(self, frame):
         self._validate_request(frame)
@@ -216,18 +249,66 @@ def build_mailbox_frame(address, count, *, allowlist, words=None):
     words=None means0401; explicit words means1401/0000. Caller supplies an exact
     mailbox range, never a Y/M/output target. Existing scalar reader is unchanged.
     """
-    if (type(address) is not int or type(count) is not int or not 1 <= count <= 64
+    limit = 960 if words is None else 64
+    if (type(address) is not int or type(count) is not int or not 1 <= count <= limit
             or not 0 <= address <= 0xffffff-count+1
             or not any(lo <= address and address+count-1 <= hi for lo, hi in allowlist)):
         raise ValueError('Mailbox address/count outside allowlist')
     if words is not None and (len(words) != count or any(type(w) is not int or not 0 <= w <= 65535 for w in words)):
         raise ValueError('Require unsigned16 words, low word first for multiword fields')
-    command = _READ if words is None else bytes.fromhex('01 14 00 00')
-    body = (b'\x10\x00' + command + address.to_bytes(3,'little') + b'\xa8'
+    command = _READ if words is None else _WRITE_WORDS
+    body = (b'\x10\x00' + command + address.to_bytes(3,'little') + bytes([_D_DEVICE])
             + struct.pack('<H',count))
     if words is not None:
         body += struct.pack('<'+'H'*count,*words)
     return b'\x50\x00' + _ROUTE + struct.pack('<H',len(body)) + body
+
+
+def build_m_bit_frame(address, count, *, allowlist, values=None):
+    """Build one exact Binary-3E M-bit batch request.
+
+    MC bit units encode the first point in the high nibble and the second in
+    the low nibble.  The caller still supplies an exact allowlist; the live
+    exchange applies its own narrower commissioning allowlist as well.
+    """
+    if (type(address) is not int or type(count) is not int or not 1 <= count <= 32
+            or not any(lo <= address and address + count - 1 <= hi
+                       for lo, hi in allowlist)):
+        raise ValueError('M-bit address/count outside allowlist')
+    if values is not None and (len(values) != count
+            or any(type(value) is not bool for value in values)):
+        raise ValueError('M-bit values must be exact booleans')
+    command = _READ_BITS if values is None else _WRITE_BITS
+    body = (b'\x10\x00' + command + address.to_bytes(3, 'little')
+            + bytes([_M_DEVICE]) + struct.pack('<H', count))
+    if values is not None:
+        body += bytes(((int(values[index]) << 4)
+                       | (int(values[index + 1]) if index + 1 < count else 0))
+                      for index in range(0, count, 2))
+    return b'\x50\x00' + _ROUTE + struct.pack('<H', len(body)) + body
+
+
+def parse_m_bit_response(raw, *, write=False, count=0):
+    """Parse one exact M-bit response; missing bits never become false."""
+    if (len(raw) < 11 or raw[:2] != b'\xd0\x00' or raw[2:7] != _ROUTE
+            or int.from_bytes(raw[7:9], 'little') != len(raw) - 9):
+        raise MCReadError('Malformed M-bit response', raw)
+    code = int.from_bytes(raw[9:11], 'little')
+    if code:
+        raise MCReadError(f'MC M-bit end code 0x{code:04X}', raw, code)
+    payload = raw[11:]
+    expected = 0 if write else (count + 1) // 2
+    if len(payload) != expected:
+        raise MCReadError('M-bit response payload length mismatch', raw, code)
+    if write:
+        return []
+    bits = []
+    for byte in payload:
+        high, low = byte >> 4, byte & 0x0f
+        if high not in (0, 1) or low not in (0, 1):
+            raise MCReadError('M-bit response contains noncanonical nibble', raw, code)
+        bits.extend((bool(high), bool(low)))
+    return bits[:count]
 
 
 def parse_mailbox_response(raw, *, write=False, count=0):

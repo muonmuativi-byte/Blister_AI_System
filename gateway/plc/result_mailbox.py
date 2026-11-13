@@ -89,7 +89,20 @@ def _signed32_words(value):
 
 def encode_production_record(record, sequence, epoch, lease):
     """Encode the reviewed Source 2 envelope; never send or grant authority."""
-    if (record.get('source_mode') != 'REAL_LIVE'
+    static = record.get('source_mode') == 'STATIC_COMMISSIONING'
+    if static:
+        if (record.get('commissioning_mode') != 'MOTION_ONLY_TAUGHT_POINT'
+                or record.get('production_mode') is not True
+                or record.get('source2_contract_approved') is not True
+                or record.get('static_contract_approved') is not True
+                or record.get('quality_valid') is not False
+                or record.get('recipe_approval_status') != 'NOT_REQUIRED'
+                or record.get('encoder_at_capture') is not None
+                or any(record.get(key) is not None for key in
+                       ('board_x_micrometre', 'board_y_micrometre',
+                        'machine_x_micrometre', 'machine_y_micrometre'))):
+            raise ValueError('Reviewed STATIC_COMMISSIONING contract required')
+    elif (record.get('source_mode') != 'REAL_LIVE'
             or record.get('production_mode') is not True
             or record.get('quality_valid') is not True
             or record.get('recipe_approval_status') != 'APPROVED'
@@ -102,23 +115,27 @@ def encode_production_record(record, sequence, epoch, lease):
     executor_class = record.get('executor_class_code')
     if executor_class not in (1, 2, 3, 4):
         raise ValueError('Executor v3 class must be 1..4')
+    if static and executor_class != 2:
+        raise ValueError('Static taught-point commissioning is Class 2 only')
     words = [0] * 64
     words[:4] = [MAGIC, VERSION, 2, 2]
     put32(words, 4, sequence); put32(words, 6, epoch); put32(words, 8, lease)
     words[10] = executor_class
-    words[11] = 1
-    reason = record.get('reason_code', 0)
+    words[11] = 0 if static else 1
+    reason = record.get('reason_code', 1105 if static else 0)
     if type(reason) is not int or not 0 <= reason <= 65535:
         raise ValueError('reason_code requires uint16')
     words[12] = reason
     encoder = record.get('encoder_at_capture')
-    if executor_class != 1 and type(encoder) is not int:
+    if not static and executor_class != 1 and type(encoder) is not int:
         raise ValueError('Pick class requires encoder-at-capture')
     words[13] = int(encoder is not None)
     if encoder is not None:
         words[14:16] = _signed32_words(encoder)
-    for offset, key in ((16, 'vision_session_id'), (24, 'tracking_generation'),
-                        (32, 'object_uid')):
+    identity_keys = (('commissioning_session_id', 'commissioning_generation',
+                      'commissioning_job_uid') if static else
+                     ('vision_session_id', 'tracking_generation', 'object_uid'))
+    for offset, key in zip((16, 24, 32), identity_keys):
         try:
             words[offset:offset+8] = struct.unpack('<8H', UUID(record[key]).bytes)
         except (KeyError, ValueError, TypeError, AttributeError):
@@ -139,8 +156,8 @@ def encode_production_record(record, sequence, epoch, lease):
     words[49] = flags
     for offset, key, required in ((50, 'board_x_micrometre', False),
                                   (52, 'board_y_micrometre', False),
-                                  (54, 'machine_x_micrometre', executor_class != 1),
-                                  (56, 'machine_y_micrometre', executor_class != 1)):
+                                  (54, 'machine_x_micrometre', not static and executor_class != 1),
+                                  (56, 'machine_y_micrometre', not static and executor_class != 1)):
         value = record.get(key)
         if required and value is None:
             raise ValueError('Pick class requires MACHINE X/Y wire coordinates')

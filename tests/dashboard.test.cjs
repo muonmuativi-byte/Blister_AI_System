@@ -50,6 +50,13 @@ function harness(initial={}) {
   if(url==='/vision/observation')return h.pendingVision ? await h.pendingVision : response(200,h.vision ?? {type:'vision_observation_v0',backend_epoch:'offline-epoch',revision:0,as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:5,observation:null});
   if(url==='/integration/status')return response(200,h.integration ?? {type:'phase09e_observability',as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',age_seconds:null,stale_after_seconds:3,integration:null,reason:'INTEGRATION_NOT_STARTED'});
   if(url==='/mailbox-test/status')return response(200,h.mailbox ?? {type:'mailbox_v2_test',as_of:'2026-09-10T09:00:00Z',status:'NO_DATA',transaction:null});
+  if(url==='/production-control/status')return response(200,h.productionControl ?? {authority_capable:false,recovery_state:'NOT_ATTEMPTED',recovery_retry_prohibited:false,reason:'LAUNCHER_NOT_LOCAL_WRITE_CAPABLE'});
+  if(url==='/production-control/recover-boot-hold')return h.recoveryResponse ?? response(200,{status:{state:'RECOVERY_UNCERTAIN_READBACK'}});
+  if(url==='/production-control/epoch-bootstrap-resume')return h.bootstrapResponse ?? response(200,{status:{state:'EPOCH_BOOTSTRAP_UNCERTAIN_READBACK'}});
+  if(url==='/production-control/static-authorize')return h.staticAuthorizeResponse ?? response(200,{authority_capable:true,epoch_bootstrap_state:'COMMITTED',grant:{authority_kind:'STATIC_COMMISSIONING',job_id:'static-1',revoked:false,consumed:false}});
+  if(url==='/production-control/static-cancel')return h.staticCancelResponse ?? response(200,{status:{state:'STATE125_CLOSURE_COMMITTED'},physical_done:'NOT_CLAIMED'});
+  if(url==='/production-control/static-reconcile-rejected')return h.rejectedRecoveryResponse ?? response(200,{status:{state:'REJECTED_BY_PLC_RECEIVER'}});
+  if(url==='/production-control/static-resume-rejected-withdrawal')return h.rejectedResumeResponse ?? response(200,{status:{state:'REJECTED_BY_PLC_RECEIVER'}});
   if(url==='/snapshot')return h.pendingSnapshot ? await h.pendingSnapshot : response(200,h.data);
   if(url.startsWith('/snapshot?'))return h.pendingScoped ? await h.pendingScoped : response(200,h.scoped ?? {...h.data,product_scope:{collection_run_id:'collection-1',machine_run_id:'machine-1'}});
   if(url.startsWith('/machine-runs'))return response(200,h.runs ?? [{id:'machine-1',collection_run_id:'collection-1',status:'ACTIVE'}]);
@@ -782,6 +789,122 @@ test('Preview early timer wakeup rearms instead of permanently stopping the fetc
  h.state.now+=rearmed.delay;rearmed.active=false;rearmed.fn();await settle();
  assert.equal(h.state.calls.filter(x=>x.url==='/vision/preview').length,requests+1);
  assert.ok(scheduledPreview(h));
+});
+test('Recovery click is single-shot and UNCERTAIN survives the status refresh',async()=>{
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',recovery_state:'NOT_ATTEMPTED',recovery_retry_prohibited:false,reason:'READY'}});await settle();
+ h.e['prod-auth-machine'].value='A001';h.e['prod-recovery-confirm'].value='RECOVER BOOT HOLD 310 EMPTY';
+ h.e['prod-legacy-attestation'].value='SEQUENCE 1 ACCEPTED TEST NO PHYSICAL DONE';
+ await Promise.all([h.c.recoverBootHold(),h.c.recoverBootHold()]);
+ assert.equal(h.state.calls.filter(c=>c.url==='/production-control/recover-boot-hold').length,1);
+ assert.equal(h.e['prod-auth-message'].textContent,'RECOVERY_UNCERTAIN_READBACK');
+ assert.equal(h.e['prod-recover'].disabled,true);
+});
+test('Recovery HTTP detail remains visible and retry stays locked',async()=>{
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',recovery_state:'NOT_ATTEMPTED',recovery_retry_prohibited:false,reason:'READY'},
+  recoveryResponse:{ok:false,status:409,json:async()=>({detail:'Recovery retry prohibited: PARTIAL_UNRESOLVED'})}});await settle();
+ await h.c.recoverBootHold();
+ assert.equal(h.e['prod-auth-message'].textContent,'Recovery retry prohibited: PARTIAL_UNRESOLVED');
+ assert.equal(h.e['prod-recover'].disabled,true);
+});
+test('Epoch bootstrap resume is enabled only for partial state and remains one-shot when uncertain',async()=>{
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',
+  recovery_state:'PARTIAL_UNRESOLVED',recovery_retry_prohibited:true,epoch_bootstrap_state:'NOT_ATTEMPTED',reason:'READY'}});await settle();
+ h.e['prod-auth-machine'].value='A001';h.e['prod-bootstrap-confirm'].value='RESUME EPOCH BOOTSTRAP ONCE';
+ assert.equal(h.e['prod-bootstrap'].disabled,false);
+ await Promise.all([h.c.resumeEpochBootstrap(),h.c.resumeEpochBootstrap()]);
+ assert.equal(h.state.calls.filter(c=>c.url==='/production-control/epoch-bootstrap-resume').length,1);
+ assert.equal(h.e['prod-auth-message'].textContent,'EPOCH_BOOTSTRAP_UNCERTAIN_READBACK');
+ assert.equal(h.e['prod-bootstrap'].disabled,true);
+});
+test('Cold restart stale committed Epoch enables resume but not static authorization',async()=>{
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',
+  recovery_state:'PARTIAL_UNRESOLVED',recovery_retry_prohibited:true,epoch_bootstrap_state:'COMMITTED',
+  epoch_bootstrap_resume_candidate:true,epoch_bootstrap_live_verified:false,
+  reason:'EPOCH_BOOTSTRAP_AUDIT_COMMITTED_READBACK_REQUIRED'}});await settle();
+ assert.equal(h.e['prod-bootstrap'].disabled,false);
+ assert.equal(h.e['prod-static-authorize'].disabled,true);
+});
+test('Epoch bootstrap structured backend error displays its real message and remains one-shot',async()=>{
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',
+  recovery_state:'PARTIAL_UNRESOLVED',recovery_retry_prohibited:true,epoch_bootstrap_state:'NOT_ATTEMPTED',reason:'READY'},
+  bootstrapResponse:{ok:false,status:503,json:async()=>({detail:{code:'EPOCH_BOOTSTRAP_PREFLIGHT_READ_FAILED',
+    message:'Live Mailbox read is outside exact RevD allowlist',plc_write_attempted:false,automatic_retry:false}})}});await settle();
+ h.e['prod-auth-machine'].value='A001';h.e['prod-bootstrap-confirm'].value='RESUME EPOCH BOOTSTRAP ONCE';
+ await h.c.resumeEpochBootstrap();
+ assert.equal(h.e['prod-auth-message'].textContent,'Live Mailbox read is outside exact RevD allowlist');
+ assert.equal(h.state.calls.filter(c=>c.url==='/production-control/epoch-bootstrap-resume').length,1);
+ assert.equal(h.e['prod-bootstrap'].disabled,true);
+});
+test('Static authorization sends explicit commissioning attestations without production approval',async()=>{
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',
+  epoch_bootstrap_state:'COMMITTED',epoch_bootstrap_live_verified:true,reason:'READY'}});await settle();
+ h.e['prod-auth-machine'].value='A001';h.e['prod-static-confirm'].value='AUTHORIZE ONE STATIC MOTION JOB';
+ h.e['prod-physical-confirm'].value='NO BLISTER UNDER TOOL AND AREA CLEAR';
+ h.e['prod-static-qd75'].value='QD75 NATIVE INTERFACE APPROVED';
+ h.e['prod-static-safety'].value='AUTO SAFETY HANDSHAKE APPROVED';
+ h.e['prod-static-route'].value='STATIC CLASS 2 DATA 5 6 5 APPROVED';
+ await h.c.authorizeStaticCommissioning();
+ const call=h.state.calls.find(c=>c.url==='/production-control/static-authorize');
+ const body=JSON.parse(call.options.body);
+ assert.equal(body.qd75_confirmation,'QD75 NATIVE INTERFACE APPROVED');
+ assert.equal(body.safety_confirmation,'AUTO SAFETY HANDSHAKE APPROVED');
+ assert.equal(body.static_route_confirmation,'STATIC CLASS 2 DATA 5 6 5 APPROVED');
+ assert.equal('recipe_approved' in body,false);
+});
+test('Expired grant exposes one-shot State125 closure with explicit Job identity',async()=>{
+ const job='a01bd759-6fff-4a1b-8929-6c91242e08c2';
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,
+  launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',grant:null,
+  static_terminal_closure:{state:'AVAILABLE',available:true,job_id:job,sequence:3,
+   expired:true,cross_launcher:true,historical_launcher_session_id:'old-launcher',
+   current_launcher_session_id:'current-launcher'},
+  reason:'STATIC_STATE125_CLOSURE_REQUIRED'}});await settle();
+ assert.equal(h.e['prod-auth-grant'].textContent,'NONE');
+ assert.equal(h.e['prod-static-cancel'].disabled,false);
+ assert.equal(h.e['prod-static-cancel-job'].value,job);
+ h.e['prod-auth-machine'].value='A001';
+ h.e['prod-static-action'].value='CANCEL MOTION ONLY HOLD AS NOT DONE';
+ await Promise.all([h.c.cancelStaticCommissioning(),h.c.cancelStaticCommissioning()]);
+ const calls=h.state.calls.filter(c=>c.url==='/production-control/static-cancel');
+ assert.equal(calls.length,1);
+ assert.deepEqual(JSON.parse(calls[0].options.body),{machine_id:'A001',job_id:job,
+  confirmation:'CANCEL MOTION ONLY HOLD AS NOT DONE'});
+ assert.equal(h.e['prod-static-cancel'].disabled,true);
+ assert.equal(h.e['prod-auth-message'].textContent,'STATE125_CLOSURE_COMMITTED');
+});
+test('Cross-session rejected recovery stays visible without grant and is one-shot',async()=>{
+ const job='ae3380e8-7083-42f3-a0cc-0324acc7a6f9';
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,
+  launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',grant:null,
+  rejected_static_recovery:{state:'AVAILABLE',available:true,job_id:job,sequence:2},
+  reason:'REJECTED_STATIC_RECONCILIATION_REQUIRED'}});await settle();
+ assert.equal(h.e['prod-auth-grant'].textContent,'NONE');
+ assert.match(h.e['prod-rejected-state'].textContent,/AVAILABLE/);
+ assert.equal(h.e['prod-rejected-reconcile'].disabled,false);
+ h.e['prod-auth-machine'].value='A001';h.e['prod-rejected-job'].value=job;
+ h.e['prod-rejected-confirm'].value='RECONCILE REJECTED STATIC JOB WITHOUT DONE';
+ await Promise.all([h.c.reconcileRejectedStaticCommissioning(),h.c.reconcileRejectedStaticCommissioning()]);
+ const calls=h.state.calls.filter(c=>c.url==='/production-control/static-reconcile-rejected');
+ assert.equal(calls.length,1);
+ assert.deepEqual(JSON.parse(calls[0].options.body),{machine_id:'A001',job_id:job,
+  confirmation:'RECONCILE REJECTED STATIC JOB WITHOUT DONE'});
+ assert.equal(h.e['prod-rejected-reconcile'].disabled,true);
+});
+test('Partial rejected withdrawal exposes a distinct one-shot resume action',async()=>{
+ const job='ae3380e8-7083-42f3-a0cc-0324acc7a6f9';
+ const h=harness({role:'MANAGER',productionControl:{authority_capable:true,
+  launcher_mode:'LOCAL_REAL_ONE_JOB',machine_id:'A001',grant:null,
+  rejected_static_recovery:{state:'RESUME_AVAILABLE',available:false,
+   resume_available:true,job_id:job,sequence:2},
+  reason:'REJECTED_STATIC_WITHDRAWAL_RESUME_REQUIRED'}});await settle();
+ assert.equal(h.e['prod-rejected-reconcile'].disabled,true);
+ assert.equal(h.e['prod-rejected-resume'].disabled,false);
+ h.e['prod-auth-machine'].value='A001';h.e['prod-rejected-job'].value=job;
+ h.e['prod-rejected-resume-confirm'].value='RESUME REJECTED WITHDRAWAL M1307 M1305 WITHOUT DONE';
+ await Promise.all([h.c.resumeRejectedStaticWithdrawal(),h.c.resumeRejectedStaticWithdrawal()]);
+ const calls=h.state.calls.filter(c=>c.url==='/production-control/static-resume-rejected-withdrawal');
+ assert.equal(calls.length,1);assert.equal(h.e['prod-rejected-resume'].disabled,true);
+ assert.equal(JSON.parse(calls[0].options.body).job_id,job);
 });
 
 function integrationEnvelope(status='FRESH') {

@@ -1,0 +1,12 @@
+{
+  "demo_sample": true,
+  "camera_id": "basler_1",
+  "frame_id": "DEMO_FRAME_001",
+  "detections": [
+    {
+      "class_name": "OK",
+      "confidence": 0.95,
+      "bbox_xyxy": [100, 110, 240, 220]
+    }
+  ]
+}

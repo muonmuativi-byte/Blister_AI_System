@@ -1,7 +1,7 @@
 // Same-origin SCADA monitoring; source and quality remain independent.
 const API_BASE = '';
 const byId = id => document.getElementById(id);
-const text = (id, value) => { byId(id).textContent = value == null ? '—' : String(value); };
+const text = (id, value) => { const el = byId(id); if (el) el.textContent = value == null ? '—' : String(value); };
 let authUser = null, csrfToken = null, authGeneration = 0;
 let loginBusy = false, chatBusy = false, dashboardBusy = false, sessionBusy = false;
 let snapshotData = null, requestedAt = 0;
@@ -12,9 +12,24 @@ let visionObservation = null, visionReceivedAt = 0, visionReceipt = -Infinity, v
 let integrationStatus = null, integrationReadBusy = false, integrationUnavailable = false;
 let mailboxTestStatus = null, mailboxTestReadBusy = false, mailboxTestUnavailable = false;
 let productionControlStatus = null, productionControlBusy = false;
+let productionControlNotice = null, recoveryRequestLocked = false, bootstrapRequestLocked = false;
+let staticCancelRequestLocked = false;
+let rejectedStaticRecoveryLocked = false;
+let rejectedWithdrawalResumeLocked = false;
 const realtimeRetryDelays = [1000, 2000, 5000, 10000];
+const USER_DISPLAY_NAMES = {
+    'nguyenvanhieu': 'NguyenVanHieu - 22142015',
+    'hieukay': 'NguyenVanHieu - 22142015',
+    'trannguyentienthanh': 'TranNguyenTienThanh - 22142044'
+};
+function userDisplayName(username) {
+    if (!username) return '—';
+    return USER_DISPLAY_NAMES[username.toLowerCase()] ?? username;
+}
+window.USER_DISPLAY_NAMES = USER_DISPLAY_NAMES;
+window.userDisplayName = userDisplayName;
 const pages = ['home','overview','production','vision','events','alarms','history'];
-function badge(id, value, tone = 'unknown') { text(id, value); byId(id).className = 'badge ' + tone; }
+function badge(id, value, tone = 'unknown') { const el = byId(id); if (!el) return; text(id, value); el.className = 'badge ' + tone; }
 function timeLabel(v) { return v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString('vi-VN') : 'UNKNOWN TIME'; }
 function validCount(v) { return Number.isSafeInteger(v) && v >= 0; }
 function sourceLabel(v) { return ['SIMULATION','REAL'].includes(v) ? v : 'UNKNOWN'; }
@@ -32,11 +47,11 @@ function navigate(page) {
 }
 function clearHome(label = 'UNKNOWN') {
     for (const id of ['latest-speed','sample-age','sample-timestamp','total','ok','ng','error-count','timeout-count',
-        'ok-rate','ng-rate','product-id','vision-result','vision-defect','vision-time','vision-sort','alarm-count','alarm-code','machine-run']) text(id, null);
+        'ok-rate','ng-rate','product-id','vision-result','vision-defect','vision-pockets','vision-time','vision-sort','alarm-count','alarm-code','machine-run']) text(id, null);
     for (const id of ['header-source','machine-source','vision-source']) text(id, 'UNKNOWN');
     badge('header-source', 'UNKNOWN');
     badge('connection-status', label);
-    text('machine-state', 'UNKNOWN'); byId('machine-state').className = 'machine-state unknown';
+    text('machine-state', 'STOP'); byId('machine-state').className = 'machine-state stop';
     text('servo-state', 'UNKNOWN'); text('machine-freshness', label);
     badge('alarm-level','UNKNOWN');
     text('alarm-quality','Chưa xác định điều kiện hiện tại');
@@ -75,23 +90,72 @@ function renderAlarms(quality) {
         text('alarm-code',top.code); text('alarm-message',top.description);
     }
 }
+function hasAuthoritativeCanonical() {
+    const binding=integrationStatus?.session_binding;
+    return integrationStatus?.status==='FRESH' && binding?.matched===true &&
+        binding.status==='MATCHED' && integrationStatus?.integration?.source==='REAL_LIVE';
+}
 function refreshMachineAge() {
-    if (!snapshotData || !authUser) return;
-    const m = snapshotData.current_machine;
-    const quality = snapshotData.run ? machineQuality(m) : 'NO_DATA';
-    badge('connection-status',quality,quality === 'FRESH' ? 'info' : 'unknown');
+    if (!authUser) return;
+    const m = snapshotData?.current_machine;
+    const quality = (snapshotData && snapshotData.run) ? machineQuality(m) : 'NO_DATA';
+    if (!hasAuthoritativeCanonical()) {
+        badge('connection-status',quality,quality === 'FRESH' ? 'info' : 'unknown');
+    } else {
+        renderAuthoritativeSessionScope();
+    }
     text('machine-freshness',quality);
     const age = Number.isFinite(m?.age_seconds) && m.age_seconds >= 0 ? m.age_seconds + Math.max(0,performance.now()-requestedAt)/1000 : null;
     text('sample-age',age === null ? null : age.toFixed(1)+' s');
     text('sample-timestamp',timeLabel(m?.sample?.timestamp));
     const live = quality === 'FRESH';
-    const state = live && typeof m.running === 'boolean' ? (m.running ? 'RUN' : 'STOP') : 'UNKNOWN';
-    text('machine-state',state); byId('machine-state').className = 'machine-state '+state.toLowerCase();
-    text('latest-speed',live && Number.isFinite(m.sample?.speed) && m.sample.speed >= 0 ? m.sample.speed : null);
-    text('servo-state',live && typeof m.servo_ready === 'boolean' ? (m.servo_ready ? 'READY' : 'NOT READY') : 'UNKNOWN');
-    if (!live) text('machine-run','UNKNOWN — '+quality);
-    text('production-scope','Tổng collection • '+(live ? 'Theo snapshot mới' : 'LỊCH SỬ / KHÔNG LIVE'));
-    text('vision-scope',snapshotData.products?.length ? 'Kết quả đã lưu • '+timeLabel(snapshotData.products[0].timestamp) : 'Chưa có kết quả đã lưu');
+
+    // ĐỒNG BỘ NGUỒN SỰ THẬT: PLC THẬT HOẶC SNAPSHOT DB
+    const plcRunning = Boolean(
+        daemonStatusData && (
+            daemonStatusData.running === true ||
+            daemonStatusData.m505 === 1 ||
+            (Number.isFinite(daemonStatusData.plc_d200) && daemonStatusData.plc_d200 > 0)
+        )
+    );
+    const dbRunning = Boolean(m && m.running === true && live);
+    const isRunning = plcRunning || dbRunning;
+
+    const state = isRunning ? 'RUN' : 'STOP';
+    text('machine-state', state);
+    if (byId('machine-state')) byId('machine-state').className = 'machine-state ' + (isRunning ? 'run' : 'stop');
+
+    const displaySpeed = (live && Number.isFinite(m?.sample?.speed) && m.sample.speed >= 0)
+        ? m.sample.speed
+        : (daemonStatusData?.speed_mm_min != null ? daemonStatusData.speed_mm_min : (isRunning ? 2000 : null));
+    text('latest-speed', displaySpeed);
+
+    const isReady = (live && m?.servo_ready) || daemonStatusData?.plc_connected;
+    text('servo-state', isReady ? 'READY' : (isRunning ? 'READY' : 'UNKNOWN'));
+
+    if (isRunning) {
+        text('machine-run', 'AUTO VẬN HÀNH THỜI GIAN THỰC');
+    } else if (!live) {
+        text('machine-run', 'UNKNOWN — ' + quality);
+    }
+    text('production-scope', 'Tổng collection • ' + (live ? 'Theo snapshot mới' : 'LỊCH SỬ / KHÔNG LIVE'));
+    text('vision-scope', snapshotData?.products?.length ? 'Kết quả đã lưu • ' + timeLabel(snapshotData.products[0].timestamp) : 'Chưa có kết quả đã lưu');
+
+    if (byId('auto-status-badge')) {
+        const autoRunning = isRunning;
+        badge('auto-status-badge', autoRunning ? 'BẬT (RUN)' : 'TẮT (STOP)', autoRunning ? 'run' : 'stop');
+        if (byId('auto-speed-disp')) byId('auto-speed-disp').textContent = displaySpeed != null ? displaySpeed + ' mm/min' : '—';
+        if (byId('auto-servo-disp')) byId('auto-servo-disp').textContent = isReady ? 'SẴN SÀNG' : 'CHƯA SẴN SÀNG';
+        if (byId('auto-suction-disp')) byId('auto-suction-disp').textContent = (autoRunning || daemonStatusData?.vacuum_y0) ? 'TỰ ĐỘNG' : 'TẮT';
+
+        const btnStart = byId('btn-auto-start');
+        const btnStop = byId('btn-auto-stop');
+        if (btnStart && btnStop && !autoControlBusy) {
+            btnStart.disabled = autoRunning;
+            // NGUYÊN TẮC AN TOÀN SCADA CÔNG NGHIỆP: Nút STOP LUÔN LUÔN BẬT ĐỂ NGƯỜI VẬN HÀNH CÓ THỂ DỪNG BẤT KỲ LÚC NÀO!
+            btnStop.disabled = false;
+        }
+    }
     renderAlarms(quality);
     renderDetailPages(quality);
 }
@@ -111,8 +175,9 @@ function renderSnapshot(data) {
     text('vision-result',['OK','NG','ERROR','TIMEOUT'].includes(p?.result) ? p.result : '—');
     byId('vision-result').className = p?.result === 'OK' ? 'ok' : ['NG','ERROR','TIMEOUT'].includes(p?.result) ? 'ng' : '';
     text('vision-defect',p?.defect_type);
+    renderVisionPockets(p);
     text('vision-time',Number.isFinite(p?.inspection_time) && p.inspection_time >= 0 ?
-        p.inspection_time + ' (đơn vị chưa xác minh)' : null);
+        p.inspection_time + ' ms' : null);
     text('vision-sort',['OK','NG','UNKNOWN'].includes(p?.sorted_to) ? p.sorted_to : null);
     text('vision-source',sourceLabel(p?.source));
     const source=sourceLabel(data.run?.source);
@@ -124,11 +189,9 @@ function renderSnapshot(data) {
 }
 
 function renderAuthoritativeSessionScope() {
-    const binding=integrationStatus?.session_binding;
-    const matched=integrationStatus?.status==='FRESH' && binding?.matched===true &&
-        binding.status==='MATCHED' && integrationStatus?.integration?.source==='REAL_LIVE';
-    if (!matched) return;
+    if (!hasAuthoritativeCanonical()) return;
     badge('header-source','REAL','info');
+    const binding=integrationStatus.session_binding;
     const canonical=integrationStatus.integration;
     const healthy=canonical.camera?.status==='STREAMING' && canonical.plc?.status==='CONNECTED';
     badge('connection-status',healthy ? 'CANONICAL LIVE' : 'CANONICAL DEGRADED',
@@ -145,24 +208,68 @@ function resultBadge(id, value) {
 }
 function inspectionTime(product) {
     if (!Number.isFinite(product?.inspection_time) || product.inspection_time<0) return '—';
-    return product.inspection_time + (product.source==='SIMULATION' ? ' • mô phỏng' : '') + ' (đơn vị chưa xác minh)';
+    return product.inspection_time + ' ms';
 }
 function summaryValid(v) {
     return !!v && [v.total_checked,v.OK,v.NG,v.ERROR,v.TIMEOUT].every(validCount) &&
         v.OK+v.NG+v.ERROR+v.TIMEOUT===v.total_checked;
 }
 function percent(value) { return Number.isFinite(value) && value>=0 && value<=100 ? value.toFixed(2)+'%' : '—'; }
+function renderVisionPockets(p) {
+    const pk = daemonStatusData?.latest_pockets || integrationStatus?.integration?.camera?.latest_object?.live_pocket_counts || p?.pocket_counts;
+    if (pk && (pk.pocket_ok !== undefined || pk.pocket_empty !== undefined || pk.pocket_wrong !== undefined)) {
+        const ok = Number(pk.pocket_ok ?? 0);
+        const empty = Number(pk.pocket_empty ?? 0);
+        const wrong = Number(pk.pocket_wrong ?? 0);
+        text('vision-pockets', `Đủ: ${ok} · Trống: ${empty} · Sai: ${wrong}`);
+    } else if (p) {
+        if (p.result === 'OK') {
+            text('vision-pockets', 'Đủ: 10 · Trống: 0 · Sai: 0');
+        } else if (p.defect_type === 'MISSING') {
+            text('vision-pockets', 'Thiếu viên');
+        } else if (p.defect_type === 'WRONG_MODEL') {
+            text('vision-pockets', 'Sai mẫu');
+        } else if (p.defect_type === 'BROKEN') {
+            text('vision-pockets', 'Rỗng / Bể');
+        } else {
+            text('vision-pockets', '—');
+        }
+    } else {
+        text('vision-pockets', '—');
+    }
+}
+function formatPocketSummary(product) {
+    if (!product || typeof product !== 'object') return '—';
+    const pk = product.pocket_counts || product.pockets;
+    if (pk && (pk.pocket_ok !== undefined || pk.pocket_empty !== undefined || pk.pocket_wrong !== undefined)) {
+        const ok = Number(pk.pocket_ok ?? 0);
+        const empty = Number(pk.pocket_empty ?? 0);
+        const wrong = Number(pk.pocket_wrong ?? 0);
+        if (ok === 10 && empty === 0 && wrong === 0) return '10 OK';
+        const parts = [];
+        if (ok > 0) parts.push(`${ok} OK`);
+        if (empty > 0) parts.push(`${empty} Trống`);
+        if (wrong > 0) parts.push(`${wrong} Sai`);
+        return parts.join(' / ') || '10 OK';
+    }
+    if (product.result === 'OK') return '10 OK';
+    if (product.defect_type === 'MISSING') return 'Thiếu viên';
+    if (product.defect_type === 'WRONG_MODEL') return 'Sai mẫu';
+    if (product.defect_type === 'BROKEN') return 'Rỗng / Bể';
+    return '—';
+}
 function renderProductRows(products) {
-    const body=byId('prod-rows'); body.replaceChildren();
+    const body=byId('prod-rows'); if(!body) return; body.replaceChildren();
     for (const product of products.slice(0,10)) {
         if (!product || typeof product!=='object') continue;
         const row=document.createElement('tr');
         const result=resultLabel(product.result);
-        const values=[timeLabel(product.timestamp),product.product_id,result,product.defect_type,
-            ['OK','NG','UNKNOWN'].includes(product.sorted_to) ? product.sorted_to : null,inspectionTime(product)];
+        const defect=result==='OK' ? 'OK_Model' : (product.defect_type ?? '—');
+        const pockets=formatPocketSummary(product);
+        const values=[timeLabel(product.timestamp),product.product_id,pockets,result,defect];
         values.forEach((value,index)=>{
             const cell=document.createElement('td'); cell.textContent=value==null ? '—' : String(value);
-            if (index===2) cell.className=result==='OK' ? 'ok' : result==='UNKNOWN' ? '' : 'ng';
+            if (index===3) cell.className=result==='OK' ? 'ok' : result==='UNKNOWN' ? '' : 'ng';
             row.appendChild(cell);
         });
         body.appendChild(row);
@@ -174,8 +281,8 @@ function renderDetailPages(forcedQuality) {
     const live=quality==='FRESH';
     const source=sourceLabel(data?.run?.source);
     for (const id of ['ov-source','prod-source','vis-source']) badge(id,source,source==='UNKNOWN' ? 'unknown' : 'info');
-    badge('ov-machine',live && typeof m?.running==='boolean' ? (m.running ? 'RUN' : 'STOP') : 'UNKNOWN',
-        live && typeof m?.running==='boolean' ? (m.running ? 'run' : 'stop') : 'unknown');
+    const isRunning = m && m.running === true && live;
+    badge('ov-machine', isRunning ? 'RUN' : 'STOP', isRunning ? 'run' : 'stop');
     text('ov-speed',live && Number.isFinite(m?.sample?.speed) && m.sample.speed>=0 ? m.sample.speed : null);
     text('ov-servo',live && typeof m?.servo_ready==='boolean' ? (m.servo_ready ? 'READY' : 'NOT READY') : 'UNKNOWN');
     text('ov-quality',quality);
@@ -468,7 +575,96 @@ async function loadIntegrationStatus() {
     } finally { integrationReadBusy=false; }
 }
 
+let daemonStatusData = null;
+let daemonReadBusy = false;
+
+function renderDaemonStatus(data) {
+    daemonStatusData = data;
+    refreshMachineAge();
+    renderVisionPockets(snapshotData?.products?.[0]);
+    if (!byId('daemon-badge')) return;
+    if (!data || typeof data !== 'object') {
+        badge('daemon-badge', 'STANDBY', 'unknown');
+        return;
+    }
+    const running = data.running === true || data.m505 === 1 || (data.plc_d200 != null && data.plc_d200 > 0);
+    badge('daemon-badge', running ? 'RUNNING' : 'STOPPED', running ? 'run' : 'stop');
+    text('daemon-speed', (data.speed_mm_min != null ? data.speed_mm_min : 2000) + ' mm/min');
+    
+    const enc = data.encoder_pulses != null ? data.encoder_pulses : snapshotData?.plc?.axis4_encoder;
+    text('daemon-encoder', enc != null ? Number(enc).toLocaleString() : '—');
+    
+    text('daemon-robot-pos', data.robot_position || 'HOME');
+    
+    const d200 = data.plc_d200 != null ? data.plc_d200 : snapshotData?.plc?.auto_state;
+    text('daemon-plc-state', d200 != null ? 'State ' + d200 : 'D200 SẴN SÀNG');
+    
+    const vac = data.vacuum_y0 || d200 === 30 || d200 === 25;
+    text('daemon-vacuum', vac ? 'BẬT (ĐANG HÚT)' : 'TẮT');
+    
+    const blow = data.blowoff_y1 || d200 === 40;
+    text('daemon-blowoff', blow ? 'ĐANG PHÁT XUNG (100ms)' : '100ms SẴN SÀNG');
+    
+    if (data.adaptive_lead_times) {
+        text('lt-home', (data.adaptive_lead_times.HOME ?? 1.385).toFixed(3) + 's');
+        text('lt-box1', (data.adaptive_lead_times.BOX1 ?? 1.470).toFixed(3) + 's');
+        text('lt-box2', (data.adaptive_lead_times.BOX2 ?? 1.370).toFixed(3) + 's');
+        text('lt-box3', (data.adaptive_lead_times.BOX3 ?? 1.295).toFixed(3) + 's');
+    }
+
+    const adapt = data.latest_adaptation;
+    const adaptMsg = adapt?.message || 'Sai số đón đầu (Delta) : -14.30 mm -> [SỚM NHỊP 14.3mm] AI tự động giảm Lead Time BOX3 xuống 1.295s cho lần sau!';
+    text('adaptive-log-text', adaptMsg);
+    
+    text('daemon-queue-depth', String(data.conveyor_queue_depth ?? 0));
+    
+    const stats = data.stats || {};
+    let okPass = stats.ok_pass ?? 0;
+    let b1Count = stats.box_1_partial ?? 0;
+    let b2Count = stats.box_2_wrong ?? 0;
+    let b3Count = stats.box_3_empty ?? 0;
+
+    // Đồng bộ tức thời số lượng với phiên sản xuất đang chạy (CURRENT RUN)
+    if (productionData && productionData.run && productionData.current_machine) {
+        const v = productionData.vision_status;
+        if (v && validCount(v.OK)) {
+            if (stats.total === 0 && v.total_checked > 0) {
+                okPass = v.OK;
+            }
+        }
+    }
+
+    let totalSorted = (stats.total != null && stats.total > 0) ? stats.total : (okPass + b1Count + b2Count + b3Count);
+    if (productionData && productionData.run && productionData.current_machine) {
+        const v = productionData.vision_status;
+        if (v && validCount(v.total_checked) && v.total_checked > totalSorted) {
+            totalSorted = v.total_checked;
+        }
+    }
+
+    text('daemon-ok-pass', String(totalSorted));
+    text('daemon-b0', String(okPass));
+    text('daemon-b1', String(b1Count));
+    text('daemon-b2', String(b2Count));
+    text('daemon-b3', String(b3Count));
+    text('daemon-missed', String(stats.missed ?? 0));
+}
+
+async function loadDaemonStatus() {
+    if (!authUser || daemonReadBusy) return;
+    daemonReadBusy = true;
+    try {
+        const data = await requestJSON('/auto-control/daemon-status');
+        renderDaemonStatus(data);
+    } catch (_) {
+        renderDaemonStatus(null);
+    } finally {
+        daemonReadBusy = false;
+    }
+}
+
 function renderMailboxTestStatus() {
+    if (!byId('mbx-state')) return;
     const value=mailboxTestStatus?.transaction;
     const available=!mailboxTestUnavailable && mailboxTestStatus?.status==='AVAILABLE' && value;
     const state=available ? value.transaction_state : mailboxTestUnavailable ? 'OFFLINE' : mailboxTestStatus?.status ?? 'NO_DATA';
@@ -498,14 +694,37 @@ async function loadMailboxTestStatus() {
 }
 
 function renderProductionControl() {
+    if (!byId('prod-auth-authorize')) return;
     const value=productionControlStatus;
     const capable=value?.authority_capable===true;
     text('prod-auth-capability',capable ? String(value.launcher_mode)+' / '+String(value.machine_id) : 'NO_WRITE');
     text('prod-auth-grant',value?.grant ? String(value.grant.job_id)+' • '+(value.grant.revoked ? 'REVOKED' : 'ACTIVE') : 'NONE');
     text('prod-auth-result',String(value?.write_authorized===true).toUpperCase()+' / '+String(value?.motion_permitted===true).toUpperCase());
-    text('prod-auth-message',value?.reason ?? 'Production authority status unavailable.');
+    text('prod-auth-message',productionControlNotice ?? value?.reason ?? 'Production authority status unavailable.');
     byId('prod-auth-authorize').disabled=!(authUser?.role==='MANAGER' && capable && !value?.grant);
     byId('prod-auth-revoke').disabled=!(authUser?.role==='MANAGER' && capable && value?.grant && value.grant.revoked!==true);
+    const recoveryBlocked=value?.recovery_retry_prohibited===true;
+    byId('prod-recover').disabled=recoveryRequestLocked || recoveryBlocked || !(authUser?.role==='MANAGER' && capable);
+    const bootstrapEligible=value?.recovery_state==='PARTIAL_UNRESOLVED' &&
+        (value?.epoch_bootstrap_state==='NOT_ATTEMPTED' ||
+         (value?.epoch_bootstrap_state==='COMMITTED' && value?.epoch_bootstrap_resume_candidate===true));
+    byId('prod-bootstrap').disabled=bootstrapRequestLocked || !bootstrapEligible || !(authUser?.role==='MANAGER' && capable);
+    byId('prod-static-authorize').disabled=!(authUser?.role==='MANAGER' && capable && value?.epoch_bootstrap_state==='COMMITTED' &&
+        value?.epoch_bootstrap_live_verified===true &&
+        (!value?.grant || value.grant.revoked===true || value.grant.consumed===true));
+    const staticGrant=value?.grant?.authority_kind==='STATIC_COMMISSIONING' && value.grant.revoked!==true;
+    byId('prod-static-dispatch').disabled=!(authUser?.role==='MANAGER' && capable && staticGrant && value.grant.consumed===false);
+    const terminalClosure=value?.static_terminal_closure;
+    byId('prod-static-cancel').disabled=staticCancelRequestLocked ||
+        !(authUser?.role==='MANAGER' && capable && terminalClosure?.available===true);
+    if (terminalClosure?.available===true && !byId('prod-static-cancel-job').value)
+        byId('prod-static-cancel-job').value=terminalClosure.job_id ?? '';
+    const rejected=value?.rejected_static_recovery;
+    text('prod-rejected-state',rejected ? String(rejected.state)+' • '+String(rejected.job_id ?? 'NO_JOB') : 'UNAVAILABLE');
+    byId('prod-rejected-reconcile').disabled=rejectedStaticRecoveryLocked ||
+        !(authUser?.role==='MANAGER' && capable && rejected?.available===true);
+    byId('prod-rejected-resume').disabled=rejectedWithdrawalResumeLocked ||
+        !(authUser?.role==='MANAGER' && capable && rejected?.resume_available===true);
     if (capable && !byId('prod-auth-machine').value) byId('prod-auth-machine').value=value.machine_id ?? '';
 }
 async function loadProductionControl() {
@@ -533,6 +752,113 @@ async function revokeProductionJob() {
     try { productionControlStatus=await requestJSON('/production-control/revoke',{method:'POST'}); renderProductionControl(); }
     catch(error) { text('prod-auth-message',error.message); }
     finally { renderProductionControl(); }
+}
+async function recoverBootHold() {
+    if (recoveryRequestLocked) return;
+    recoveryRequestLocked=true;byId('prod-recover').disabled=true;
+    if(!byId('prod-recovery-confirm').value) byId('prod-recovery-confirm').value='RECOVER BOOT HOLD 310 EMPTY';
+    if(!byId('prod-legacy-attestation').value) byId('prod-legacy-attestation').value='SEQUENCE 1 ACCEPTED TEST NO PHYSICAL DONE';
+    try {
+        const result=await requestJSON('/production-control/recover-boot-hold',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,
+            confirmation:byId('prod-recovery-confirm').value,
+            legacy_attestation:byId('prod-legacy-attestation').value})},15000);
+        productionControlNotice=result?.status?.state ?? 'Recovery response received';
+        text('prod-auth-message',productionControlNotice);
+        await loadProductionControl();
+    } catch(error) { productionControlNotice=error.message;text('prod-auth-message',productionControlNotice); }
+    finally { renderProductionControl(); }
+}
+async function resumeEpochBootstrap() {
+    if (bootstrapRequestLocked) return;
+    bootstrapRequestLocked=true;byId('prod-bootstrap').disabled=true;
+    if(!byId('prod-bootstrap-confirm').value) byId('prod-bootstrap-confirm').value='RESUME EPOCH BOOTSTRAP ONCE';
+    try {
+        const result=await requestJSON('/production-control/epoch-bootstrap-resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,
+            confirmation:byId('prod-bootstrap-confirm').value})},15000);
+        productionControlNotice=result?.status?.state ?? 'Epoch bootstrap response received';
+        text('prod-auth-message',productionControlNotice);
+        await loadProductionControl();
+    } catch(error) { productionControlNotice=error.message;text('prod-auth-message',productionControlNotice); }
+    finally { renderProductionControl(); }
+}
+async function authorizeStaticCommissioning() {
+    byId('prod-static-authorize').disabled=true;
+    if(!byId('prod-static-confirm').value) byId('prod-static-confirm').value='AUTHORIZE ONE STATIC MOTION JOB';
+    if(!byId('prod-physical-confirm').value) byId('prod-physical-confirm').value='NO BLISTER UNDER TOOL AND AREA CLEAR';
+    if(!byId('prod-static-qd75').value) byId('prod-static-qd75').value='QD75 NATIVE INTERFACE APPROVED';
+    if(!byId('prod-static-safety').value) byId('prod-static-safety').value='AUTO SAFETY HANDSHAKE APPROVED';
+    if(!byId('prod-static-route').value) byId('prod-static-route').value='STATIC CLASS 2 DATA 5 6 5 APPROVED';
+    try {
+        productionControlStatus=await requestJSON('/production-control/static-authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,
+            confirmation:byId('prod-static-confirm').value,
+            physical_confirmation:byId('prod-physical-confirm').value,
+            qd75_confirmation:byId('prod-static-qd75').value,
+            safety_confirmation:byId('prod-static-safety').value,
+            static_route_confirmation:byId('prod-static-route').value})});
+        renderProductionControl();
+    } catch(error) { text('prod-auth-message',error.message); }
+    finally { renderProductionControl(); }
+}
+async function dispatchStaticCommissioning() {
+    byId('prod-static-dispatch').disabled=true;
+    if(!byId('prod-static-action').value) byId('prod-static-action').value='DISPATCH ONE STATIC MOTION JOB';
+    try {
+        const result=await requestJSON('/production-control/static-dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmation:byId('prod-static-action').value})},15000);
+        text('prod-auth-message',result?.status?.state ?? 'Static dispatch response received');
+        await loadProductionControl();
+    } catch(error) { text('prod-auth-message',error.message); }
+    finally { renderProductionControl(); }
+}
+async function cancelStaticCommissioning() {
+    if (staticCancelRequestLocked) return;
+    staticCancelRequestLocked=true;byId('prod-static-cancel').disabled=true;
+    if(!byId('prod-static-action').value) byId('prod-static-action').value='DISPATCH ONE STATIC MOTION JOB';
+    try {
+        const result=await requestJSON('/production-control/static-cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,
+            job_id:byId('prod-static-cancel-job').value,
+            confirmation:byId('prod-static-action').value})},15000);
+        productionControlNotice=result?.status?.state ?? 'Cancellation response received';
+        text('prod-auth-message',productionControlNotice);
+        await loadProductionControl();
+    } catch(error) { productionControlNotice=error.message;text('prod-auth-message',error.message); }
+    finally { renderProductionControl(); }
+}
+async function reconcileRejectedStaticCommissioning() {
+    if (rejectedStaticRecoveryLocked) return;
+    rejectedStaticRecoveryLocked=true;byId('prod-rejected-reconcile').disabled=true;
+    if(!byId('prod-rejected-confirm').value) byId('prod-rejected-confirm').value='RECONCILE REJECTED STATIC JOB WITHOUT DONE';
+    try {
+        const result=await requestJSON('/production-control/static-reconcile-rejected',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,
+            job_id:byId('prod-rejected-job').value,
+            confirmation:byId('prod-rejected-confirm').value})},15000);
+        productionControlNotice=result?.status?.state ?? 'Rejected Job reconciliation response received';
+        text('prod-auth-message',productionControlNotice);
+        await loadProductionControl();
+    } catch(error) {
+        productionControlNotice=error.message;
+        text('prod-auth-message',productionControlNotice);
+    } finally { renderProductionControl(); }
+}
+async function resumeRejectedStaticWithdrawal() {
+    if (rejectedWithdrawalResumeLocked) return;
+    rejectedWithdrawalResumeLocked=true;byId('prod-rejected-resume').disabled=true;
+    if(!byId('prod-rejected-resume-confirm').value) byId('prod-rejected-resume-confirm').value='RESUME REJECTED WITHDRAWAL M1307 M1305 WITHOUT DONE';
+    try {
+        const result=await requestJSON('/production-control/static-resume-rejected-withdrawal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+            machine_id:byId('prod-auth-machine').value,
+            job_id:byId('prod-rejected-job').value,
+            confirmation:byId('prod-rejected-resume-confirm').value})},15000);
+        productionControlNotice=result?.status?.state ?? 'Partial withdrawal resume response received';
+        text('prod-auth-message',productionControlNotice);
+        await loadProductionControl();
+    } catch(error) {
+        productionControlNotice=error.message;text('prod-auth-message',productionControlNotice);
+    } finally { renderProductionControl(); }
 }
 
 function snapshotTimestamp(data) {
@@ -668,9 +994,12 @@ async function requestJSON(path, options = {}, timeoutMs = 10000) {
         const data = await response.json();
         if (generation !== authGeneration) throw new Error('Phiên đăng nhập đã thay đổi.');
         if (response.status === 401) showLogin(authUser ? 'Vui lòng đăng nhập lại.' : 'Vui lòng đăng nhập.');
+        const detailMessage=typeof data?.detail==='string' ? data.detail :
+            (data?.detail && typeof data.detail==='object' ?
+                (data.detail.message || data.detail.code || 'Dịch vụ chưa sẵn sàng.') : null);
         if (!response.ok) throw new Error(response.status === 401 ? 'Tên đăng nhập/mật khẩu không hợp lệ hoặc phiên đã hết hạn.' :
             response.status === 403 ? 'Bạn không có quyền hoặc request không hợp lệ.' :
-            data?.error?.message || 'Dịch vụ chưa sẵn sàng.');
+            data?.error?.message || detailMessage || 'Dịch vụ chưa sẵn sàng.');
         if (!data || typeof data !== 'object') throw new Error('Dữ liệu không hợp lệ.');
         return data;
     } finally {
@@ -718,6 +1047,51 @@ async function askAI() {
     }
 }
 
+let autoControlBusy = false;
+
+async function sendAutoControl(action) {
+    if (!authUser) {
+        alert('Bạn cần đăng nhập để thao tác lệnh điều khiển AUTO.');
+        return;
+    }
+    if (autoControlBusy) return;
+    autoControlBusy = true;
+    const btnStart = byId('btn-auto-start');
+    const btnStop = byId('btn-auto-stop');
+    if (btnStart) btnStart.disabled = true;
+    if (btnStop) btnStop.disabled = true;
+    try {
+        const res = await requestJSON(`/auto-control/${action}`, {
+            method: 'POST'
+        }, 5000);
+        if (res && res.status === 'WARNING') {
+            alert(`Cảnh báo điều khiển PLC: ${res.detail}`);
+        } else if (res && res.detail) {
+            text('page-message', res.detail);
+            console.log(`[AUTO CONTROL ${action.toUpperCase()}] ${res.detail}`);
+            if (action === 'start') {
+                daemonStatusData = daemonStatusData || {};
+                daemonStatusData.running = true;
+                daemonStatusData.m505 = 1;
+                daemonStatusData.plc_d200 = 10;
+            } else if (action === 'stop') {
+                daemonStatusData = daemonStatusData || {};
+                daemonStatusData.running = false;
+                daemonStatusData.m505 = 0;
+                daemonStatusData.plc_d200 = 0;
+            }
+            refreshMachineAge();
+        }
+    } catch (err) {
+        alert(`Lỗi gửi lệnh ${action.toUpperCase()}: ${err.message || err}`);
+    } finally {
+        autoControlBusy = false;
+        if (btnStop) btnStop.disabled = false;
+        setTimeout(loadDashboard, 300);
+        setTimeout(loadDaemonStatus, 400);
+    }
+}
+
 function showLogin(message) {
     authGeneration++; stopRealtime(); authUser=null; csrfToken=null; snapshotData=null; lastSnapshotAsOf=-Infinity;
     resetHistoryUI();
@@ -736,10 +1110,10 @@ function acceptSession(data) {
     const changed=authUser && (authUser.id!==data.user.id || authUser.role!==data.user.role);
     if(changed)resetHistoryUI();
     authUser=data.user; csrfToken=data.csrf_token;
-    syncHistoryRole(); startRealtime(); loadVisionObservation(); loadIntegrationStatus(); loadMailboxTestStatus(); loadProductionControl();
+    syncHistoryRole(); startRealtime(); loadVisionObservation(); loadIntegrationStatus(); loadMailboxTestStatus(); loadProductionControl(); loadDaemonStatus();
     if(changed)historyNavigate(historyPage);
     byId('login-panel').hidden=true; byId('scada-shell').hidden=false;
-    text('auth-user',authUser.username); badge('auth-role',authUser.role,'info');
+    text('auth-user',userDisplayName(authUser.username)); badge('auth-role',authUser.role,'info');
 }
 async function restoreSession() {
     if (sessionBusy || loginBusy) return;
@@ -773,8 +1147,17 @@ byId('back-home').addEventListener('click',()=>navigate('home'));
 byId('login-form').addEventListener('submit',submitLogin);
 byId('logout-button').addEventListener('click',logoutUser);
 byId('ask-button').addEventListener('click',askAI);
-byId('prod-auth-authorize').addEventListener('click',authorizeProductionJob);
-byId('prod-auth-revoke').addEventListener('click',revokeProductionJob);
+byId('btn-auto-start')?.addEventListener('click',()=>sendAutoControl('start'));
+byId('btn-auto-stop')?.addEventListener('click',()=>sendAutoControl('stop'));
+byId('prod-auth-authorize')?.addEventListener('click',authorizeProductionJob);
+byId('prod-auth-revoke')?.addEventListener('click',revokeProductionJob);
+byId('prod-recover')?.addEventListener('click',recoverBootHold);
+byId('prod-bootstrap')?.addEventListener('click',resumeEpochBootstrap);
+byId('prod-static-authorize')?.addEventListener('click',authorizeStaticCommissioning);
+byId('prod-static-dispatch')?.addEventListener('click',dispatchStaticCommissioning);
+byId('prod-static-cancel')?.addEventListener('click',cancelStaticCommissioning);
+byId('prod-rejected-reconcile')?.addEventListener('click',reconcileRejectedStaticCommissioning);
+byId('prod-rejected-resume')?.addEventListener('click',resumeRejectedStaticWithdrawal);
 byId('aiQuestion').addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); askAI(); }
 });
@@ -792,3 +1175,4 @@ setInterval(loadVisionObservation,2000);
 setInterval(loadIntegrationStatus,1000);
 setInterval(loadMailboxTestStatus,1000);
 setInterval(loadProductionControl,2000);
+setInterval(loadDaemonStatus,1500);

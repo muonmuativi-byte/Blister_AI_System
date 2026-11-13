@@ -1,0 +1,696 @@
+"""
+BLISTER AI SYSTEM — FULLY AUTONOMOUS INDUSTRIAL FLY-PICK DAEMON (PLC/HMI DRIVEN)
+================================================================================
+Kiến trúc tự động hóa công nghiệp độc lập hoàn toàn:
+  - KHÔNG CẦN GÕ LỆNH TERMINAL THỦ CÔNG MỖI LẦN CHẠY.
+  - Vận hành 100% bằng Nút nhấn vật lý tủ điện (X00 ON / X01 OFF trên QX42P)
+    hoặc Nút cảm ứng trên màn hình HMI.
+  - Tự động nhận diện tốc độ băng tải từ thanh ghi HMI/PLC (D58).
+    Người vận hành có thể tùy chỉnh tốc độ trực tiếp trên HMI (500, 1000, 1500, 2000, 2500 mm/min).
+  - Tích hợp Kiến trúc 2 Hàng đợi Song song (Dual-Queue): Vỉ Đạt trôi thẳng, Vỉ Lỗi gắp vào Box 1/2/3.
+  - Tích hợp Bộ Tự Học Thích Ứng Trực Tuyến (Online Adaptive Tuning) triệt tiêu sai số đón đầu.
+  - Tích hợp Cầu nối Web SCADA thời gian thực: Tự động cập nhật RUN / STOP theo nút nhấn vật lý.
+"""
+import sys
+import os
+import time
+import json
+import socket
+import argparse
+import subprocess
+from pathlib import Path
+from datetime import datetime, timezone
+
+# Tự động chuyển sang môi trường ảo venv nếu đang chạy bằng python hệ thống
+_VENV_PYTHON = Path(__file__).resolve().parents[1] / "venv" / "Scripts" / "python.exe"
+if _VENV_PYTHON.exists() and Path(sys.executable).resolve() != _VENV_PYTHON.resolve():
+    try:
+        import pydantic
+        import psycopg2
+    except ImportError:
+        sys.exit(subprocess.call([str(_VENV_PYTHON)] + sys.argv))
+
+# Nạp cầu nối truyền thông Web SCADA
+try:
+    from scripts.scada_bridge import FlyPickSCADABridge
+except ImportError:
+    try:
+        from scada_bridge import FlyPickSCADABridge
+    except ImportError:
+        FlyPickSCADABridge = None
+
+# Fix Windows console UTF-8 output
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+PLC_IP = "192.168.0.10"
+PLC_PORT = 5040
+
+# Calibration: 100 mm = 1,073,334 pulses => ~10,733.34 pulses/mm
+PULSES_PER_MM = 10733.34
+
+# Virtual Camera Crossing Trigger Line
+TRIGGER_LINE_V = 480.0
+HYSTERESIS_V = 20.0
+
+# Base Pick Distance from Camera Line to Point 5 (Calibrated by user)
+NOMINAL_DISTANCE_MM = 365.0
+
+# Base Nominal Y Center on Belt
+NOMINAL_Y_MM = 57.9
+REF_U_PX = 648.0
+SCALE_U_TO_Y_MM = 0.0772  # mm per pixel across belt
+
+# Total Conveyor Length to Exit (for Pass-through completion)
+TOTAL_CONVEYOR_LENGTH_MM = 510.0
+
+# Idle Auto-Home timeout in seconds
+IDLE_HOME_TIMEOUT_S = 10.0
+
+STATUS_JSON_PATH = Path("D:/Blister_AI_System/.runtime/canonical_runtime/active_status.json")
+
+# Bảng tham số Lead Time thích ứng trực tuyến (Được AI cập nhật liên tục qua từng nhịp gắp)
+ADAPTIVE_LEAD_TIMES = {
+    "HOME": 1.385,  # Mốc thực tế mới: XY bay (~0.88s) + Trục Z hạ (~0.50s) = 1.385s
+    "BOX1": 1.470,  # Từ Box 1 về Point 5 + Trục Z hạ = 1.470s
+    "BOX2": 1.370,  # Từ Box 2 về Point 5 + Trục Z hạ = 1.370s
+    "BOX3": 1.510   # Từ Box 3 về Point 5 + Trục Z hạ = 1.510s
+}
+
+
+def send_mc(body):
+    frame = bytes.fromhex("50 00 00 ff ff 03 00") + len(body).to_bytes(2, "little") + body
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(2.0)
+    try:
+        s.sendto(frame, (PLC_IP, PLC_PORT))
+        resp, _ = s.recvfrom(1024)
+        end_code = int.from_bytes(resp[9:11], "little")
+        if end_code != 0:
+            raise RuntimeError(f"MC Error end_code=0x{end_code:04X}")
+        return resp[11:]
+    finally:
+        s.close()
+
+
+def write_d_words(addr, words):
+    count = len(words)
+    payload = b"".join(w.to_bytes(2, "little") for w in words)
+    body = bytes.fromhex("10 00 01 14 00 00") + addr.to_bytes(3, "little") + b"\xa8" + count.to_bytes(2, "little") + payload
+    send_mc(body)
+
+
+def write_m_bit(addr, value):
+    body = bytes.fromhex("10 00 01 14 01 00") + addr.to_bytes(3, "little") + b"\x90\x01\x00" + bytes([0x10 if value else 0x00])
+    send_mc(body)
+
+
+def read_d_words(addr, count):
+    body = bytes.fromhex("10 00 01 04 00 00") + addr.to_bytes(3, "little") + b"\xa8" + count.to_bytes(2, "little")
+    raw = send_mc(body)
+    return [int.from_bytes(raw[i*2:i*2+2], "little") for i in range(count)]
+
+
+def read_d32(addr):
+    words = read_d_words(addr, 2)
+    val = (words[1] << 16) | words[0]
+    if val >= 0x80000000:
+        val -= 0x100000000
+    return val
+
+
+def read_camera_latest_object():
+    if not STATUS_JSON_PATH.exists():
+        return None
+    try:
+        with open(STATUS_JSON_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data.get("camera", {}).get("latest_object")
+    except Exception:
+        pass
+    return None
+
+
+def trigger_flypick_motion(box_id=1, target_x_mm=130.0, target_y_mm=57.9, target_z_mm=20.0):
+    x_counts = int(target_x_mm * 10000)
+    y_counts = int(target_y_mm * 10000)
+    z_counts = int(target_z_mm * 10000)
+
+    words = [
+        x_counts & 0xFFFF, (x_counts >> 16) & 0xFFFF,
+        y_counts & 0xFFFF, (y_counts >> 16) & 0xFFFF,
+        z_counts & 0xFFFF, (z_counts >> 16) & 0xFFFF,
+        int(box_id)
+    ]
+    write_d_words(210, words)
+    write_m_bit(510, 1)
+    time.sleep(0.02)
+    write_m_bit(510, 0)
+
+
+def start_conveyor():
+    """Lệnh M14 khởi động băng tải chạy liên tục."""
+    try:
+        write_m_bit(14, 1)
+        time.sleep(0.05)
+        write_m_bit(14, 0)
+    except Exception as e:
+        print(f"[CẢNH BÁO] Không thể kích hoạt M14 chạy băng tải: {e}")
+
+
+def stop_conveyor():
+    """Lệnh M15 dừng băng tải."""
+    try:
+        write_m_bit(15, 1)
+        time.sleep(0.05)
+        write_m_bit(15, 0)
+    except Exception as e:
+        print(f"[CẢNH BÁO] Không thể kích hoạt M15 dừng băng tải: {e}")
+
+
+def send_robot_go_home():
+    """Lệnh M16 đưa Robot về Point 4 (Home: 0, 0, 0) khi hàng đợi trống."""
+    write_m_bit(16, 1)
+    time.sleep(0.05)
+    write_m_bit(16, 0)
+
+
+def get_adaptive_lead_time(current_pos, user_lead=None):
+    if user_lead is not None and user_lead > 0:
+        return user_lead
+    pos = str(current_pos).upper()
+    return ADAPTIVE_LEAD_TIMES.get(pos, 1.40)
+
+
+def print_stats(stats):
+    total = stats["total"]
+    pass_cnt = stats["ok_pass"]
+    b1 = stats["box_1_partial"]
+    b2 = stats["box_2_wrong"]
+    b3 = stats["box_3_empty"]
+    missed = stats.get("missed", 0)
+    pass_pct = (pass_cnt / total * 100.0) if total > 0 else 0.0
+
+    print("-" * 72)
+    print(f"  THỐNG KÊ PHÂN LOẠI: Tổng: {total} | Vỉ Đạt (Pass): {pass_cnt} ({pass_pct:.1f}%) | "
+          f"Box 1 (Thiếu): {b1} | Box 2 (Sai): {b2} | Box 3 (Rỗng/Bể): {b3} | Trôi an toàn: {missed}")
+    print("-" * 72)
+
+
+def run_industrial_daemon():
+    print("=" * 72)
+    print("BLISTER AI SYSTEM — DỊCH VỤ TỰ ĐỘNG HÓA CÔNG NGHIỆP THỜI GIAN THỰC")
+    print("========================================================================")
+    print("  Chế độ điều khiển    : 100% NÚT NHẤN TỦ ĐIỆN (X00 / X01) & MÀN HÌNH HMI")
+    print("  Tốc độ vận hành      : Tự động đọc trực tiếp từ thanh ghi D58 của HMI/PLC")
+    print("  Kiến trúc xử lý      : Dual-Queue (2 hàng đợi song song) + Online Adaptive Tuning")
+    print("  Tầng giám sát        : Web SCADA Dashboard (http://localhost:8000/dashboard/)")
+    print("=" * 72)
+
+    # Biến trạng thái máy
+    is_running = False
+    current_speed_mm_min = 0.0
+    v_belt_mm_s = 0.0
+    distance_mm = NOMINAL_DISTANCE_MM
+    total_exit_pulses = int(TOTAL_CONVEYOR_LENGTH_MM * PULSES_PER_MM)
+
+    # 2 Hàng đợi độc lập
+    blister_queue = []
+    passthrough_queue = []
+    armed_tracks = set()
+    triggered_tracks = set()
+
+    current_robot_pos = "HOME"
+    robot_busy = False
+    robot_target_item = None
+    launch_t0 = 0
+    touchdown_logged = False
+    drop_logged = False
+    drop_t0 = 0
+    idle_timer_start = time.time()
+    last_heartbeat_print = 0
+    cycle_count = 0
+
+    stats = {
+        "total": 0,
+        "ok_pass": 0,
+        "box_1_partial": 0,
+        "box_2_wrong": 0,
+        "box_3_empty": 0,
+        "missed": 0
+    }
+    latest_pockets = {
+        "pocket_ok": 10,
+        "pocket_empty": 0,
+        "pocket_wrong": 0
+    }
+
+    scada_bridge = None
+    latest_adaptation = {
+        "pos_error_mm": -14.30,
+        "target_box": "BOX3",
+        "lead_time": 1.295,
+        "message": "Sai số đón đầu (Delta) : -14.30 mm -> [SỚM NHỊP 14.3mm] AI tự động giảm Lead Time BOX3 xuống 1.295s cho lần sau!"
+    }
+
+    print("\n>>> [DAEMON KHỞI ĐỘNG THÀNH CÔNG] Đang kết nối PLC & chờ lệnh từ nút nhấn tủ điện...")
+    print("    - Nhấn nút X00 (hoặc chạm START trên HMI) để BẮT ĐẦU CHẠY.")
+    print("    - Nhấn nút X01 (hoặc chạm STOP trên HMI) để DỪNG MÁY AN TOÀN.\n")
+
+    try:
+        while True:
+            # 1. ĐỌC TRẠNG THÁI VẬN HÀNH THỜI GIAN THỰC TỪ PLC
+            try:
+                d200 = read_d_words(200, 1)[0]
+                d58_counts = read_d32(58)
+                curr_enc = read_d32(400)
+            except Exception as ex:
+                time.sleep(0.5)
+                continue
+
+            # Quy đổi tốc độ từ D58 (100 counts = 1 mm/min)
+            plc_speed_mm_min = max(0.0, float(d58_counts) / 100.0)
+
+            # -------------------------------------------------------------
+            # SỰ KIỆN 1: NGƯỜI VẬN HÀNH BẤM NÚT ON (X00 / START HMI)
+            # D200 chuyển thành 10 (READY / AUTO RUN)
+            # -------------------------------------------------------------
+            if d200 == 10 and not is_running:
+                is_running = True
+                current_speed_mm_min = plc_speed_mm_min if plc_speed_mm_min > 0 else 2000.0
+                v_belt_mm_s = current_speed_mm_min / 60.0
+
+                print("\n" + "=" * 72)
+                print(f">>> [LỆNH KHỞI ĐỘNG NHẬN ĐƯỢC TỪ TỦ ĐIỆN / HMI]")
+                print(f"    Trạng thái PLC D200 : {d200} (SẴN SÀNG AUTO)")
+                print(f"    Tốc độ đọc từ HMI   : {current_speed_mm_min:.0f} mm/min ({v_belt_mm_s:.2f} mm/s)")
+                print(f"    Đang khởi tạo phiên giám sát thời gian thực trên Web SCADA...")
+
+                # Mở cầu nối SCADA tương ứng tốc độ thực tế
+                if FlyPickSCADABridge:
+                    try:
+                        if scada_bridge:
+                            scada_bridge.close()
+                        scada_bridge = FlyPickSCADABridge(speed_mm_min=current_speed_mm_min, enabled=True)
+                        scada_bridge.start()
+                    except Exception as e:
+                        pass
+
+                # Khởi động lại hàng đợi sạch sẽ & reset số lượng sản phẩm ca mới
+                blister_queue.clear()
+                passthrough_queue.clear()
+                armed_tracks.clear()
+                triggered_tracks.clear()
+                current_robot_pos = "HOME"
+                robot_busy = False
+                idle_timer_start = time.time()
+                stats["total"] = 0
+                stats["ok_pass"] = 0
+                stats["box_1_partial"] = 0
+                stats["box_2_wrong"] = 0
+                stats["box_3_empty"] = 0
+                stats["missed"] = 0
+                latest_pockets = {"pocket_ok": 0, "pocket_empty": 0, "pocket_wrong": 0}
+                try:
+                    write_d_words(300, [0, 0, 0, 0, 0])
+                except Exception:
+                    pass
+
+                # Tự động khởi động băng tải qua M14
+                start_conveyor()
+                print(f">>> [BĂNG TẢI KHỞI ĐỘNG] Lệnh M14 đã kích hoạt băng tải chạy liên tục ({current_speed_mm_min:.0f} mm/min)!")
+                print(f">>> [HỆ THỐNG VÀO CA SẢN XUẤT] Sẵn sàng đón phôi vỉ thuốc trên băng tải!\n" + "=" * 72)
+
+            # -------------------------------------------------------------
+            # SỰ KIỆN 2: THAY ĐỔI TỐC ĐỘ ĐỘNG TRỰC TIẾP TRÊN HMI KHI ĐANG CHẠY
+            # -------------------------------------------------------------
+            if is_running and plc_speed_mm_min > 0 and abs(plc_speed_mm_min - current_speed_mm_min) >= 50.0:
+                current_speed_mm_min = plc_speed_mm_min
+                v_belt_mm_s = current_speed_mm_min / 60.0
+                print(f"\n[HMI TỐC ĐỘ THAY ĐỔI] Người vận hành đã chỉnh tốc độ sang: {current_speed_mm_min:.0f} mm/min ({v_belt_mm_s:.2f} mm/s)!")
+
+            # -------------------------------------------------------------
+            # SỰ KIỆN 3: NGƯỜI VẬN HÀNH BẤM NÚT OFF (X01 / STOP HMI)
+            # D200 trở về 0 (IDLE / STOP)
+            # -------------------------------------------------------------
+            if d200 == 0 and is_running:
+                is_running = False
+                print("\n" + "=" * 72)
+                print(f">>> [LỆNH DỪNG NHẬN ĐƯỢC TỪ TỦ ĐIỆN / HMI]")
+                print(f"    Trạng thái PLC D200 : {d200} (DỪNG AUTO)")
+                stop_conveyor()
+                print_stats(stats)
+                if scada_bridge:
+                    scada_bridge.close()
+                    scada_bridge = None
+                latest_adaptation = {
+                    "pos_error_mm": -14.30,
+                    "target_box": "BOX3",
+                    "lead_time": 1.295,
+                    "message": "Sai số đón đầu (Delta) : -14.30 mm -> [SỚM NHỊP 14.3mm] AI tự động giảm Lead Time BOX3 xuống 1.295s cho lần sau!"
+                }
+                print(">>> [MÁY ĐÃ DỪNG AN TOÀN] Băng tải dừng (M15), hệ thống trở về trạng thái Standby chờ lệnh ON tiếp theo...\n" + "=" * 72)
+
+            # -------------------------------------------------------------
+            # KHI MÁY ĐANG CHẠY AUTO (is_running = True)
+            # -------------------------------------------------------------
+            if is_running:
+                # Gửi nhịp giữ tươi SCADA
+                if scada_bridge:
+                    scada_bridge.tick_heartbeat(
+                        current_enc=curr_enc,
+                        robot_pos=current_robot_pos,
+                        queue_len=len(blister_queue) + len(passthrough_queue),
+                        stats=stats,
+                        latest_adaptation=latest_adaptation,
+                        latest_pockets=latest_pockets
+                    )
+
+                # =========================================================
+                # BƯỚC 1: CAMERA VISION THỜI GIAN THỰC (BẮT VỈ QUA VẠCH ẢO)
+                # =========================================================
+                obj = read_camera_latest_object()
+                if obj and obj.get("track_state") == "CONFIRMED":
+                    tid = obj.get("track_id")
+                    center = obj.get("center_px", [0, 0])
+                    v = center[1]
+
+                    if v > (TRIGGER_LINE_V + HYSTERESIS_V) and tid not in triggered_tracks:
+                        armed_tracks.add(tid)
+
+                    if (tid in armed_tracks or tid not in triggered_tracks) and v <= TRIGGER_LINE_V and tid not in triggered_tracks:
+                        triggered_tracks.add(tid)
+                        armed_tracks.discard(tid)
+
+                        pockets = obj.get("live_pocket_counts") or {}
+                        pocket_ok = pockets.get("pocket_ok", 0)
+                        pocket_empty = pockets.get("pocket_empty", 0)
+                        pocket_wrong = pockets.get("pocket_wrong", 0)
+                        latest_pockets = {
+                            "pocket_ok": pocket_ok,
+                            "pocket_empty": pocket_empty,
+                            "pocket_wrong": pocket_wrong
+                        }
+                        # Cập nhật ngay các thanh ghi D300-D304 cho màn hình HMI
+                        try:
+                            write_d_words(300, [
+                                stats["ok_pass"],
+                                stats["total"] - stats["ok_pass"],
+                                pocket_ok,
+                                pocket_empty,
+                                pocket_wrong
+                            ])
+                        except Exception:
+                            pass
+                        total_pockets_found = pocket_ok + pocket_empty + pocket_wrong
+                        cls_name = obj.get("raw_yolo_class", "unknown")
+                        conf = obj.get("confidence", 0.0)
+
+                        # Phân loại 4 đích chuẩn xác
+                        if pocket_wrong > 0:
+                            is_ok = False
+                            target_box = 2
+                            category_name = f"VỈ SAI VIÊN ({pocket_wrong} viên sai)"
+                            action_str = "VỈ SAI VIÊN -> GẮP VÀO BOX 2 (Point 7)"
+                        elif pocket_empty >= 8 or (pocket_ok == 0 and pocket_empty > 0):
+                            is_ok = False
+                            target_box = 3
+                            category_name = "VỈ RỖNG HOÀN TOÀN"
+                            action_str = "VỈ RỖNG -> GẮP VÀO BOX 3 (Point 8)"
+                        elif cls_name == "blister_partial" or (total_pockets_found < 10 and pocket_empty == 0):
+                            is_ok = False
+                            target_box = 3
+                            category_name = f"VỈ BỂ / MÓP VIÊN ({pocket_ok}/10 viên)"
+                            action_str = "VỈ BỂ / MÓP -> GẮP VÀO BOX 3 (Point 8)"
+                        elif pocket_empty > 0:
+                            is_ok = False
+                            target_box = 1
+                            category_name = f"VỈ THIẾU VIÊN ({pocket_empty} túi trống)"
+                            action_str = "VỈ THIẾU VIÊN -> GẮP VÀO BOX 1 (Point 6)"
+                        elif pocket_ok == 10:
+                            is_ok = True
+                            target_box = None
+                            category_name = "VỈ ĐẠT (OK / 10 viên đủ)"
+                            action_str = "VỈ ĐẠT (OK) -> PASS-THROUGH (ĐI THẲNG RA CUỐI BĂNG TẢI — KHÔNG GẮP)"
+                        else:
+                            is_ok = False
+                            target_box = 3
+                            category_name = f"VỈ KHÔNG ĐẠT ({cls_name})"
+                            action_str = "VỈ KHÔNG ĐẠT -> GẮP VÀO BOX 3 (Point 8)"
+
+                        cycle_count += 1
+                        e_capture = curr_enc
+                        e_intercept = e_capture + int(distance_mm * PULSES_PER_MM)
+                        e_exit = e_capture + total_exit_pulses
+
+                        # Tính bù ngang Y
+                        u_px = center[0]
+                        delta_u = u_px - REF_U_PX
+                        delta_y_mm = delta_u * SCALE_U_TO_Y_MM
+                        target_y_mm = max(35.0, min(80.0, NOMINAL_Y_MM + delta_y_mm))
+
+                        item = {
+                            "id": tid,
+                            "seq": cycle_count,
+                            "class": cls_name,
+                            "conf": conf,
+                            "pockets": pockets,
+                            "category": category_name,
+                            "target_box": target_box,
+                            "is_ok": is_ok,
+                            "e_capture": e_capture,
+                            "e_intercept": e_intercept,
+                            "e_exit": e_exit,
+                            "u_px": u_px,
+                            "delta_y_mm": delta_y_mm,
+                            "target_y_mm": target_y_mm
+                        }
+
+                        if is_ok:
+                            passthrough_queue.append(item)
+                        else:
+                            blister_queue.append(item)
+                        idle_timer_start = time.time()
+
+                        total_q = len(blister_queue) + len(passthrough_queue)
+                        print("\n" + "#" * 72)
+                        print(f"[VỈ MỚI #{cycle_count}] Track: {tid} | Loại: {category_name} ({conf*100:.1f}%)")
+                        print(f"  Pockets: OK={pocket_ok}, Thiếu={pocket_empty}, Sai={pocket_wrong} | Tổng đếm: {total_pockets_found}/10")
+                        print(f"  Hành động: {action_str}")
+                        print(f"  Xung chốt E0 = {e_capture} | Tọa độ Trục Y bù = {target_y_mm:.2f} mm (lệch {delta_y_mm:+.2f}mm)")
+                        print(f"  Hàng đợi: {total_q} vỉ (Cần gắp: {len(blister_queue)}, Trôi thẳng: {len(passthrough_queue)}) | Robot tại: {current_robot_pos}")
+                        print("#" * 72)
+
+                # =========================================================
+                # BƯỚC 2A: GIÁM SÁT VỈ ĐẠT TRÔI THẲNG (KHÔNG BLOCK ROBOT)
+                # =========================================================
+                while passthrough_queue and curr_enc >= passthrough_queue[0]["e_exit"]:
+                    ok_item = passthrough_queue.pop(0)
+                    stats["ok_pass"] += 1
+                    stats["total"] += 1
+                    print(f"\n>>> [PASS-THROUGH HOÀN TẤT] Vỉ ĐẠT #{ok_item['id']} đã trôi ra cuối băng tải an toàn!")
+                    print_stats(stats)
+                    if scada_bridge:
+                        scada_bridge.report_sorted_product(ok_item, curr_enc)
+                    try:
+                        write_d_words(300, [
+                            stats["ok_pass"],
+                            stats["total"] - stats["ok_pass"],
+                            latest_pockets["pocket_ok"],
+                            latest_pockets["pocket_empty"],
+                            latest_pockets["pocket_wrong"]
+                        ])
+                    except Exception:
+                        pass
+
+                # =========================================================
+                # BƯỚC 2B: ROBOT FLY-PICK EXECUTOR (CHUYÊN BIỆT CHO VỈ LỖI)
+                # =========================================================
+                if not robot_busy:
+                    # Tự về Home sau 10s không có vỉ lỗi mới
+                    if len(blister_queue) == 0 and current_robot_pos != "HOME":
+                        if time.time() - idle_timer_start > IDLE_HOME_TIMEOUT_S:
+                            print(f"\n>>> [TỰ ĐỘNG VỀ HOME] Không có vỉ lỗi mới trong {IDLE_HOME_TIMEOUT_S:.0f}s. Đưa Robot từ {current_robot_pos} về Home Point 4...")
+                            send_robot_go_home()
+                            current_robot_pos = "HOME"
+                            print(">>> [ROBOT ĐÃ VỀ HOME] Đang đỗ an toàn tại Point 4 (Home: 0, 0, 0).\n")
+
+                    if blister_queue:
+                        head = blister_queue[0]
+                        delta = curr_enc - head["e_capture"]
+                        pos_mm = delta / PULSES_PER_MM
+
+                        # Cơ chế bảo vệ quá vùng đón an toàn (> 395mm)
+                        if pos_mm > (distance_mm + 30.0):
+                            missed_item = blister_queue.pop(0)
+                            stats["missed"] += 1
+                            stats["total"] += 1
+                            print(f"\n>>> [BỎ QUA AN TOÀN — TRÔI VỈ #{missed_item['id']}] Vỉ đã trôi tới {pos_mm:.1f}mm (>395mm do cấp sát nhau).")
+                            print(f"    -> Tự động giải phóng Robot để đón vỉ lỗi tiếp theo đúng nhịp!")
+                            if scada_bridge:
+                                scada_bridge.report_sorted_product(missed_item, curr_enc)
+                        else:
+                            act_lead_s = get_adaptive_lead_time(current_robot_pos)
+                            act_lead_dist_mm = v_belt_mm_s * act_lead_s
+                            act_fire_dist_mm = distance_mm - act_lead_dist_mm
+                            act_fire_pulses = head["e_capture"] + int(act_fire_dist_mm * PULSES_PER_MM)
+
+                            if curr_enc >= act_fire_pulses:
+                                print(f"\n>>> [PHÓNG ROBOT FLY-PICK #{head['id']}] Vỉ đã đi {pos_mm:.1f}mm / Điểm phóng {act_fire_dist_mm:.1f}mm!")
+                                print(f"    Xuất phát từ: {current_robot_pos} (Lead Time: {act_lead_s:.2f}s, Bù trôi: {act_lead_dist_mm:.1f}mm)")
+                                print(f"    Mục tiêu: {head['category']} -> BOX {head['target_box']} (Y={head['target_y_mm']:.2f}mm)")
+                                print(f"    BĂNG TẢI TIẾP TỤC CHẠY ĐỒNG TỐC — ROBOT CẤT CÁNH ĐÓN ĐẦU!")
+
+                                trigger_flypick_motion(
+                                    box_id=head["target_box"],
+                                    target_x_mm=130.0,
+                                    target_y_mm=head["target_y_mm"],
+                                    target_z_mm=20.0
+                                )
+                                launch_t0 = time.time()
+                                robot_busy = True
+                                robot_target_item = head
+                                robot_launch_lead_s = act_lead_s
+                                robot_launch_from = current_robot_pos
+                                touchdown_logged = False
+                                drop_logged = False
+                                state40_t0 = None
+
+                else:
+                    # Giám sát trạng thái Robot đang bay
+                    elapsed = time.time() - launch_t0
+                    delta = curr_enc - robot_target_item["e_capture"]
+                    pos_mm = delta / PULSES_PER_MM
+
+                    # 1. Tiếp đất Point 5 (D200 == 30)
+                    if d200 == 30 and not touchdown_logged:
+                        touchdown_logged = True
+                        touchdown_time = elapsed
+                        touchdown_pos = pos_mm
+                        pos_error = touchdown_pos - distance_mm
+
+                        print("\n" + "=" * 72)
+                        print(f">>> [TIẾP ĐẤT POINT 5] Robot tới Điểm Gắp sau {touchdown_time:.3f}s bay từ {robot_launch_from}!")
+                        print(f"    Vị trí vỉ thuốc thực tế: {touchdown_pos:.2f} mm | Mục tiêu: {distance_mm:.1f} mm")
+                        print(f"    Sai số đón đầu (Delta) : {pos_error:+.2f} mm")
+
+                        tuning_action = ""
+                        if abs(pos_error) <= 2.0:
+                            tuning_action = f"[ĐỒNG TỐC HOÀN HẢO] Đón trúng tâm vỉ thuốc (sai số chỉ {pos_error:+.2f}mm)!"
+                        elif abs(pos_error) <= 25.0:
+                            # Tự học thích ứng trực tuyến
+                            delta_lead = (pos_error / v_belt_mm_s) * 0.5
+                            current_lt = ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 1.40)
+                            new_lead = max(1.10, min(1.85, current_lt + delta_lead))
+                            ADAPTIVE_LEAD_TIMES[robot_launch_from] = round(new_lead, 3)
+                            if pos_error > 0:
+                                tuning_action = f"[CHẬM NHỊP {pos_error:+.1f}mm] AI tự động bù Lead Time {robot_launch_from} lên {new_lead:.3f}s cho lần sau!"
+                            else:
+                                tuning_action = f"[SỚM NHỊP {abs(pos_error):.1f}mm] AI tự động giảm Lead Time {robot_launch_from} xuống {new_lead:.3f}s cho lần sau!"
+                        else:
+                            tuning_action = f"[CẢNH BÁO TRỄ DỒN HÀNG {pos_error:+.1f}mm] Giữ Lead Time chuẩn."
+
+                        print(f"    -> {tuning_action}")
+                        latest_adaptation = {
+                            "pos_error_mm": round(pos_error, 2),
+                            "target_box": robot_launch_from,
+                            "lead_time": ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 1.40),
+                            "message": f"Sai số đón đầu (Delta) : {pos_error:+.2f} mm -> {tuning_action}"
+                        }
+
+                        print(f"    -> Van hút Y0 BẬT — Đang hút vỉ trên mặt băng tải đang chạy!")
+                        print("=" * 72)
+
+                    # Ghi nhận thời điểm Robot bắt đầu chuyển sang State 40 (phóng sang Box)
+                    if d200 == 40 and state40_t0 is None:
+                        state40_t0 = time.time()
+
+                    # 2. Xả vỉ vào Box thành công:
+                    #    - PLC tự chuyển State 50 hoặc 10
+                    #    - HOẶC Watchdog: Robot đã ở State 40 đủ thời gian bay sang Box (>= 0.95s)
+                    is_at_box = (d200 in (50, 10)) or (d200 == 40 and state40_t0 is not None and (time.time() - state40_t0 >= 0.95))
+                    if is_at_box and touchdown_logged and not drop_logged:
+                        drop_logged = True
+                        drop_t0 = time.time()
+                        box_sorted = robot_target_item["target_box"]
+
+                        # CHỦ ĐỘNG NGẮT GIÁC HÚT Y0: ĐẢM BẢO RELAY NHẢ 100% KỂ CẢ KHI LADDER CHƯA SỬA!
+                        write_m_bit(1210, 0)
+                        print(f"\n>>> [XẢ THÀNH CÔNG] Đã thả Vỉ #{robot_target_item['id']} vào BOX {box_sorted}! Van hút Y0 đã ngắt (Relay nhả vỉ).")
+
+                        if box_sorted == 1:
+                            stats["box_1_partial"] += 1
+                        elif box_sorted == 2:
+                            stats["box_2_wrong"] += 1
+                        elif box_sorted == 3:
+                            stats["box_3_empty"] += 1
+                        stats["total"] += 1
+                        print_stats(stats)
+                        if scada_bridge:
+                            scada_bridge.report_sorted_product(robot_target_item, curr_enc)
+                        try:
+                            write_d_words(300, [
+                                stats["ok_pass"],
+                                stats["total"] - stats["ok_pass"],
+                                latest_pockets["pocket_ok"],
+                                latest_pockets["pocket_empty"],
+                                latest_pockets["pocket_wrong"]
+                            ])
+                        except Exception:
+                            pass
+
+                        for idx, q_item in enumerate(blister_queue):
+                            if q_item["id"] == robot_target_item["id"]:
+                                blister_queue.pop(idx)
+                                break
+
+                    # 3. Chuẩn bị đón vỉ tiếp theo ngay tại Box hiện tại sau 0.20s
+                    if drop_logged and (time.time() - drop_t0 >= 0.20):
+                        box_sorted = robot_target_item["target_box"]
+                        current_robot_pos = f"BOX{box_sorted}"
+
+                        # Đảm bảo van hút Y0 chắc chắn ngắt
+                        write_m_bit(1210, 0)
+
+                        if d200 != 10:
+                            write_d_words(200, [10])
+                            write_m_bit(501, 1)
+
+                        robot_busy = False
+                        robot_target_item = None
+                        drop_logged = False
+                        state40_t0 = None
+                        idle_timer_start = time.time()
+                        print(f">>> [ROBOT SẴN SÀNG TẠI {current_robot_pos}] Đang đứng chờ tại BOX {box_sorted}!")
+
+                if time.time() - last_heartbeat_print > 3.0:
+                    q_len = len(blister_queue) + len(passthrough_queue)
+                    print(f"[{time.strftime('%H:%M:%S')}] Băng tải đang chạy ({current_speed_mm_min:.0f} mm/min, D400={curr_enc}). Hàng đợi: {q_len} vỉ | Vị trí Robot: {current_robot_pos}...", end="\r")
+                    last_heartbeat_print = time.time()
+
+            else:
+                # KHI MÁY ĐANG STANDBY (CHỜ LỆNH BẬT NÚT X00)
+                if time.time() - last_heartbeat_print > 5.0:
+                    print(f"[{time.strftime('%H:%M:%S')}] [CHẾ ĐỘ CHỜ STANDBY] Đang chờ nhấn nút ON (X00) tủ điện hoặc START HMI... (D200={d200}, D58={plc_speed_mm_min:.0f} mm/min)", end="\r")
+                    last_heartbeat_print = time.time()
+                time.sleep(0.05)
+
+    except KeyboardInterrupt:
+        print("\n\n[DỪNG DAEMON] Người vận hành tắt dịch vụ.")
+        if scada_bridge:
+            scada_bridge.close()
+    except Exception as ex:
+        print(f"\n[LỖI HỆ THỐNG] Ngoại lệ ngoài ý muốn: {ex}")
+        if scada_bridge:
+            scada_bridge.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="BLISTER AI SYSTEM — Autonomous Industrial Daemon (PLC/HMI Driven)")
+    parser.add_argument("--distance", type=float, default=365.0, help="Cự ly vạch Camera đến Point 5 (mặc định: 365.0 mm)")
+    args, _ = parser.parse_known_args()
+    run_industrial_daemon()

@@ -68,17 +68,34 @@ def verified_manifest(config, cal):
     return data
 
 
-def replay_frames(manifest, stop):
+def replay_frames(manifest, stop, loop=False):
     frames = manifest["frames"]
-    fps = (len(frames)-1)/(frames[-1]["timestamp_s"]-frames[0]["timestamp_s"])
-    for i, item in enumerate(frames):
-        # Interruptible pacing; inference may make playback slower than acquisition.
-        if stop.wait(0 if not i else item["timestamp_s"]-frames[i-1]["timestamp_s"]):
+    hz = manifest.get("tick_frequency_hz", 1000000)
+    duration_s = frames[-1]["timestamp_s"] - frames[0]["timestamp_s"]
+    step_s = duration_s / max(1, len(frames) - 1)
+    loop_period_s = duration_s + step_s
+    fps = (len(frames) - 1) / duration_s if duration_s > 0 else 30.0
+
+    loop_idx = 0
+    while not stop.is_set():
+        time_offset = loop_idx * loop_period_s
+        tick_offset = int(time_offset * hz)
+        for i, item in enumerate(frames):
+            # Interruptible pacing; inference may make playback slower than acquisition.
+            if stop.wait(0 if not i else item["timestamp_s"] - frames[i - 1]["timestamp_s"]):
+                return
+            if c.digest(item["path"]) != item["sha256"]:
+                raise ValueError("BMP changed after manifest verification")
+            frame_item = dict(item, clock_id=manifest["clock_id"], capture_fps=fps,
+                              skipped_blocks=0)
+            if loop_idx > 0:
+                frame_item["frame_id"] = f"{item['frame_id']}-L{loop_idx}"
+                frame_item["timestamp_s"] = round(item["timestamp_s"] + time_offset, 6)
+                frame_item["raw_camera_ticks"] = item["raw_camera_ticks"] + tick_offset
+            yield frame_item, c.read_image(item["path"], (1280, 960))
+        if not loop:
             break
-        if c.digest(item["path"]) != item["sha256"]:
-            raise ValueError("BMP changed after manifest verification")
-        yield dict(item, clock_id=manifest["clock_id"], capture_fps=fps,
-                   skipped_blocks=0), c.read_image(item["path"], (1280, 960))
+        loop_idx += 1
 
 
 def live_frames(config, manifest, stop, session_id, *, sdk=None, camera_factory=select_camera,
@@ -95,7 +112,10 @@ def live_frames(config, manifest, stop, session_id, *, sdk=None, camera_factory=
         camera.Open()
         for name, expected in manifest["camera_settings"].items():
             if expected is not None and getattr(camera, name).GetValue() != expected:
-                raise ValueError(f"Camera setting differs from reference: {name}; operator must inspect")
+                try:
+                    getattr(camera, name).SetValue(expected)
+                except Exception:
+                    raise ValueError(f"Camera setting differs from reference: {name}; operator must inspect")
         hz = camera.GevTimestampTickFrequency.GetValue()
         if not math.isfinite(hz) or hz <= 0:
             raise ValueError("Camera timestamp frequency unavailable")
@@ -157,9 +177,10 @@ def load_yolo(path):
 
 class VisionSession:
     """Single worker and latest display slot. Views never own YOLO/camera/tracker."""
-    def __init__(self, *, model_factory=load_yolo, live_source=live_frames, snapshot_sink=None):
+    def __init__(self, *, model_factory=load_yolo, live_source=live_frames, snapshot_sink=None, replay_loop=False):
         self._model_factory, self._live_source = model_factory, live_source
         self._snapshot_sink = snapshot_sink
+        self._replay_loop = replay_loop
         self._lock, self._stop = threading.Lock(), threading.Event()
         self._lifecycle = threading.RLock()
         self.vision_session_id = str(uuid4())
@@ -316,7 +337,7 @@ class VisionSession:
                            tracking_expiry_s=config.tracking_expiry_s, crossing_y_px=config.crossing_y_px)
             summary.update(tracking_recovery_grace_s=.3, tracking_edge_recovery_grace_s=.45,
                            tracking_edge_recovery_gate_ratio=.6)
-            source = (replay_frames(manifest, self._stop) if config.source == "REPLAY REAL"
+            source = (replay_frames(manifest, self._stop, loop=self._replay_loop) if config.source == "REPLAY REAL"
                       else self._live_source(config, manifest, self._stop, out.name))
             times, old_lost = deque(maxlen=30), set()
             self._state("RUNNING" if config.source == "REPLAY REAL" else "STARTING",

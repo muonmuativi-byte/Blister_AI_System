@@ -165,12 +165,13 @@ class MultiObjectTracker:
                 ratios = [(b[2]-b[0])/(old[2]-old[0]), (b[3]-b[1])/(old[3]-old[1])]
                 distance = dist(pred, d["center_px"])
                 predicted_box = [x+tr['velocity'][k % 2]*dt for k,x in enumerate(old)]
+                size_ratio_valid = self._size_ratio_ok(old, b, ratios)
                 if tid not in nearest or distance < nearest[tid]["predicted_distance_px"]:
                     nearest[tid] = dict(detection_index=i, predicted_distance_px=distance,
                                         size_ratios=ratios, predicted_iou=bbox_iou(predicted_box,b),
                                         prediction_dt_s=dt, velocity_px_s=list(tr['velocity']),
                                         gate_failures=(['DISTANCE'] if distance>self.config.gate_px else [])+
-                                        (['SIZE_RATIO'] if any(not 1/self.config.max_size_ratio<=r<=self.config.max_size_ratio for r in ratios) else []))
+                                        (['SIZE_RATIO'] if not size_ratio_valid else []))
                 ordinary = dt <= self.config.expiry_s
                 geometry_recovery = (dt <= self.config.expiry_s+self.config.recovery_grace_s
                     and bbox_iou(predicted_box,b) >= .60 and all(.75<=r<=1/.75 for r in ratios))
@@ -181,12 +182,11 @@ class MultiObjectTracker:
                     and dt <= self.config.expiry_s+self.config.edge_recovery_grace_s
                     and distance <= self.config.gate_px*self.config.edge_recovery_gate_ratio
                     and bbox_iou(predicted_box,b) >= .50 and motion_continues
-                    and all(1/self.config.max_size_ratio <= r <= self.config.max_size_ratio for r in ratios))
+                    and size_ratio_valid)
                 grace_ok = ordinary or geometry_recovery or edge_recovery
                 if not grace_ok and nearest[tid]['detection_index']==i:
                     nearest[tid]['gate_failures'].append('RECOVERY_GRACE_GEOMETRY')
-                if grace_ok and distance <= self.config.gate_px and all(
-                        1/self.config.max_size_ratio <= r <= self.config.max_size_ratio for r in ratios):
+                if grace_ok and distance <= self.config.gate_px and size_ratio_valid:
                     costs[tid, i] = distance
                     recovery_modes[tid,i] = ('ORDINARY' if ordinary else
                                              'GEOMETRY_RECOVERY' if geometry_recovery else
@@ -302,6 +302,23 @@ class MultiObjectTracker:
         if box[2] >= 1280-tolerance_px: edges.add('RIGHT')
         if box[3] >= 960-tolerance_px: edges.add('BOTTOM')
         return edges
+
+    def _size_ratio_ok(self, old_box, new_box, ratios):
+        old_edges = self._edge_contacts(old_box)
+        if not old_edges:
+            return all(1/self.config.max_size_ratio <= r <= self.config.max_size_ratio for r in ratios)
+        rx, ry = ratios
+        x_ok = 1/self.config.max_size_ratio <= rx <= self.config.max_size_ratio
+        y_ok = 1/self.config.max_size_ratio <= ry <= self.config.max_size_ratio
+        # Objects entering from bottom/top edge expand along vertical axis (Y)
+        if 'BOTTOM' in old_edges or 'TOP' in old_edges:
+            if x_ok and 0.4 <= ry <= 5.0:
+                return True
+        # Objects entering from left/right edge expand along horizontal axis (X)
+        if 'LEFT' in old_edges or 'RIGHT' in old_edges:
+            if y_ok and 0.4 <= rx <= 5.0:
+                return True
+        return x_ok and y_ok
 
     def _edge_recovery_track_ok(self, track):
         # Robust velocity is only available from three observations. Requiring it

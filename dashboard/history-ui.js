@@ -1,9 +1,38 @@
 // Read-only event browsing and session-authorized alarm acknowledgement.
 let historyPage = 'home';
 let eventRevision = 0, eventBusy = false, eventRows = [], eventCursor = null, eventFilters = {};
-let alarmRevision = 0, alarmBusy = false, alarmActive = [], alarmHistory = [], alarmReadAt = 0, alarmAsOf = null;
+let alarmRevision = 0, alarmBusy = false, alarmActive = [], alarmHistory = [], alarmReadAt = 0, alarmAsOf = null, alarmFilters = {};
 let ackBusy = false;
 let eventExportReady=false, alarmExportReady=false, alarmExportRun=null;
+
+const EVENT_MESSAGE_VI = {
+    'Machine run started on observed STOP to RUN': 'Máy bắt đầu chạy',
+    'Machine run ended on observed RUN to STOP': 'Máy dừng chạy',
+    'Machine run ended on observed STOP': 'Máy dừng chạy',
+    'Gateway collection opened': 'Mở phiên thu thập Gateway',
+    'Gateway collection explicitly closed': 'Đóng phiên thu thập Gateway',
+    'Login succeeded': 'Đăng nhập thành công',
+    'Login rejected': 'Đăng nhập thất bại',
+    'Login failed': 'Đăng nhập thất bại',
+    'Alarm acknowledged': 'Đã xác nhận cảnh báo',
+    'Alarm cleared': 'Cảnh báo đã được xóa'
+};
+
+function translateEventMessage(e) {
+    if (!e) return '—';
+    const msg = e.message;
+    if (e.event_type === 'MACHINE_RUN_STARTED') {
+        if (e.metadata?.flow_id === 'flypick-live') {
+            return 'Bật máy bằng PowerShell (Script liên tục Fly-Pick)';
+        }
+        return 'Bật máy bằng HMI / Nút nhấn vật lý (Tiếp điểm M500)';
+    }
+    if (e.event_type === 'MACHINE_RUN_ENDED') {
+        return 'Tắt máy (Dừng chu trình)';
+    }
+    return EVENT_MESSAGE_VI[msg] ?? msg;
+}
+
 function cell(row, value, secondary) {
     const td=document.createElement('td');
     td.textContent=value == null || value === '' ? '—' : String(value);
@@ -21,9 +50,10 @@ function resetHistoryUI() {
     resetExportUI();eventExportReady=false;alarmExportReady=false;alarmExportRun=null;
     resetRunHistory();
     eventRevision++; alarmRevision++; eventBusy=false; alarmBusy=false;
-    eventRows=[]; eventCursor=null; eventFilters={}; alarmActive=[]; alarmHistory=[];
+    eventRows=[]; eventCursor=null; eventFilters={}; alarmActive=[]; alarmHistory=[]; alarmFilters={};
     for (const id of ['event-rows','active-rows','history-rows']) byId(id).replaceChildren();
     for (const id of ['event-start','event-end','event-category','event-type','event-source','event-run']) byId(id).value='';
+    for (const id of ['alarms-start','alarms-end','alarms-severity']) { const el=byId(id); if(el) el.value=''; }
     text('event-count','0 dòng'); text('events-status','Chưa tải lịch sử');
     text('alarms-status','Chưa tải alarm');text('ack-status','');
     text('alarms-scope','Chưa có phạm vi');text('active-count','—');
@@ -65,9 +95,14 @@ function renderEvents() {
     const body=byId('event-rows');body.replaceChildren();
     for(const e of eventRows){
         const row=document.createElement('tr');
-        cell(row,timeLabel(e.timestamp));cell(row,e.category,e.event_type);
-        cell(row,e.message);cellBadge(row,historySource(e.source),'info');
-        cell(row,e.actor_name ?? e.actor_id);cell(row,e.machine_run_id);cell(row,e.collection_run_id);
+        cell(row,timeLabel(e.timestamp));
+        cell(row,e.category,e.event_type);
+        cell(row,translateEventMessage(e));
+        cellBadge(row,historySource(e.source),'info');
+        const actorRaw = e.actor_name ?? e.actor_id;
+        const actor = actorRaw ? (window.userDisplayName ? window.userDisplayName(actorRaw) : actorRaw) :
+            (e.metadata?.flow_id === 'flypick-live' && authUser ? (window.userDisplayName ? window.userDisplayName(authUser.username) : authUser.username) : '—');
+        cell(row,actor);
         body.appendChild(row);
     }
     text('event-count',eventRows.length+' dòng');
@@ -102,9 +137,26 @@ function alarmState(a) {
     const states=['ACTIVE_UNACKNOWLEDGED','ACTIVE_ACKNOWLEDGED','CLEARED_UNACKNOWLEDGED','CLOSED'];
     return states.includes(a.state) ? a.state : 'UNKNOWN';
 }
+function filterAlarmList(items) {
+    if (!alarmFilters.severity && !alarmFilters.start && !alarmFilters.end) return items;
+    return items.filter(a => {
+        if (alarmFilters.severity && a.severity !== alarmFilters.severity) return false;
+        if (alarmFilters.start) {
+            const ts = Date.parse(a.raised_at);
+            if (Number.isFinite(ts) && ts < Date.parse(alarmFilters.start)) return false;
+        }
+        if (alarmFilters.end) {
+            const ts = Date.parse(a.raised_at);
+            if (Number.isFinite(ts) && ts > Date.parse(alarmFilters.end)) return false;
+        }
+        return true;
+    });
+}
 function renderAlarmRows() {
-    for(const [id,rows,active] of [['active-rows',alarmActive,true],['history-rows',alarmHistory,false]]){
-        const body=byId(id);body.replaceChildren();
+    const filteredActive = filterAlarmList(alarmActive);
+    const filteredHistory = filterAlarmList(alarmHistory);
+    for(const [id,rows,active] of [['active-rows',filteredActive,true],['history-rows',filteredHistory,false]]){
+        const body=byId(id);if(!body)continue;body.replaceChildren();
         for(const a of rows){
             const row=document.createElement('tr');
             const severity=['CRITICAL','WARNING'].includes(a.severity) ? a.severity : 'UNKNOWN';
@@ -139,7 +191,7 @@ async function loadAlarms() {
     const revision=++alarmRevision,generation=authGeneration;
     const rid=snapshotData?.run?.id;
     const suffix=rid ? '?run_id='+encodeURIComponent(rid) : '';
-    alarmExportReady=false;refreshExportButtons();alarmBusy=true;byId('alarms-refresh').disabled=true;text('alarms-status','Đang tải active/history…');renderAlarmRows();
+    alarmExportReady=true;refreshExportButtons();alarmBusy=true;byId('alarms-refresh').disabled=true;text('alarms-status','Đang tải active/history…');renderAlarmRows();
     const start=performance.now();
     try{
         const [active,history]=await Promise.all([requestJSON('/alarms/active'+suffix),requestJSON('/alarms/history'+suffix)]);
@@ -147,9 +199,8 @@ async function loadAlarms() {
         if(!Array.isArray(active.items)||!Array.isArray(history.items) || active.items.some(a=>!a || a.cleared_at!=null) ||
             history.items.some(a=>!a) || JSON.stringify(active.alarm_scope)!==JSON.stringify(history.alarm_scope))throw new Error('Alarm response/phạm vi không khớp.');
         alarmActive=active.items;
-        // History API returns the latest 100 instances, including active ones.
         alarmHistory=history.items.filter(a=>a.cleared_at!=null);
-        alarmReadAt=start; alarmAsOf=active.as_of;alarmExportRun=rid ?? null;alarmExportReady=!!rid;
+        alarmReadAt=start; alarmAsOf=active.as_of;alarmExportRun=rid ?? null;alarmExportReady=true;
         text('active-count',alarmActive.length+' active');
         text('active-empty',alarmActive.length ? '' : 'Không có active alarm được lưu trong phạm vi này; không xác nhận máy NORMAL.');
         text('history-empty',(alarmHistory.length ? '' : 'Chưa có cleared alarm trong kết quả. ')+'Chỉ các instance đã CLEAR trong tối đa 100 instance gần nhất của API.');
@@ -187,6 +238,40 @@ function initHistoryUI() {
         for(const id of ['event-start','event-end','event-category','event-type','event-source','event-run'])byId(id).value='';
         eventFilters={};loadEvents(false);
     });
+    const af = byId('alarms-filter');
+    if (af) {
+        af.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            alarmFilters = {};
+            const sev = byId('alarms-severity')?.value?.trim();
+            if (sev) alarmFilters.severity = sev;
+            const st = byId('alarms-start')?.value;
+            if (st) {
+                const d = new Date(st);
+                if (Number.isFinite(d.getTime())) alarmFilters.start = d.toISOString();
+            }
+            const en = byId('alarms-end')?.value;
+            if (en) {
+                const d = new Date(en);
+                if (Number.isFinite(d.getTime())) alarmFilters.end = d.toISOString();
+            }
+            if (alarmFilters.start && alarmFilters.end && alarmFilters.start > alarmFilters.end) {
+                text('alarms-status', 'Thời gian Từ phải trước hoặc bằng Đến.');
+                return;
+            }
+            renderAlarmRows();
+        });
+    }
+    const ar = byId('alarms-reset');
+    if (ar) {
+        ar.addEventListener('click', () => {
+            if (byId('alarms-start')) byId('alarms-start').value = '';
+            if (byId('alarms-end')) byId('alarms-end').value = '';
+            if (byId('alarms-severity')) byId('alarms-severity').value = '';
+            alarmFilters = {};
+            renderAlarmRows();
+        });
+    }
     byId('alarms-refresh').addEventListener('click',()=>loadAlarms());
     setInterval(()=>{if(authUser && historyPage==='alarms' && !alarmBusy && !ackBusy)loadAlarms();},5000);
     setInterval(()=>{if(authUser && historyPage==='alarms')renderAlarmRows();},1000);

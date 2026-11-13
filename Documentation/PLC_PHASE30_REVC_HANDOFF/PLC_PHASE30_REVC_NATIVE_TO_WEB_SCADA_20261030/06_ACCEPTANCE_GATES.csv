@@ -1,0 +1,10 @@
+﻿Gate,Status,Evidence,Remaining
+Source IL identity,PASS_OPCODE_OPERANDS,1471/1471 opcode + operands + ordering match,Exact Step differs (3445 vs 3448)
+Native GX import,OPERATOR_REPORTED_PASS,Screenshot + exported IL + Ladder PDF + native Xref,GXW binary absent
+Rebuild All / Check Program,OPERATOR_REPORTED_ZERO_ERRORS,User statement; no log attached,Provide native error/warning log
+Native Ladder PDF,EVIDENCE_PRESENT,"174 pages, MAIN END 3448",Same GXW binary hash not provided
+Native cross reference,EVIDENCE_PRESENT,70 pages Entire project,Missing HMI/GOT/MC external writer lists
+GX Simulator2,NOT_RUN,No simulator trace,Run GS test plan
+PLC retentivity,BLOCKED,No parameter retention export,Obtain latch/device memory settings
+Terminal event journal,BLOCKED,No approved device addresses,Joint PLC/PC contract approval
+Hardware/servo/safety,NOT_RUN,No hardware feedback trace,Separate commissioning

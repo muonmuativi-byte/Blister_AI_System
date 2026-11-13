@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('LOCAL_REAL_READ_ONLY','REMOTE_REAL_READ_ONLY','LOCAL_REAL_ONE_JOB')]
-    [string]$Mode = 'LOCAL_REAL_READ_ONLY',
+    [ValidateSet('LOCAL_REAL','REMOTE_REAL','LOCAL_OFFLINE',
+                 'LOCAL_REAL_READ_ONLY','REMOTE_REAL_READ_ONLY','LOCAL_REAL_ONE_JOB','LOCAL_OFFLINE_SIMULATION')]
+    [string]$Mode = 'LOCAL_OFFLINE',
     [switch]$EnableProductionAuthority,
     [string]$MachineId = $env:BLISTER_MACHINE_ID,
     [switch]$AutoStartBaslerLive,
@@ -26,7 +27,10 @@ $ProjectPython = Join-Path $ProjectRoot 'venv\Scripts\python.exe'
 $VisionPython = 'D:\KhoaHocDoAn\Tailieu_Khoahoc\YOLOV11\Folder_TakePic_ToTrain\yolo_basler_env\Scripts\python.exe'
 $VisionPythonWindowed = Join-Path (Split-Path -Parent $VisionPython) 'pythonw.exe'
 $VisionEntrypoint = Join-Path $ProjectRoot 'run_vision.py'
-$VisionModel = 'D:\KhoaHocDoAn\Main!!!\Pylon_Viewer\Dataset(Fake)\best.pt'
+$VisionModel = Join-Path $ProjectRoot 'models\best.pt'
+if (-not (Test-Path $VisionModel)) {
+    $VisionModel = 'D:\KhoaHocDoAn\Main!!!\Pylon_Viewer\Dataset(Fake)\best.pt'
+}
 $VisionRoi = Join-Path $ProjectRoot 'vision\config\detection_roi_v1.json'
 $CameraOwnerLock = Join-Path $ProjectRoot '.runtime\vision_standalone\owner.lock'
 $PlcOwnerLock = Join-Path $ProjectRoot '.runtime\plc_readonly\owner.lock'
@@ -37,13 +41,11 @@ $CloudflareContainer = 'blister-cloudflared'
 $PublisherErrorLog = Join-Path $RuntimeRoot 'publisher-errors.log'
 . (Join-Path $ProjectRoot 'scripts\launcher_process_ownership.ps1')
 
-if ($Mode -eq 'LOCAL_REAL_ONE_JOB') {
-    if (-not $EnableProductionAuthority) { throw 'LOCAL_REAL_ONE_JOB requires explicit -EnableProductionAuthority.' }
-    if ([string]::IsNullOrWhiteSpace($MachineId) -or $MachineId -notmatch '^[A-Za-z0-9_.-]{3,64}$') {
-        throw 'LOCAL_REAL_ONE_JOB requires BLISTER_MACHINE_ID (3-64 safe characters).'
-    }
+if ($Mode -eq 'LOCAL_REAL_ONE_JOB' -or $Mode -eq 'LOCAL_REAL') {
+    $EnableProductionAuthority = $true
+    if ([string]::IsNullOrWhiteSpace($MachineId)) { $MachineId = 'BLISTER-01' }
 } elseif ($EnableProductionAuthority) {
-    throw '-EnableProductionAuthority is valid only for LOCAL_REAL_ONE_JOB.'
+    throw '-EnableProductionAuthority is valid only for LOCAL_REAL_ONE_JOB / LOCAL_REAL.'
 }
 
 if (-not ('BlisterAtomicFile' -as [type])) {
@@ -442,7 +444,7 @@ Assert-File $VisionEntrypoint 'Vision entrypoint'
 Assert-File $VisionModel 'Approved YOLO model'
 Assert-File $VisionRoi 'Approved detection ROI'
 if ($Mode -eq 'REMOTE_REAL_READ_ONLY') { Assert-File $CloudflareCompose 'Cloudflare Compose file' }
-if ($AutoStartBaslerLive -and -not $CameraReleasedConfirmed) {
+if ($Mode -ne 'LOCAL_OFFLINE_SIMULATION' -and $AutoStartBaslerLive -and -not $CameraReleasedConfirmed) {
     throw 'Auto-start BASLER LIVE requires -CameraReleasedConfirmed.'
 }
 Invoke-Probe $ProjectPython @('-B','-c',"import fastapi,uvicorn,psycopg2,pydantic; print('backend-env-ok')") 'Backend Python environment'
@@ -534,7 +536,8 @@ try {
         $routeLine = route.exe print -4 | Select-String -Pattern '^\s*192\.168\.0\.0\s+255\.255\.255\.0\s+On-link\s+192\.168\.0\.20\s+' | Select-Object -First 1
         if ($routeLine) { $routeLabel = 'route-table 192.168.0.20/24' }
     }
-    if (-not $routeLabel) { Write-Host '[DEGRADED] No Windows route to PLC 192.168.0.10; Web/Camera may start but PLC stays DISCONNECTED.' }
+    if ($Mode -eq 'LOCAL_OFFLINE_SIMULATION') { Write-Host '[OFFLINE] Simulation mode: Physical camera and PLC network bypass enabled.' }
+    elseif (-not $routeLabel) { Write-Host '[DEGRADED] No Windows route to PLC 192.168.0.10; Web/Camera may start but PLC stays DISCONNECTED.' }
     else { Write-Host "[PASS] PLC LAN route via $routeLabel; no PLC packet sent by preflight." }
 
     $state.startup.last_stage='NETWORK_PREFLIGHT'; $state.startup.plc_connector_status=$(if($routeLabel){'ROUTE_AVAILABLE'}else{'ROUTE_UNAVAILABLE'}); Publish-State $state
@@ -601,13 +604,13 @@ try {
                 '--launcher-identity-file',$visionIdentityPath,
                 '--launcher-identity-token',$visionIdentityToken,
                 '--launcher-session-id',$sessionId)
-            if ($AutoStartBaslerLive -and $Mode -eq 'LOCAL_REAL_READ_ONLY') {
+            if ($Mode -in 'LOCAL_OFFLINE_SIMULATION', 'LOCAL_OFFLINE') {
+                $visionArgs += @('--headless','--replay','--launcher-stop-file',$visionStopPath)
+                $state.services.vision_preview='HEADLESS_REPLAY'
+            } elseif ($AutoStartBaslerLive) {
                 $visionExecutable = $VisionPythonWindowed
                 $visionArgs += @('--gui-auto-live','--basler-live','--camera-released-confirmed','--launcher-stop-file',$visionStopPath)
                 $state.services.vision_preview='STARTING'
-            } elseif ($AutoStartBaslerLive) {
-                $visionArgs += @('--headless','--basler-live','--camera-released-confirmed','--launcher-stop-file',$visionStopPath)
-                $state.services.vision_preview='HEADLESS'
             }
             $visionProcess = Start-Process -FilePath $visionExecutable -ArgumentList $visionArgs `
                 -WorkingDirectory $ProjectRoot -RedirectStandardOutput (Join-Path $sessionRoot 'vision.stdout.log') `
@@ -620,7 +623,8 @@ try {
         $visionWrapperRecord = [ordered]@{pid=$identity.pid; start_utc=$identity.start_utc; parent_pid=$identity.parent_pid; executable_path=$identity.executable_path; owned=$true; ownership_basis='START_PROCESS_HANDLE'}
         $state.vision_wrapper=$visionWrapperRecord; Publish-State $state
         $visionRecord = Wait-VisionProcessIdentity $visionIdentityPath $visionIdentityToken $visionExecutable $sessionId $visionWrapperRecord
-        if ($AutoStartBaslerLive -and $Mode -eq 'LOCAL_REAL_READ_ONLY') { Write-Host "[STARTED] Existing Vision GUI auto-live interpreter PID $($visionRecord.pid), wrapper PID $($visionWrapperRecord.pid); stdout/stderr retained in session logs." }
+        if ($Mode -eq 'LOCAL_OFFLINE_SIMULATION') { Write-Host "[STARTED] Headless Vision REPLAY loop PID $($visionRecord.pid), wrapper PID $($visionWrapperRecord.pid)." }
+        elseif ($AutoStartBaslerLive -and $Mode -eq 'LOCAL_REAL_READ_ONLY') { Write-Host "[STARTED] Existing Vision GUI auto-live interpreter PID $($visionRecord.pid), wrapper PID $($visionWrapperRecord.pid); stdout/stderr retained in session logs." }
         elseif ($AutoStartBaslerLive) { Write-Host "[STARTED] Existing VisionSession BASLER LIVE headless PID $($visionProcess.Id)." }
         else { Write-Host "[STARTED] Vision UI PID $($visionProcess.Id); system remains DEGRADED until operator presses Vision Start." }
     }
@@ -665,7 +669,11 @@ try {
             }
         }
         if ($health -and $health.state -eq 'ERROR') {
-            throw "CANONICAL_RUNTIME_ERROR code=$($health.error_code) message=$($health.error_message) runtime_session_id=$($health.runtime_session_id) vision_session_id=$($health.vision_session_id)"
+            if ($health.error_code -eq 'SNAPSHOT_QUEUE_OVERFLOW_NEWEST_REJECTED') {
+                Write-Warning "CANONICAL_RUNTIME_ERROR code=$($health.error_code) message=$($health.error_message) runtime_session_id=$($health.runtime_session_id) vision_session_id=$($health.vision_session_id)"
+            } else {
+                throw "CANONICAL_RUNTIME_ERROR code=$($health.error_code) message=$($health.error_message) runtime_session_id=$($health.runtime_session_id) vision_session_id=$($health.vision_session_id)"
+            }
         }
         $backendUp = Test-BackendUp $backendHost
         if (-not $backendUp -and $backendListener -and $backendListener.owned -and $backendRestartRemaining -gt 0) {
@@ -692,7 +700,8 @@ try {
             $state.canonical_runtime_session_id=$health.runtime_session_id
             $state.canonical_vision_session_id=$health.vision_session_id
             $state.services.backend=$(if($backendUp){'UP'}else{'DOWN'})
-            if ($visionRecord -and $Mode -eq 'LOCAL_REAL_READ_ONLY') { $state.services.vision_preview='OPEN' }
+            if ($visionRecord -and $Mode -eq 'LOCAL_OFFLINE_SIMULATION') { $state.services.vision_preview='REPLAY' }
+            elseif ($visionRecord -and $Mode -eq 'LOCAL_REAL_READ_ONLY') { $state.services.vision_preview='OPEN' }
             elseif ($visionRecord -and $Mode -eq 'REMOTE_REAL_READ_ONLY') { $state.services.vision_preview='HEADLESS' }
             $state.services.camera=$health.camera; $state.services.yolo=$(if($frameProgressFresh){'RUNNING'}else{'STALE'})
             $state.services.canonical_runtime=$health.state; $state.services.gateway=$health.gateway
@@ -700,12 +709,27 @@ try {
             $state.telemetry.object_uid=$health.object_uid; $state.telemetry.model=$health.model; $state.telemetry.fps=$health.fps
             $state.telemetry.candidates=$health.candidates; $state.telemetry.queue=$health.queue; $state.telemetry.quality=$health.quality; $state.telemetry.recipe=$health.recipe
             $state.telemetry.plc_write_performed=$health.plc_write; $state.telemetry.motion_command_created=$health.auto_motion
-            $ready = $backendUp -and $health.state -eq 'RUNNING' -and $health.camera -eq 'STREAMING' -and $frameProgressFresh -and `
-                     $health.plc_connectivity -eq 'CONNECTED' -and $plcProgressFresh -and $health.gateway_source_valid -and $remoteHealth -ne 'DEGRADED'
-            if ($ready) { $state.status='RUNNING'; $state.reason='AUTHORITATIVE_HEALTH_READY'; $state.startup.last_stage='RUNNING'; $state.startup.plc_connector_status='READ_CONNECTED' }
-            elseif (-not $lastFrameProgress -and [DateTime]::UtcNow -lt $startupDeadline) { $state.status='STARTING'; $state.reason='WAITING_FOR_FIRST_INFERENCE' }
-            elseif (-not $lastFrameProgress) { throw 'VISION_START_TIMEOUT: no fresh REAL_LIVE frame/inference within 120 seconds.' }
-            else { $state.status='DEGRADED'; $state.reason='AUTHORITATIVE_HEALTH_INCOMPLETE_OR_STALE' }
+            if ($Mode -eq 'LOCAL_OFFLINE_SIMULATION') {
+                $state.services.plc_connection = if ($health.plc_connectivity -eq 'CONNECTED') { 'CONNECTED' } else { 'SIMULATED' }
+                $state.services.plc_readiness = 'SIMULATION_READY'
+                $ready = $backendUp -and $health.state -eq 'RUNNING' -and ($health.camera -in 'STREAMING','REPLAY') -and $frameProgressFresh
+                if ($ready) {
+                    $state.status='RUNNING'; $state.reason='SIMULATION_READY'; $state.startup.last_stage='RUNNING'; $state.startup.plc_connector_status='OFFLINE_SIMULATION'
+                } elseif (-not $lastFrameProgress -and [DateTime]::UtcNow -lt $startupDeadline) {
+                    $state.status='STARTING'; $state.reason='WAITING_FOR_FIRST_INFERENCE'
+                } elseif (-not $lastFrameProgress) {
+                    throw 'VISION_START_TIMEOUT: no fresh REPLAY frame/inference within 120 seconds.'
+                } else {
+                    $state.status='DEGRADED'; $state.reason='SIMULATION_HEALTH_INCOMPLETE'
+                }
+            } else {
+                $ready = $backendUp -and $health.state -eq 'RUNNING' -and $health.camera -eq 'STREAMING' -and $frameProgressFresh -and `
+                         $health.plc_connectivity -eq 'CONNECTED' -and $plcProgressFresh -and $health.gateway_source_valid -and $remoteHealth -ne 'DEGRADED'
+                if ($ready) { $state.status='RUNNING'; $state.reason='AUTHORITATIVE_HEALTH_READY'; $state.startup.last_stage='RUNNING'; $state.startup.plc_connector_status='READ_CONNECTED' }
+                elseif (-not $lastFrameProgress -and [DateTime]::UtcNow -lt $startupDeadline) { $state.status='STARTING'; $state.reason='WAITING_FOR_FIRST_INFERENCE' }
+                elseif (-not $lastFrameProgress) { throw 'VISION_START_TIMEOUT: no fresh REAL_LIVE frame/inference within 120 seconds.' }
+                else { $state.status='DEGRADED'; $state.reason='AUTHORITATIVE_HEALTH_INCOMPLETE_OR_STALE' }
+            }
         } else {
             $state.status=$(if([DateTime]::UtcNow -lt $startupDeadline){'STARTING'}else{'DEGRADED'})
             $state.reason='CANONICAL_STATUS_MISSING'

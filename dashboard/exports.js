@@ -4,13 +4,13 @@ let exportRevision=0;
 function exportScope(kind) {
     if(kind==='history')return runExportReady && selectedRun ? {machine_run_id:selectedRun.id} : null;
     if(kind==='events')return eventExportReady && !eventBusy ? {...eventFilters} : null;
-    if(kind==='alarms')return alarmExportReady && !alarmBusy ? {run_id:alarmExportRun} : null;
+    if(kind==='alarms')return alarmExportReady && !alarmBusy ? (alarmExportRun ? {run_id:alarmExportRun} : {}) : null;
     return null;
 }
 function refreshExportButtons() {
     for(const kind of ['history','events','alarms']) {
         const button=byId(kind+'-export');button.disabled=!authUser || !exportScope(kind) || exportJobs.has(kind);
-        button.textContent=exportJobs.has(kind) ? 'Đang xuất…' : 'Export Excel';
+        button.textContent=exportJobs.has(kind) ? 'Đang xuất…' : 'Xuất Excel';
     }
 }
 function resetExportUI() {

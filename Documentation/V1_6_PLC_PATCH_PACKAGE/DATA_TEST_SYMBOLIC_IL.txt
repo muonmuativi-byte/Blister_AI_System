@@ -1,0 +1,62 @@
+REVIEW SKELETON ONLY — NOT IMPORTABLE / NOT COMPILED / NOT DOWNLOAD READY
+Symbols below are unallocated. No numeric staging/M/T allocation is approved.
+Pseudocode marked REQUIRE is NOT a GX instruction; PLC programmer must implement
+and compile it in the reviewed COPY. No motion instructions are supplied.
+
+N00 INIT:
+  REQUIRE local initialization with TEST disabled, fresh PLC-owned epoch,
+          approved retention/reset policy. No writes to D1000..D1063.
+
+N01 RECEIVE (one state per scan; labels/operands must be bound first):
+  LD LocalTestReady
+  AND ReceiveState
+  AND<> D1063 K0
+  BMOV D1000 StageA K64
+  REQUIRE transition to CompareState on NEXT scan, not fall-through this scan.
+
+N02 STABILITY:
+  LD CompareState
+  BMOV D1000 StageB K64
+  REQUIRE compare every word StageA/StageB, including sequence and commit.
+  REQUIRE changed snapshot -> refresh StageA, wait next scan; commit0 -> WAIT.
+
+N03 VALIDATE:
+  REQUIRE StageB magic/version/mode/source/flags/UUID/count schema exact v2.
+  REQUIRE unsigned sequence>0, sequence copy equality, commit modulo relation.
+  REQUIRE COMPUTED CRC32(StageB[0..60]) == StageB[61..62].
+  REQUIRE PLC epoch, receipts/highwater, lease deadline, local isolation,
+          non-UNKNOWN fixture, unique identity, queue/cache capacity.
+  REQUIRE all decisions/errors as PATCH_PLAN.md, no D200/M201/routing.
+
+N04 ACCEPT ONCE:
+  LD ValidatedOnce
+  BMOV StageB QueueSlot K64
+  REQUIRE atomically within state policy: persist receipt/identity/highwater,
+          count+1, advance lease, disable ValidatedOnce before next scan.
+  REQUIRE QueueSlot and all metadata are DATA TEST only, not AUTO inputs.
+
+N05 BUILD_ACK (offset notation is descriptive, not GX syntax):
+  MOV HB116 AckBuf[0]
+  MOV K2 AckBuf[1]
+  MOV LocalTestReadyWord AckBuf[2]
+  MOV StatusWord AckBuf[3]
+  DMOV PlcEpoch AckBuf[4]
+  DMOV PlcLease AckBuf[6]
+  DMOV ReplySequence AckBuf[8]
+  DMOV ReplyPayloadCrc AckBuf[10]
+  DMOV AcceptedTestCount AckBuf[12]
+  REQUIRE COMPUTE CRC32 AckBuf[0..13] -> AckBuf[14..15].
+
+N06 PUBLISH:
+  LD AckBufferComplete
+  BMOV AckBuf D1100 K16
+  REQUIRE WAIT_CHANGE/receipt replay, no repeated acceptance/count increment.
+  REQUIRE re-build CRC for READY/status/lease changes too.
+
+N07 DISABLE/RESET:
+  REQUIRE READY=0 coherently in ACK, no new accepts, retain/reconcile receipt
+          policy; never use M27/M15/servo actions as TEST disable.
+
+STOP: CRC routine, label allocation, uint32 operations, state transitions,
+queue/cache, scan timing, memory conflicts and motion isolation are unresolved
+in actual GXW. Compile/simulator verification must precede download approval.

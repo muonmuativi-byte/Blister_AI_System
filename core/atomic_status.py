@@ -31,7 +31,8 @@ def _new_diagnostics(context):
                 runtime_session_id=context.get('runtime_session_id'),
                 vision_session_id=context.get('vision_session_id'),
                 frame_id=context.get('frame_id'),
-                publication_reason=context.get('publication_reason'), payload_bytes=None,
+                publication_reason=context.get('publication_reason'),
+                durability=context.get('durability', 'DURABLE'), payload_bytes=None,
                 attempt_count=0, retry_count=0, retry_wait_ms=0.0,
                 success=False, errors=[],
                 stages_ms={name: 0.0 for name in ATOMIC_TIMING_STAGES})
@@ -46,7 +47,7 @@ def _finish_diagnostics(value, total_started_ns):
     return value
 
 
-def _atomic_json_write(path, value, *, retries, retry_delay, context=None):
+def _atomic_json_write(path, value, *, retries, retry_delay, context=None, durable=True):
     """Write one complete JSON document and return bounded operation timings."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,11 +83,12 @@ def _atomic_json_write(path, value, *, retries, retry_delay, context=None):
             finally:
                 diagnostics['stages_ms']['FLUSH'] += _elapsed_ms(started_ns)
 
-            started_ns = time.perf_counter_ns()
-            try:
-                os.fsync(stream.fileno())
-            finally:
-                diagnostics['stages_ms']['FSYNC'] += _elapsed_ms(started_ns)
+            if durable:
+                started_ns = time.perf_counter_ns()
+                try:
+                    os.fsync(stream.fileno())
+                finally:
+                    diagnostics['stages_ms']['FSYNC'] += _elapsed_ms(started_ns)
             stream.close(); stream = None
 
             started_ns = time.perf_counter_ns()
@@ -147,10 +149,13 @@ class AtomicJSONPublisher:
     def _transient(exc):
         return isinstance(exc, PermissionError) and getattr(exc, 'winerror', None) in (5, 32, 33)
 
-    def publish(self, value, *, context=None):
+    def publish(self, value, *, context=None, durable=None):
+        if durable is None:
+            durable = (context or {}).get('durability') != 'ATOMIC_EPHEMERAL'
         try:
             return _atomic_json_write(self.path, value, retries=self.retries,
-                                      retry_delay=self.retry_delay, context=context)
+                                      retry_delay=self.retry_delay, context=context,
+                                      durable=durable)
         except OSError as exc:
             diagnostics = getattr(exc, 'atomic_diagnostics', None)
             attempts = diagnostics['attempt_count'] if diagnostics else self.retries + 1
@@ -169,10 +174,12 @@ class AtomicJSONPublisher:
         self._stream.close()
 
 
-def atomic_write_json(path, value, *, context=None):
+def atomic_write_json(path, value, *, context=None, durable=None):
     """One-shot unique-temp write for non-authoritative per-session artifacts."""
+    if durable is None:
+        durable = (context or {}).get('durability') != 'ATOMIC_EPHEMERAL'
     return _atomic_json_write(path, value, retries=0, retry_delay=0,
-                              context=context)
+                              context=context, durable=durable)
 
 
 def atomic_write_bytes(path, payload):

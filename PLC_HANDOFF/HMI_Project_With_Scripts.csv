@@ -1,0 +1,52 @@
+Device List
+Project
+
+Bit
+ , ,Device,Data Type,Points,Screen,Function,Name,Position,Object ID
+ ,0-FF,M1,Bit,,B-2,Bit Switch,,"(736, 176)",10039
+ ,0-FF,M2,Bit,,B-2,Bit Switch,,"(560, 176)",10054
+ ,0-FF,M3,Bit,,B-2,Bit Switch,,"(640, 176)",10003
+ ,0-FF,M4,Bit,,B-2,Bit Switch,,"(912, 176)",10006
+ ,0-FF,M5,Bit,,B-2,Bit Switch,,"(47, 582)",10029
+ ,0-FF,M6,Bit,,B-2,Bit Switch,,"(143, 582)",10030
+ ,0-FF,M7,Bit,,B-2,Bit Switch,,"(95, 635)",10033
+ ,0-FF,M8,Bit,,B-2,Bit Switch,,"(95, 530)",10034
+ ,0-FF,M9,Bit,,B-2,Bit Switch,,"(303, 630)",10048
+ ,0-FF,M10,Bit,,B-2,Bit Switch,,"(303, 535)",10050
+ ,0-FF,M11,Bit,,B-2,Bit Switch,,"(656, 464)",10010
+ ,0-FF,M12,Bit,,B-2,Bit Switch,,"(656, 521)",10013
+ ,0-FF,M13,Bit,,B-2,Bit Switch,,"(656, 577)",10042
+ ,0-FF,M14,Bit,,B-2,Bit Switch,,"(672, 656)",10052
+ ,0-FF,M15,Bit,,B-2,Bit Switch,,"(784, 656)",10053
+ ,0-FF,M16,Bit,,B-2,Bit Switch,,"(816, 176)",10002
+ ,0-FF,M17,Bit,,B-2,Bit Switch,,"(464, 304)",10055
+ ,0-FF,M18,Bit,,B-2,Bit Lamp,,"(480, 176)",10073
+ ,0-FF,M19,Bit,,B-2,Bit Lamp,,"(624, 656)",10075
+ ,0-FF,M20,Bit,,B-2,Bit Switch,,"(255, 584)",10077
+ ,0-FF,M21,Bit,,B-2,Bit Switch,,"(351, 584)",10076
+ ,0-FF,M22,Bit,,B-2,Bit Switch,,"(544, 304)",10078
+ ,0-FF,M23,Bit,,B-2,Bit Switch,,"(624, 304)",10081
+ ,0-FF,M24,Bit,,B-2,Bit Switch,,"(704, 304)",10082
+ ,0-FF,M25,Bit,,B-2,Bit Switch,,"(784, 304)",10098
+ ,0-FF,M26,Bit,,B-2,Bit Switch,,"(48, 304)",10084
+ ,0-FF,M27,Bit,,B-2,Bit Switch,,"(128, 304)",10104
+
+Word
+ , ,Device,Data Type,Points,Screen,Function,Name,Position,Object ID
+ ,0-FF,GD100,Unsigned BIN16,,Common,Screen Switching/Window,,,
+ ,0-FF,GD101,Unsigned BIN16,,Common,Screen Switching/Window,,,
+ ,0-FF,D0,Signed BIN32,,B-2,Numerical Display,,"(512, 472)",10019
+ ,0-FF,D10,Signed BIN32,,B-2,Numerical Display,,"(512, 531)",10020
+ ,0-FF,D20,Signed BIN32,,B-2,Numerical Display,,"(512, 587)",10044
+ ,0-FF,D34,Signed BIN32,,B-2,Numerical Input,,"(730, 474)",10011
+ ,0-FF,D36,Signed BIN32,,B-2,Numerical Input,,"(730, 532)",10012
+ ,0-FF,D38,Signed BIN32,,B-2,Numerical Input,,"(730, 587)",10041
+ ,0-FF,D40,Unsigned BIN32,,B-2,Numerical Input,,"(253, 464)",10032
+ ,0-FF,D50,Signed BIN32,,B-2,Numerical Display,,"(893, 472)",10008
+ ,0-FF,D58,Signed BIN32,,B-2,Numerical Input,,"(464, 672)",10061
+ ,0-FF,D60,Signed BIN32,,B-2,Numerical Display,,"(893, 535)",10009
+ ,0-FF,D70,Signed BIN32,,B-2,Numerical Display,,"(893, 589)",10040
+ ,0-FF,D80,Signed BIN32,,B-2,Numerical Display,,"(893, 656)",10057
+
+Label
+Label Name,CH, ,Device,Data Type,Points,Screen,Function,Name,Position,Object ID

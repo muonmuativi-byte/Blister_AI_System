@@ -1,0 +1,23 @@
+﻿plc_device_or_proposal,definition,direction,approval_state,critical_constraint
+D1000..D1063,Mailbox TX 64xU16,PC_TO_PLC,LEGACY_CONTRACT_ONLY,No live write; need MAILBOX_PROTOCOL.md and native protocol verification
+D1100..D1115,Mailbox ACK 16xU16,PLC_TO_PC,LEGACY_CONTRACT_ONLY,CRC status and identity; ACK != Job DONE
+D1470,Receipt cache occupancy 0..4,PLC_INTERNAL,DIAGNOSTIC_UNAPPROVED,Cannot increment/clear from PC
+D1472..D1473,High-water sequence32 low-first,PLC_INTERNAL,DIAGNOSTIC_UNAPPROVED,Retentivity and ownership not approved
+D1474..D1475,Accepted count32 low-first,PLC_INTERNAL,DIAGNOSTIC_UNAPPROVED,Not completed count
+D1480..D1481,Epoch32 low-first,PLC_INTERNAL,DIAGNOSTIC_UNAPPROVED,PLC-owned; no PC sets
+D1482..D1483,Lease32 low-first,PLC_INTERNAL,DIAGNOSTIC_UNAPPROVED,PLC-owned; no PC sets
+D3184,Execution queue occupancy 0..4,PLC_INTERNAL,DIAGNOSTIC_UNAPPROVED,Observe only in offline simulator
+D3461,Bridge state,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Live per scan
+D3462,Bridge error,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Live per scan
+D3463,Bridge execution queue count,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Live per scan
+D3464,Local handle U16,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Not full identity
+D3465,Bridge outcome,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Not atomic with terminal identity
+D3466,Recovery state,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Not a recovery permission
+D3472..D3535,Active full 64-word identity,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Overwriteable no version
+D3540..D3603,Latest terminal/reconcile 64-word identity,PLC_TO_PC_PROVISIONAL_READ_ONLY,PROVISIONAL_DIAGNOSTIC,Single slot; not reliable terminal feed
+D3198,Local handle commit-last diagnostic,PLC_INTERNAL,NOT_TERMINAL_EVENT_SEQUENCE,Not retained unique sequence
+M502,Reset inhibition path,PLC_INTERNAL,NO_PC_WRITE,State80 DONE blocked when active
+M868,Engineering HOLD latch,PLC_INTERNAL,NO_PC_WRITE,No ordinary reset
+M896,Cold boot HOLD,PLC_INTERNAL,NO_PC_WRITE,Cannot auto-release on restart
+M892..M899,Recovery and simulator bits,PLC_INTERNAL,NO_PC_WRITE,Needs external authorization and SOP
+JOURNAL_ADDR_UNALLOCATED,"Event generation/sequence, commit and ACK",TO_BE_APPROVED,BLOCKED_NO_ADDRESS,No proposed numeric D/M addresses until crossreference/retention verified

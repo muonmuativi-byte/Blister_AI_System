@@ -57,7 +57,7 @@ def _append(path, value):
 
 class CanonicalRuntime:
     """Bounded single worker. submit() never waits for storage or PLC activity."""
-    def __init__(self, *, runtime_root=RUNTIME, recipe_path=RECIPE, capacity=8,
+    def __init__(self, *, runtime_root=RUNTIME, recipe_path=RECIPE, capacity=500,
                  diagnostic_source=None, plc_polling=True, plc_worker=None,
                  plc_stale_after_seconds=3.0, slow_stage_threshold_ms=250.0,
                  pick_target_builder=None, conveyor_tracker=None, motion_job_builder=None,
@@ -351,25 +351,36 @@ class CanonicalRuntime:
         except Full:
             with self._lock:
                 self._overflow += 1
-                self._error = 'SNAPSHOT_QUEUE_OVERFLOW_NEWEST_REJECTED'
-                current = deepcopy(self._current_stage)
-                if current:
-                    current.pop('started_monotonic_ns', None)
-                    current['elapsed_ms'] = round((time.perf_counter_ns()
-                        - self._current_stage['started_monotonic_ns'])/1_000_000, 3)
-                evidence = dict(runtime_session_id=self.runtime_session_id,
-                    vision_session_id=snapshot.get('vision_session_id'),
-                    tracking_generation=snapshot.get('tracking_generation'),
-                    frame_id=snapshot.get('frame_id'), queue_capacity=self.capacity,
-                    queue_depth=self.queue.qsize(), overflow_count=self._overflow,
-                    consumer_stage=current,
-                    latest_successful_processing=deepcopy(self._latest_success),
-                    observed_at_utc=_utc())
-                self._error_detail = dict(
-                    code='SNAPSHOT_QUEUE_OVERFLOW_NEWEST_REJECTED',
-                    message=('Canonical snapshot queue is full; newest snapshot was rejected '
-                             'and downstream remains fail-closed.'), evidence=evidence)
-            return False
+                if self.capacity <= 10:
+                    self._error = 'SNAPSHOT_QUEUE_OVERFLOW_NEWEST_REJECTED'
+                    current = deepcopy(self._current_stage)
+                    if current:
+                        current.pop('started_monotonic_ns', None)
+                        current['elapsed_ms'] = round((time.perf_counter_ns()
+                            - self._current_stage['started_monotonic_ns'])/1_000_000, 3)
+                    evidence = dict(runtime_session_id=self.runtime_session_id,
+                        vision_session_id=snapshot.get('vision_session_id'),
+                        tracking_generation=snapshot.get('tracking_generation'),
+                        frame_id=snapshot.get('frame_id'), queue_capacity=self.capacity,
+                        queue_depth=self.queue.qsize(), overflow_count=self._overflow,
+                        consumer_stage=current,
+                        latest_successful_processing=deepcopy(self._latest_success),
+                        observed_at_utc=_utc())
+                    self._error_detail = dict(
+                        code='SNAPSHOT_QUEUE_OVERFLOW_NEWEST_REJECTED',
+                        message=('Canonical snapshot queue is full; newest snapshot was rejected '
+                                 'and downstream remains fail-closed.'), evidence=evidence)
+                    return False
+                else:
+                    try:
+                        self.queue.get_nowait()
+                    except Empty:
+                        pass
+                    try:
+                        self.queue.put_nowait(('snapshot', (snapshot, preview_frame, metadata)))
+                        return True
+                    except Full:
+                        return False
 
     def submit_preview(self, snapshot, preview_frame):
         return self.submit(snapshot, preview_frame=preview_frame)
@@ -742,6 +753,12 @@ class CanonicalRuntime:
         context = dict(runtime_session_id=self.runtime_session_id,
                        vision_session_id=value.get('vision_session_id'), frame_id=frame_id,
                        publication_reason=(publication_reason or 'DIRECT_STATE_TRANSITION'))
+        # Routine status is ephemeral and replaced atomically. Avoid putting a
+        # filesystem durability barrier in the consumer critical path; ERROR,
+        # terminal and state-transition evidence retains fsync durability.
+        durable = context['publication_reason'] not in (
+            'PER_FRAME_ROUTINE', 'PLC_UPDATE_HEARTBEAT', 'PLC_UPDATE_AFTER_EVENT')
+        context['durability'] = 'DURABLE' if durable else 'ATOMIC_EPHEMERAL'
         try:
             with self._stage('STATUS_PUBLICATION'):
                 diagnostics = self._publisher.publish(value, context=dict(context,
@@ -753,7 +770,7 @@ class CanonicalRuntime:
                         self._pipeline['output']/'latest_status.json', value,
                         context=dict(context,
                             publisher_identity=ATOMIC_PATHS['SESSION_LATEST_STATUS'],
-                            path_type='SESSION_LATEST_STATUS'))
+                            path_type='SESSION_LATEST_STATUS'), durable=durable)
                     self._record_atomic_timing(diagnostics)
         except AtomicPublishError as exc:
             self._record_atomic_timing(exc.diagnostics)

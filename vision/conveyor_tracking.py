@@ -19,6 +19,40 @@ def signed32_from_words(words):
     return value - (1 << 32) if value & 0x80000000 else value
 
 
+def compute_conveyor_tracking(
+    *,
+    x_capture_mm: float,
+    encoder_at_capture: int,
+    current_encoder: int,
+    mm_per_count: float,
+    belt_speed_mm_s: float = 0.0,
+    approach_time_s: float = 0.0,
+) -> dict:
+    """Exact conveyor tracking and Fly-pick intercept calculation.
+
+    Args:
+        x_capture_mm: Physical X position of blister at capture time (mm).
+        encoder_at_capture: Belt encoder reading when frame was exposed (counts).
+        current_encoder: Real-time belt encoder reading (counts).
+        mm_per_count: Physical belt distance per encoder count (mm/count).
+        belt_speed_mm_s: Measured or calculated belt speed (mm/s).
+        approach_time_s: Estimated robot XYZ motion time to match belt speed (s).
+
+    Returns:
+        dict containing delta counts, displacement, current X and flypick intercept X.
+    """
+    delta_counts = current_encoder - encoder_at_capture
+    displacement_mm = delta_counts * mm_per_count
+    current_x = x_capture_mm + displacement_mm
+    intercept_x = current_x + (belt_speed_mm_s * approach_time_s)
+    return {
+        "delta_encoder_counts": delta_counts,
+        "displacement_mm": round(displacement_mm, 4),
+        "current_x_mm": round(current_x, 4),
+        "flypick_target_x_mm": round(intercept_x, 4),
+    }
+
+
 class ConveyorShadowTracker:
     """Maintain diagnostic deltas between unique current encoder polls."""
 

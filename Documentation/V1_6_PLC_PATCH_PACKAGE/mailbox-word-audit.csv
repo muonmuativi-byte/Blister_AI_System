@@ -1,0 +1,81 @@
+﻿device,owner,schema,allocation,gxw,handoff_gap,seq101_word,seq102_word,seq103_word,seq104_word
+D1000,PC_WRITES,magic 0xB116,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,45334,45334,45334,45334
+D1001,PC_WRITES,protocol version 2,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,2,2,2,2
+D1002,PC_WRITES,TEST mode = 1,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,1,1,1
+D1003,PC_WRITES,source 1=SIMULATED_TEST; 2=AI reserved/rejected,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,1,1,1
+D1004,PC_WRITES,sequence uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,101,102,103,104
+D1005,PC_WRITES,sequence uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1006,PC_WRITES,PLC epoch uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,1,1,1
+D1007,PC_WRITES,PLC epoch uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1008,PC_WRITES,lease uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,2,3,4
+D1009,PC_WRITES,lease uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1010,PC_WRITES,quality 0 UNKNOWN / 1 OK / 2 MISSING / 3 BROKEN / 4 WRONG_MODEL,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,2,3,4
+D1011,PC_WRITES,quality validity 1 TEST_DATA_ONLY,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,1,1,1
+D1012,PC_WRITES,reason 1 UNKNOWN; 0 fixture label only,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1013,PC_WRITES,encoder validity 0 INVALID,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1014,PC_WRITES,"encoder signed32, 0.0001 mm/raw; INVALID zero payload LOW",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1015,PC_WRITES,"encoder signed32, 0.0001 mm/raw; INVALID zero payload HIGH",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1016,PC_WRITES,"session UUID word 0, canonical UUID bytes[0:2] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,17344,17344,17344,17344
+D1017,PC_WRITES,"session UUID word 1, canonical UUID bytes[2:4] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,3475,3475,3475,3475
+D1018,PC_WRITES,"session UUID word 2, canonical UUID bytes[4:6] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1749,1749,1749,1749
+D1019,PC_WRITES,"session UUID word 3, canonical UUID bytes[6:8] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,55897,55897,55897,55897
+D1020,PC_WRITES,"session UUID word 4, canonical UUID bytes[8:10] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,35500,35500,35500,35500
+D1021,PC_WRITES,"session UUID word 5, canonical UUID bytes[10:12] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,56607,56607,56607,56607
+D1022,PC_WRITES,"session UUID word 6, canonical UUID bytes[12:14] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,21591,21591,21591,21591
+D1023,PC_WRITES,"session UUID word 7, canonical UUID bytes[14:16] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,41037,41037,41037,41037
+D1024,PC_WRITES,"generation UUID word 0, canonical UUID bytes[0:2] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,59319,59319,59319,59319
+D1025,PC_WRITES,"generation UUID word 1, canonical UUID bytes[2:4] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,18601,18601,18601,18601
+D1026,PC_WRITES,"generation UUID word 2, canonical UUID bytes[4:6] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,2211,2211,2211,2211
+D1027,PC_WRITES,"generation UUID word 3, canonical UUID bytes[6:8] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,9300,9300,9300,9300
+D1028,PC_WRITES,"generation UUID word 4, canonical UUID bytes[8:10] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,57019,57019,57019,57019
+D1029,PC_WRITES,"generation UUID word 5, canonical UUID bytes[10:12] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,17130,17130,17130,17130
+D1030,PC_WRITES,"generation UUID word 6, canonical UUID bytes[12:14] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,64067,64067,64067,64067
+D1031,PC_WRITES,"generation UUID word 7, canonical UUID bytes[14:16] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,61559,61559,61559,61559
+D1032,PC_WRITES,"object UUID word 0, canonical UUID bytes[0:2] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,32952,64965,58960,7388
+D1033,PC_WRITES,"object UUID word 1, canonical UUID bytes[2:4] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,27536,53582,58506,64988
+D1034,PC_WRITES,"object UUID word 2, canonical UUID bytes[4:6] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,12494,59570,46225,55648
+D1035,PC_WRITES,"object UUID word 3, canonical UUID bytes[6:8] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,31837,34390,39257,30292
+D1036,PC_WRITES,"object UUID word 4, canonical UUID bytes[8:10] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,18830,7316,1939,13468
+D1037,PC_WRITES,"object UUID word 5, canonical UUID bytes[10:12] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,7989,55578,35584,7426
+D1038,PC_WRITES,"object UUID word 6, canonical UUID bytes[12:14] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,47465,53654,38530,18903
+D1039,PC_WRITES,"object UUID word 7, canonical UUID bytes[14:16] little-endian",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,55627,46534,38078,26650
+D1040,PC_WRITES,"host handoff ns uint64 word 0, least significant first; NOT capture time",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,51712,51713,51714,51715
+D1041,PC_WRITES,"host handoff ns uint64 word 1, least significant first; NOT capture time",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,15258,15258,15258,15258
+D1042,PC_WRITES,"host handoff ns uint64 word 2, least significant first; NOT capture time",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1043,PC_WRITES,"host handoff ns uint64 word 3, least significant first; NOT capture time",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1044,PC_WRITES,sequence copy uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,101,102,103,104
+D1045,PC_WRITES,sequence copy uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1046,PC_WRITES,pocket_ok count; 65535 UNKNOWN,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,65535,65535,65535,65535
+D1047,PC_WRITES,pocket_empty count; 65535 UNKNOWN,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,65535,65535,65535,65535
+D1048,PC_WRITES,pocket_wrong count; 65535 UNKNOWN,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,65535,65535,65535,65535
+D1049,PC_WRITES,validity flags; TEST must be 0,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1050,PC_WRITES,BOARD X signed32 0.001 mm/raw LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1051,PC_WRITES,BOARD X signed32 0.001 mm/raw HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1052,PC_WRITES,BOARD Y signed32 0.001 mm/raw LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1053,PC_WRITES,BOARD Y signed32 0.001 mm/raw HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1054,PC_WRITES,MACHINE X signed32 0.001 mm/raw LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1055,PC_WRITES,MACHINE X signed32 0.001 mm/raw HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1056,PC_WRITES,MACHINE Y signed32 0.001 mm/raw LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1057,PC_WRITES,MACHINE Y signed32 0.001 mm/raw HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1058,PC_WRITES,calibration status 1 PROVISIONAL,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,1,1,1,1
+D1059,PC_WRITES,time-sync status 0 UNSYNCHRONIZED,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1060,PC_WRITES,RESERVED must be 0,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,0,0,0,0
+D1061,PC_WRITES,CRC32 payload uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,23941,33013,22902,22850
+D1062,PC_WRITES,CRC32 payload uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,49129,55877,48887,16578
+D1063,PC_WRITES,COMMIT = (uint32 sequence % 65535)+1; 0 invalidates,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,"PLC clears PC-owned COMMIT; only nonzero checked, not token relation",102,103,104,105
+D1100,PLC_WRITES,magic 0xB116,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,45334,45334,45334,45334
+D1101,PLC_WRITES,protocol version 2,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Layout declared; full validation/ownership implementation not demonstrated,2,2,2,2
+D1102,PLC_WRITES,"READY 0/1, includes local test isolation",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,"READY tied to M200 Auto, not isolated DATA TEST",1,1,1,1
+D1103,PLC_WRITES,"status/error enum (combined, see below)",PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,"Always IDLE=0 in handoff, not ACCEPTED_TEST",1,1,1,1
+D1104,PLC_WRITES,PLC epoch uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo PC epoch/lease; no PLC authority established,1,1,1,1
+D1105,PLC_WRITES,PLC epoch uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo PC epoch/lease; no PLC authority established,0,0,0,0
+D1106,PLC_WRITES,lease uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo PC epoch/lease; no PLC authority established,2,3,4,5
+D1107,PLC_WRITES,lease uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo PC epoch/lease; no PLC authority established,0,0,0,0
+D1108,PLC_WRITES,ACK sequence uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo without complete validation; not proof of acceptance,101,102,103,104
+D1109,PLC_WRITES,ACK sequence uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo without complete validation; not proof of acceptance,0,0,0,0
+D1110,PLC_WRITES,ACK payload CRC32 uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo without complete validation; not proof of acceptance,23941,33013,22902,22850
+D1111,PLC_WRITES,ACK payload CRC32 uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,Echo without complete validation; not proof of acceptance,49129,55877,48887,16578
+D1112,PLC_WRITES,accepted TEST count uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,DINC without sequence/UID dedup shown,1,2,3,4
+D1113,PLC_WRITES,accepted TEST count uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,DINC without sequence/UID dedup shown,0,0,0,0
+D1114,PLC_WRITES,ACK CRC32 uint32 LOW,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,ACK CRC calculation absent from supplied IL,57396,54790,41509,45529
+D1115,PLC_WRITES,ACK CRC32 uint32 HIGH,PENDING_FULL_GX_GOT_AUDIT,NOT_VERIFIED,ACK CRC calculation absent from supplied IL,8060,36215,35784,26839

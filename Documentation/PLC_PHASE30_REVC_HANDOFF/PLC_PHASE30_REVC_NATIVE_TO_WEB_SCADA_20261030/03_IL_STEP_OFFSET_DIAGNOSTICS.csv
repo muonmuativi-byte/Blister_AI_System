@@ -1,0 +1,7 @@
+﻿instruction_index_zero_based,candidate_step,gx_export_step,gx_step_minus_candidate,opcode,operands
+0,0,0,0,LD,SM403
+1191,2846,2845,-1,AND>=,D3110 K1
+1215,2895,2895,0,LD,T103
+1253,2970,2971,1,LD,T100
+1264,2996,2998,2,LD,T101
+1276,3023,3026,3,LD,T102

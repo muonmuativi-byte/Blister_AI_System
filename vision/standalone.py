@@ -26,7 +26,7 @@ DEFAULTS = dict(
     manifest=str(ROOT / ".runtime/p4_tracking/input/capture-20261016T103044647005Z/sequence.json"),
     calibration=str(ROOT / ".runtime/camera_calibration/reprint/P1-A-20261016-132546/board-plane.json"),
     detection_roi=os.getenv("BLISTER_DETECTION_ROI", str(ROOT / "vision/config/detection_roi_v1.json")),
-    model=os.getenv("BLISTER_VISION_MODEL", ""),
+    model=os.getenv("BLISTER_VISION_MODEL", str(ROOT / "models" / "best.pt") if (ROOT / "models" / "best.pt").exists() else "D:\\KhoaHocDoAn\\Main!!!\\Pylon_Viewer\\Dataset(Fake)\\best.pt"),
     setup_id="P1-A-20261016-132546", serial="22452240")
 
 
@@ -296,6 +296,14 @@ class VisionApp:
         if not self.start(show_error=False):
             self.close(reason="AUTO_LIVE_START_FAILED")
 
+    def auto_start_replay(self):
+        """Select REPLAY REAL and start this GUI's existing VisionSession once."""
+        self.source.set("REPLAY REAL")
+        self.confirmed.set(True)
+        self.log("Launcher GUI auto-replay requested; using this window's single VisionSession.")
+        if not self.start(show_error=False):
+            self.close(reason="AUTO_REPLAY_START_FAILED")
+
     def stop(self):
         self.session.stop()
 
@@ -466,14 +474,14 @@ class VisionApp:
         self.log(f"Exit requested ({reason}); waiting for worker cleanup. No forced camera termination.")
 
 
-def main(*, auto_start_live=False, stop_request_path=None):
+def main(*, auto_start_live=False, auto_start_replay=False, stop_request_path=None):
     root, runtime = None, None
     try:
         with single_owner(RUNTIME / "owner.lock"):
             from vision.canonical_runtime import CanonicalRuntime
             runtime = CanonicalRuntime()
             root = tk.Tk()
-            app = VisionApp(root, session=VisionSession(snapshot_sink=runtime))
+            app = VisionApp(root, session=VisionSession(snapshot_sink=runtime, replay_loop=auto_start_replay))
 
             def callback_error(exc_type, exc_value, exc_traceback):
                 traceback.print_exception(exc_type, exc_value, exc_traceback, file=sys.stderr)
@@ -494,6 +502,9 @@ def main(*, auto_start_live=False, stop_request_path=None):
             if auto_start_live:
                 print(f"VISION GUI AUTO-LIVE • pid={os.getpid()} python={sys.executable}", flush=True)
                 root.after(100, app.auto_start_live)
+            elif auto_start_replay:
+                print(f"VISION GUI AUTO-REPLAY • pid={os.getpid()} python={sys.executable}", flush=True)
+                root.after(100, app.auto_start_replay)
             try:
                 root.mainloop()
             finally:
@@ -511,6 +522,71 @@ def main(*, auto_start_live=False, stop_request_path=None):
         messagebox.showerror("Vision Standalone", str(exc), parent=root)
         root.destroy()
         return 1
+
+
+def run_headless_replay(*, stop_request_path=None, loop=True):
+    """Run the existing VisionSession/canonical owner with REPLAY REAL without a GUI."""
+    runtime = session = None
+    stopping = False
+    started = time.monotonic()
+
+    def milestone(message):
+        print(f"VISION STARTUP +{time.monotonic()-started:.3f}s • {message}", flush=True)
+
+    def request_stop(*_):
+        nonlocal stopping
+        stopping = True
+        if session is not None:
+            session.stop()
+
+    previous = {}
+    for name in (signal.SIGINT, signal.SIGTERM):
+        previous[name] = signal.signal(name, request_stop)
+    try:
+        milestone(f"pid={os.getpid()} python={sys.executable} (HEADLESS REPLAY)")
+        milestone(f"model={DEFAULTS['model']} roi={DEFAULTS['detection_roi']}")
+        with single_owner(RUNTIME / "owner.lock"):
+            milestone("camera/canonical owner lock acquired")
+            from vision.canonical_runtime import CanonicalRuntime
+            runtime = CanonicalRuntime()
+            milestone("canonical runtime created; snapshot sink attached")
+            session = VisionSession(snapshot_sink=runtime, replay_loop=loop)
+            config = SessionConfig(source="REPLAY REAL", output_root=str(RUNTIME / "sessions"),
+                                   live_confirmed=False, **DEFAULTS)
+            milestone(f"VisionSession configured source={config.source} manifest={Path(config.manifest).name}")
+            session.start(config)
+            last = None
+            while session.busy:
+                if stop_request_path and Path(stop_request_path).is_file() and not stopping:
+                    stopping = True
+                    print("VISION STOP REQUESTED • launcher session request received", flush=True)
+                    session.stop()
+                status = session.status()
+                current = (status.get("state"), status.get("message"))
+                if current != last:
+                    print(f"VISION +{time.monotonic()-started:.3f}s • " + " • ".join(str(value) for value in current), flush=True)
+                    last = current
+                time.sleep(.2)
+            status = session.status()
+            milestone(f"worker exited state={status.get('state')}")
+            if stopping and status.get("state") in ("STOPPED", "COMPLETED"):
+                return 0
+            if status.get("state") == "ERROR":
+                print("VISION ERROR • " + status.get("message", "unknown"), flush=True)
+                return 1
+            return 0 if stopping else 1
+    except Exception as exc:
+        print(f"VISION START FAILED • {type(exc).__name__}: {exc}", flush=True)
+        return 1
+    finally:
+        if session is not None:
+            session.stop()
+            if session.thread is not None:
+                session.thread.join(timeout=15)
+        if runtime is not None:
+            runtime.close()
+        for name, handler in previous.items():
+            signal.signal(name, handler)
 
 
 def run_headless_basler_live(*, stop_request_path=None):

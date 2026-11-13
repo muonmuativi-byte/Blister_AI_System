@@ -1,0 +1,34 @@
+{
+  "generated_utc": "2026-10-29T05:56:18.095360+00:00",
+  "origin": "DEMO_SAMPLE",
+  "frame_id": "DEMO_FRAME_001",
+  "queue_capacity_current": 4,
+  "job_count": 1,
+  "queue_overflow": false,
+  "jobs": [
+    {
+      "job_id": "DEMO_FRAME_001:0",
+      "camera_id": "basler_1",
+      "frame_id": "DEMO_FRAME_001",
+      "class_name": "OK",
+      "class_code": null,
+      "confidence": 0.95,
+      "center_px": [
+        170.0,
+        165.0
+      ],
+      "bbox_xyxy": [
+        100,
+        110,
+        240,
+        220
+      ],
+      "world_mm": null,
+      "encoder_count_at_capture": null,
+      "protocol_seq": null,
+      "status": "WAITING_FOR_CALIBRATION_AND_PROTOCOL_MAPPER"
+    }
+  ],
+  "plc_write_performed": false,
+  "motion_command_performed": false
+}

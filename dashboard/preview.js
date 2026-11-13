@@ -67,7 +67,7 @@ function previewTransportFailure(state) {
 }
 function previewNavigate(page) {
     finishPreviewBackoff();
-    previewGeneration++; previewActive=page==='overview';
+    previewGeneration++; previewActive=page==='vision' || page==='overview';
     clearTimeout(previewTimer);previewTimer=null;previewNext=0;previewFailures=0;
     if(previewActive) resetCameraPreviewDiagnostics(false);
     if(previewController) previewController.abort();

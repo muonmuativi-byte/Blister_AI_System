@@ -1,0 +1,36 @@
+﻿Device,Size,Owner,Vai trò
+D1000–D1063,64 words,PC,TX mailbox; D1063 COMMIT thuộc PC
+D1100–D1115,16 words,PLC,ACK mailbox
+D1200–D1263,64 words,PLC,Stage A
+D1264–D1327,64 words,PLC,Stage B
+D1328–D1391,64 words,PLC,Snapshot hợp lệ
+D1400,1 word,PLC,State hiện tại
+D1401,1 word,PLC,State kế tiếp
+D1402,1 word,PLC,Status nội bộ
+D1403,1 word,PLC,READY tính lại
+D1410–D1421,12 words,PLC,Tính COMMIT từ seq uint32
+D1422–D1425,4 words,PLC,Seq/highwater XOR 80000000 để so sánh unsigned
+D1440–D1455,16 words,PLC,ACK staging
+D1460–D1461,2 words,PLC,CRC accumulator
+D1462,1 word,PLC,Word counter
+D1463,1 word,PLC,Bit counter
+D1464,1 word,PLC,CRC LSB
+D1465,1 word,PLC,Word zero
+D1470,1 word,PLC,Cache used 0..4
+D1472–D1473,2 words,PLC,Highwater sequence
+D1474–D1475,2 words,PLC,Accepted count uint32
+D1480–D1481,2 words,PLC,Epoch; manager chưa hoàn tất
+D1482–D1483,2 words,PLC,Lease; manager chưa hoàn tất
+D1500–D1560,61 words,PLC,CRC work buffer; ACK dùng 14 words đầu
+D1600–D1663,64 words,PLC,Receipt slot 1
+D1664–D1727,64 words,PLC,Receipt slot 2
+D1728–D1791,64 words,PLC,Receipt slot 3
+D1792–D1855,64 words,PLC,Receipt slot 4
+M300,1 bit,Local,TEST request; mặc định OFF
+M301,1 bit,PLC,Enable bộ nhận; chưa có logic bật hoàn chỉnh
+M302,1 bit,PLC,Session valid
+M303,1 bit,PLC,Fault
+M304,1 bit,PLC,Isolation verified; chưa có bằng chứng để SET
+M305,1 bit,PLC,Lease valid; RST sau accept
+M306,1 bit,PLC,Commit permission; OUT tổ hợp state250
+M320–M383,64 bits,PLC,Kết quả BKCMP
