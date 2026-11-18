@@ -4,12 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blister SCADA System</title>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" sizes="any">
-<link rel="stylesheet" href="style.css?v=20261112_pockets">
+<link rel="stylesheet" href="style.css?v=20261113_academic_history">
 <script src="history-ui.js" defer></script>
-<script src="run-history.js" defer></script>
+<script src="run-history.js?v=20261113_academic_history" defer></script>
 <script src="exports.js" defer></script>
 <script src="preview.js" defer></script>
-<script src="dashboard.js?v=20261112_pockets" defer></script>
+<script src="dashboard.js?v=20261113_academic_history" defer></script>
 </head>
 <body>
 <section id="login-panel" class="login-screen" aria-labelledby="login-title">
@@ -64,6 +64,9 @@
       </button>
       <button id="btn-auto-stop" class="btn-scada-auto btn-stop" type="button" title="Dừng chế độ chạy AUTO (Phát xung M502 tới PLC)">
         <span class="btn-icon">⏹</span> DỪNG AUTO
+      </button>
+      <button id="btn-reset-track" class="btn-scada-auto btn-reset-track" type="button" title="Đặt lại bộ đếm mã sản phẩm (Track ID) về T00001">
+        <span class="btn-icon">↺</span> RESET TRACK ID
       </button>
     </div>
   </div>
@@ -365,11 +368,11 @@
 <div class="run-workspace"><section class="panel table-panel run-list"><h3>MACHINE RUNS <span>Mới nhất trước • Tối đa 100 phiên</span></h3><div class="table-scroll"><table class="run-table"><thead><tr><th>Thời gian bắt đầu</th><th>Thời gian kết thúc</th><th>Trạng thái</th></tr></thead><tbody id="run-rows"></tbody></table></div></section>
 <div id="run-detail" class="run-detail">
 <section class="panel"><h3>SELECTED RUN <span id="hist-source" class="badge unknown">UNKNOWN</span></h3><span id="hist-id" style="display:none !important;" hidden></span><p id="hist-status" class="scope" role="status">Chọn một machine run.</p><p id="hist-times" class="scope">—</p><div class="metric-grid"><div><span>Tổng</span><strong id="hist-total">—</strong></div><div><span>Đạt (OK)</span><strong id="hist-ok">—</strong></div><div><span>Lỗi (NG)</span><strong id="hist-ng">—</strong></div><div><span>Lỗi HT</span><strong id="hist-error">—</strong></div><div><span>Quá giờ</span><strong id="hist-timeout">—</strong></div><div><span>Tỷ lệ Đạt</span><strong id="hist-ok-rate">—</strong></div><div><span>Tỷ lệ Lỗi</span><strong id="hist-ng-rate">—</strong></div><div><span>Đang chờ</span><strong id="hist-pending">—</strong></div><div><span>Đã phân loại</span><strong id="hist-sorted">—</strong></div><div><span>Lệch khay</span><strong id="hist-mismatch">—</strong></div></div><p class="scope">Tỷ lệ trên OK + NG • Tổng toàn run từ backend, không suy luận từ Product ID.</p></section>
-<section class="panel"><h3>PRODUCT HISTORY <span>Chi tiết các vỉ kiểm tra trong phiên</span></h3><p id="hist-product-note" class="scope">Chưa có run được chọn.</p><div class="table-scroll history-products"><table><thead><tr><th>Thời gian</th><th>Mã sản phẩm (Product ID)</th><th>Kết quả (Result)</th><th>Loại lỗi (Defect)</th></tr></thead><tbody id="hist-products"></tbody></table></div></section>
-<div class="history-charts"><section class="panel"><h3>OK vs NG DISTRIBUTION</h3><div id="hist-distribution" class="history-chart"></div></section><section class="panel"><h3>INSPECTION TIME</h3><div id="hist-inspections" class="history-chart"></div></section></div>
+<section class="panel"><h3>PRODUCT HISTORY <span>Chi tiết các vỉ kiểm tra trong phiên</span></h3><p id="hist-product-note" class="scope">Chưa có run được chọn.</p><div class="table-scroll history-products"><table><thead><tr><th>Thời gian</th><th>Mã sản phẩm (Product ID)</th><th>Túi thuốc (Pockets)</th><th>Kết quả (Result)</th><th>Loại lỗi (Defect)</th></tr></thead><tbody id="hist-products"></tbody></table></div></section>
+<div class="history-charts"><section class="panel"><h3>PHÂN BỐ 4 HƯỚNG PHÂN LOẠI &amp; LỖI <span>Defect &amp; 4-Box Sorting Distribution</span></h3><div id="hist-distribution" class="history-chart"></div></section><section class="panel"><h3>ĐỘ TRỄ SUY LUẬN AI vs NGƯỠNG REAL-TIME <span>AI Latency vs 33.3ms (30 FPS) Limit</span></h3><div id="hist-inspections" class="history-chart"></div></section></div>
 <p id="hist-chart-note" class="scope">Chọn run để xem biểu đồ.</p><p id="hist-telemetry" class="scope">Speed / Production cumulative: NOT AVAILABLE — API chưa có series theo machine run.</p>
 </div></div></section>
 <section id="placeholder-page" class="placeholder" hidden><span class="eyebrow">SCADA WORKSPACE</span><h2 id="placeholder-title"></h2><p>Trang chưa được triển khai trong phase này.</p><p>Không có dữ liệu mô phỏng hiển thị thay thế chức năng.</p><button id="back-home" type="button">← HOME</button></section>
-</main><footer><span id="page-message" role="status">Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.</span><span id="as-of">AS OF —</span></footer>
+</main><footer><span id="page-message" role="status">Hệ Thống Giám Sát Và Phân Tích BLISTER PACK</span><span id="as-of">—</span></footer>
 </div>
 </body></html>

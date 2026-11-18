@@ -639,6 +639,7 @@ class CanonicalRuntime:
             bbox_xyxy_px=parent.get('bbox_xyxy_px') if parent else None,
             center_px=parent.get('center_px') if parent else None,
             live_pocket_counts=deepcopy((latest.get('evidence') or {}).get('latest_counts')),
+            pockets=deepcopy(parent.get('pockets') or (latest.get('evidence') or {}).get('latest_pockets') or []),
             detection_roi_status=latest.get('detection_roi_status'),
             calibration_roi_status=latest.get('calibration_roi_status'),
             quality_status='NOT_EVALUATED', quality_valid=False)

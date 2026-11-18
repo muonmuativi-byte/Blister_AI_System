@@ -179,14 +179,21 @@ class BoundedPreviewResponse(Response):
 
 @router.get('/vision/preview')
 async def latest_preview(request: Request, session=Depends(require_user)):
-    # Local MVP only. A custom same-origin header also prevents image embedding on other sites.
-    if (WEB_ORIGIN != 'http://127.0.0.1:8000'
-            or request.headers.get('x-scada-preview') != '1'
-            or request.headers.get('sec-fetch-site', 'same-origin') != 'same-origin'
-            or request.headers.get('origin', WEB_ORIGIN) != WEB_ORIGIN
-            or request.client is None or request.client.host not in ('127.0.0.1', '::1')
-            or any(h in request.headers for h in ('forwarded', 'x-forwarded-for', 'cf-connecting-ip'))):
+    # Local loopback or authenticated Cloudflare Quick Tunnel origin.
+    is_tunnel = WEB_ORIGIN.startswith('https://') and WEB_ORIGIN.endswith('.trycloudflare.com')
+    if not is_tunnel and WEB_ORIGIN != 'http://127.0.0.1:8000':
         raise HTTPException(403, 'Local same-origin preview required')
+    if request.headers.get('x-scada-preview') != '1':
+        raise HTTPException(403, 'Preview header required')
+    if request.headers.get('sec-fetch-site', 'same-origin') != 'same-origin':
+        raise HTTPException(403, 'Same-origin preview required')
+    origin = request.headers.get('origin')
+    if origin and origin != WEB_ORIGIN:
+        raise HTTPException(403, 'Origin mismatch')
+    if not is_tunnel:
+        if (request.client is None or request.client.host not in ('127.0.0.1', '::1')
+                or any(h in request.headers for h in ('forwarded', 'x-forwarded-for', 'cf-connecting-ip'))):
+            raise HTTPException(403, 'Local same-origin preview required')
     store = store_for(request)
     reserve_viewer(store, str(session.id))
     state = preview_state(store)

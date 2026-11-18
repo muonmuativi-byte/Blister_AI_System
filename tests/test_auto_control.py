@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch, MagicMock
-from backend.auto_control import auto_start, auto_stop, pulse_m_bit
+from backend.auto_control import auto_start, auto_stop, reset_track, pulse_m_bit
 from database.auth import Session
 from uuid import uuid4
 
@@ -14,6 +14,12 @@ class TestAutoControl(unittest.TestCase):
             role="MANAGER",
             expires_at=None
         )
+
+    def tearDown(self):
+        from pathlib import Path
+        req = Path(".runtime/vision_standalone/reset_track.request")
+        if req.is_file():
+            req.unlink(missing_ok=True)
 
     def test_pulse_m_bit_frame_encoding(self):
         with patch("socket.socket") as mock_sock_cls:
@@ -55,6 +61,12 @@ class TestAutoControl(unittest.TestCase):
             self.assertEqual(res["status"], "SUCCESS")
             self.assertEqual(res["action"], "STOP")
             self.assertEqual(res["device"], "M502")
+
+    def test_reset_track_endpoint_success(self):
+        res = reset_track(self.mock_session)
+        self.assertEqual(res["status"], "SUCCESS")
+        self.assertEqual(res["action"], "RESET_TRACK")
+        self.assertIn("T00001", res["detail"])
 
     def test_auto_start_endpoint_plc_unreachable(self):
         with patch("backend.auto_control.pulse_m_bit", side_effect=RuntimeError("PLC Timeout")):

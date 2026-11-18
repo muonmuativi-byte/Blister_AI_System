@@ -122,32 +122,23 @@ def render_overlay(frame, calibration, snapshot, source, *, include_pockets=True
         c.cv2.drawMarker(image, (u, v), color, c.cv2.MARKER_CROSS, 15, 2)
         tr = tracks.get(tid)
         mm = tr["board_projection_mm"] if tr else None
-        labels = [f"{tid or 'UNASSIGNED'} {d['class_name']} {d['confidence']:.3f} CAL ROI {d['roi_decision']}",
-                  f"px ({u},{v}) | {tr['state'] if tr else item['reason']}",
-                  f"BOARD~ ({mm[0]:.2f},{mm[1]:.2f}) mm" if mm is not None else "BOARD unavailable | NOT PICK"]
-        top = max(135, min(y1-65, 860))
+        labels = [f"Vi {tid or 'Chua gan'} • {d['class_name']} (Conf {d['confidence']:.2f})",
+                  f"Toa do: ({u}, {v}) px • Trang thai: {tr['state'] if tr else item['reason']}"]
+        top = max(45, min(y1-45, 880))
         left = max(2, min(x1, 870))
-        c.cv2.rectangle(image, (left, top-18), (left+405, top+46), (20, 20, 20), -1)
+        c.cv2.rectangle(image, (left, top-16), (left+380, top+26), (16, 20, 26), -1)
         for j, label in enumerate(labels):
-            c.cv2.putText(image, label, (left+3, top+21*j), c.cv2.FONT_HERSHEY_SIMPLEX, .49, color, 1)
+            c.cv2.putText(image, label, (left+4, top+16*j), c.cv2.FONT_HERSHEY_SIMPLEX, .48, color, 1, c.cv2.LINE_AA)
     if include_pockets:
         draw_pockets(image, snapshot)
     for d in snapshot.get("unresolved_blisters", []):
         x1, y1, x2, y2 = map(round, d["bbox_xyxy_px"])
         color = bgr_color(CLASS_COLORS.get(d["class_name"], "#FF8A24"))
         c.cv2.rectangle(image, (x1, y1), (x2, y2), color, 3)
-        c.cv2.putText(image, "AMBIGUOUS PARENT - NO ID", (x1, max(125, y1)), c.cv2.FONT_HERSHEY_SIMPLEX, .45, color, 1)
-    lines = [f"P4 {source} | {snapshot['time_source']} | {snapshot['frame_id']} t={snapshot['timestamp_s']:.3f}s",
-             "PROVISIONAL | calibration_valid=false | machine_ready=false | quality=NOT_EVALUATED",
-             f"Session confirmed tracks={snapshot['confirmed_tracks_total']} (NOT product count) | encoder NOT_AVAILABLE",
-             "LOST: " + ', '.join(t['track_id'] for t in snapshot['active_tracks'] if t['state'] == 'LOST')
-             + " | EXPIRED: " + ', '.join(t['track_id'] for t in snapshot['expired_tracks'])]
-    if roi:
-        lines[0] = lines[0].replace("P4 ", "V1.4 ", 1)
-        lines[2] = "WHITE: DETECTION ROI (proposed) | PURPLE: CAL ROI (provisional) | PICK ROI: NOT CONFIGURED"
-    c.cv2.rectangle(image, (0, 0), (1279, 108), (15, 15, 15), -1)
-    for i, line in enumerate(lines):
-        c.cv2.putText(image, line, (10, 23+26*i), c.cv2.FONT_HERSHEY_SIMPLEX, .55, (0, 240, 255), 1)
+        c.cv2.putText(image, "AMBIGUOUS PARENT - NO ID", (x1, max(45, y1)), c.cv2.FONT_HERSHEY_SIMPLEX, .45, color, 1)
+    c.cv2.rectangle(image, (0, 0), (1279, 32), (18, 22, 28), -1)
+    header_text = f"BASLER LIVE  |  Frame: {snapshot.get('frame_id', '—')}  |  Vi dang bam vet: {len(snapshot.get('active_tracks', []))} vi"
+    c.cv2.putText(image, header_text, (12, 22), c.cv2.FONT_HERSHEY_SIMPLEX, .55, (220, 240, 255), 1, c.cv2.LINE_AA)
     return image
 
 

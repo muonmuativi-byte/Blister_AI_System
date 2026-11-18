@@ -43,6 +43,7 @@ class PreviewTests(TestCase):
         self.t=0.0
         self.store=ObservationStore(VisionIngestConfig(True,TEST_TOKEN,'REAL'),clock=lambda:self.t,wall_clock=lambda:NOW+timedelta(seconds=self.t))
         self.enterContext(patch.object(app.state,'vision_observations',self.store,create=True))
+        self.enterContext(patch('backend.vision_preview.canonical_preview_state', return_value=None))
         self.auth=self.enterContext(patch('backend.auth.get_session',return_value=session()))
         for name in ('psycopg2.connect','socket.socket.connect','database.products.record_inspection','core.product_manager.product_manager.generate_product_id'):
             self.enterContext(patch(name,side_effect=AssertionError('Forbidden side effect')))
@@ -314,3 +315,20 @@ class PreviewTests(TestCase):
             self.assertEqual(packet['envelope']['observation']['quality_status'],'NOT_EVALUATED')
         self.t+=5.01
         self.assertEqual(json.loads(self.get()[1])['status'],'STALE')
+
+    def test_cloudflare_tunnel_preview_allowed(self):
+        self.assertEqual(self.post()[0], 202)
+        from core.settings import WEB_HOST
+        origin = f"https://{WEB_HOST}.trycloudflare.com"
+        with patch("backend.vision_preview.WEB_ORIGIN", origin):
+            code, raw, headers = self.runner.run(request("/vision/preview", headers={
+                "host": WEB_HOST,
+                "x-scada-preview": "1",
+                "sec-fetch-site": "same-origin",
+                "origin": origin,
+                "cf-connecting-ip": "198.51.100.2",
+                "x-forwarded-for": "198.51.100.2"
+            }))
+            self.assertEqual(code, 200)
+            state, image = unpack_preview(raw)
+            self.assertEqual(state["status"], "LIVE")

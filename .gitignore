@@ -1,5 +1,6 @@
 .env
 venv/
+yolo_basler_env/
 __pycache__/
 *.pyc
 Database_Backup/*.dump

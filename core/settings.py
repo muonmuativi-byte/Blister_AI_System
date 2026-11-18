@@ -17,7 +17,9 @@ def number(name, default, minimum=0.1):
 STALE_SECONDS = number('BLISTER_STALE_SECONDS', '5')
 POLL_SECONDS = number('BLISTER_POLL_SECONDS', '1')
 OLLAMA_MODEL = os.getenv('BLISTER_OLLAMA_MODEL', 'qwen2.5:1.5b')
-OLLAMA_URL = os.getenv('BLISTER_OLLAMA_URL', 'http://127.0.0.1:11434/api/generate')
+OLLAMA_URL = os.getenv('BLISTER_OLLAMA_URL', 'http://127.0.0.1:11434/api/chat')
+GEMINI_API_KEY = os.getenv('BLISTER_GEMINI_API_KEY', '').strip()
+GEMINI_MODEL = os.getenv('BLISTER_GEMINI_MODEL', 'gemini-flash-lite-latest').strip()
 
 # Browser Auth is same-origin. Plain HTTP is restricted to this local simulation host.
 from urllib.parse import urlsplit

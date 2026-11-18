@@ -182,6 +182,7 @@ class VisionSession:
         self._snapshot_sink = snapshot_sink
         self._replay_loop = replay_loop
         self._lock, self._stop = threading.Lock(), threading.Event()
+        self._reset_requested = threading.Event()
         self._lifecycle = threading.RLock()
         self.vision_session_id = str(uuid4())
         self._pending_generation = None
@@ -262,6 +263,10 @@ class VisionSession:
             if self.busy:
                 self._stop.set()
                 self._state("STOPPING", "Waiting for current inference / releasing source")
+
+    def request_tracker_reset(self):
+        """Request live tracker counter reset back to T00001 during streaming."""
+        self._reset_requested.set()
 
     def reset_tracking(self, event_root, reason="OPERATOR_RESET"):
         """Stopped-only reset; no camera action, no access to a running worker's tracker."""
@@ -356,6 +361,14 @@ class VisionSession:
                         break
                     if result.names != model.names:
                         raise ValueError("Result class schema differs from selected model")
+                    if self._reset_requested.is_set():
+                        self._reset_requested.clear()
+                        tracker._tracks.clear()
+                        tracker._next_id = 1
+                        tracker._count = 0
+                        summary["new_tracks"] = 0
+                        summary["lost_events"] = 0
+                        summary["expired_tracks"] = 0
                     observations = analyze_result(frame, result, cal, config.setup_id)
                     observations = tracker.resolve_parents(observations, item['timestamp_s'])
                     if roi:

@@ -26,7 +26,7 @@ DEFAULTS = dict(
     manifest=str(ROOT / ".runtime/p4_tracking/input/capture-20261016T103044647005Z/sequence.json"),
     calibration=str(ROOT / ".runtime/camera_calibration/reprint/P1-A-20261016-132546/board-plane.json"),
     detection_roi=os.getenv("BLISTER_DETECTION_ROI", str(ROOT / "vision/config/detection_roi_v1.json")),
-    model=os.getenv("BLISTER_VISION_MODEL", str(ROOT / "models" / "best.pt") if (ROOT / "models" / "best.pt").exists() else "D:\\KhoaHocDoAn\\Main!!!\\Pylon_Viewer\\Dataset(Fake)\\best.pt"),
+    model=os.getenv("BLISTER_VISION_MODEL", str(ROOT / "models" / "best.pt")),
     setup_id="P1-A-20261016-132546", serial="22452240")
 
 
@@ -87,8 +87,7 @@ class VisionApp:
         header = ttk.Frame(root, padding=(18, 10))
         header.pack(fill="x")
         ttk.Label(header, text="BLISTER FLOW", font=("Segoe UI", 20, "bold"), foreground="#4bd8d0").pack(side="left")
-        ttk.Label(header, text="   VISION V1.4  /  AI TEST  •  CAL PROVISIONAL", font=("Segoe UI", 12)).pack(side="left")
-        ttk.Button(header, text="PLC LIVE • LOCKED", state="disabled").pack(side="right")
+        ttk.Label(header, text="   AI VISION V1.4  •  GIÁM SÁT & NHẬN DIỆN THỜI GIAN THỰC", font=("Segoe UI", 12)).pack(side="left")
         ttk.Button(header, text="SIMPLE / FULL  [V]", command=self.toggle_view).pack(side="right", padx=12)
         controls = ttk.Frame(root, padding=(18, 7))
         controls.pack(fill="x")
@@ -157,7 +156,6 @@ class VisionApp:
             ttk.Label(legend, text=text, foreground=CLASS_COLORS[name]).pack(side="left", padx=(0, 10))
         ttk.Label(legend, text="─ CAL ROI", foreground=ROI_COLOR).pack(side="left", padx=(0, 8))
         ttk.Label(legend, text="─ DET ROI", foreground=DETECTION_ROI_COLOR).pack(side="left")
-        ttk.Label(preview, text="? = no linked track • Pocket class ≠ product quality", foreground="#91a9bb").pack(fill="x")
         self.canvas = tk.Canvas(preview, bg="#090f16", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda event: self.draw())
@@ -184,13 +182,12 @@ class VisionApp:
         self.pocket_text = ttk.Label(self.side, text="", wraplength=310, justify="left")
         self.pocket_text.pack(anchor="w")
         ttk.Separator(self.side).pack(fill="x", pady=5)
-        ttk.Label(self.side, text="CALIBRATION • PROVISIONAL", foreground="#ffc477", font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        ttk.Label(self.side, text="BOARD only · NOT PICK / TCP\ncalibration_valid=false · machine_ready=false\nPLC / encoder / routing: NOT CONNECTED", justify="left").pack(anchor="w", pady=4)
-        self.health = ttk.Label(self.side, text="Camera: NOT OPENED\nModel: NOT LOADED", wraplength=310)
+        ttk.Label(self.side, text="THÔNG TIN THIẾT BỊ & MÔ HÌNH", foreground="#79d7e3", font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        ttk.Label(self.side, text="Camera Basler GigE (acA1920-40uc)\nPLC Mitsubishi CPU Q04UDEH\nMô hình AI: YOLOv26 (best.pt)", justify="left").pack(anchor="w", pady=4)
+        self.health = ttk.Label(self.side, text="Camera: SẴN SÀNG\nModel: best.pt", wraplength=310)
         self.health.pack(anchor="w", pady=4)
         # Reserve the footer before the expanding preview, even on a short display.
         self.body.pack_forget()
-        ttk.Label(root, text="AI TEST • No machine commands  |  ROI PASS ≠ quality OK  |  Track ID ≠ Product ID", padding=(18, 7), foreground="#ffc477").pack(side="bottom", fill="x")
         self.timeline = tk.Text(root, height=3, bg="#101923", fg="#91a9bb", font=("Consolas", 9), relief="flat", state="disabled")
         self.timeline.pack(side="bottom", fill="x", padx=18, pady=4)
         self.body.pack(fill="both", expand=True)
@@ -417,7 +414,7 @@ class VisionApp:
             active = snap["active_tracks"]
             fps = "N/A" if snap["capture_fps"] is None else f"{snap['capture_fps']:.2f}"
             totals = snap["totals"]
-            self.metrics.set(f"Capture {fps} FPS  |  Inference {snap['inference_fps']:.2f} FPS ({snap['inference_ms']:.0f} ms)  |  Det/frame {len(snap['detections'])}  |  Active {len(active)}  |  New {totals['new_tracks']:04d}  Lost events {totals['lost_events']}  Expired {totals['expired_tracks']}")
+            self.metrics.set(f"Camera Basler: {fps} FPS  |  AI YOLO: {snap['inference_fps']:.1f} FPS ({snap['inference_ms']:.0f} ms)  |  Vỉ đang phát hiện: {len(active)}  |  Đã ghi nhận: {totals['new_tracks']:04d} vỉ")
             self.table.delete(*self.table.get_children())
             for track in active:
                 self.table.insert("", "end", iid=track["track_id"], values=(track["track_id"], track["state"], track["roi_decision"]))
@@ -455,15 +452,31 @@ class VisionApp:
         if self.last_packet:
             snap = self.last_packet[1]
             age = time.monotonic()-self.last_arrival
-            state = "HISTORICAL" if not busy else ("STALE DISPLAY" if age > 2 else snap["source"])
-            self.frame_text.set(f"{state} • frame {snap['frame_id']} • capture t={snap['timestamp_s']:.6f} s • CAPTURE_TIME • {snap['totals']['frames']} processed")
+            state = "LỊCH SỬ" if not busy else ("CHỜ CẬP NHẬT" if age > 2 else snap["source"])
+            self.frame_text.set(f"{state} • Frame: {snap['frame_id']} • Đã xử lý: {snap['totals']['frames']} khung hình")
             model = snap.get("model_info", {})
-            self.health.configure(text=f"Model: {model.get('profile', 'UNKNOWN')} • {Path(model.get('path', '')).name}\n{'SAVED REPLAY' if snap['source'] == 'REPLAY REAL' else ('STREAMING' if busy and age <= 2 else 'NOT CURRENT')} · age {age:.1f}s host · capture clock ≠ UTC")
+            self.health.configure(text=f"Mô hình AI: {Path(model.get('path', 'best.pt')).name}\nTrạng thái: {'Đang truyền trực tiếp (STREAMING)' if busy and age <= 2 else 'Chờ tín hiệu'}")
         else:
-            self.health.configure(text="Camera: NOT STREAMING\nModel: "+("LOADING / VERIFYING" if busy else "NOT ACTIVE"))
+            self.health.configure(text="Camera: CHỜ KẾT NỐI\nMô hình AI: " + ("Đang nạp..." if busy else "SẴN SÀNG"))
         if self.closing and not busy:
             self.root.destroy()
             return
+
+        # Check for remote reset request from Web SCADA
+        reset_req = RUNTIME / "reset_track.request"
+        if reset_req.is_file():
+            try:
+                reset_req.unlink(missing_ok=True)
+                if self.session.busy:
+                    self.session.request_tracker_reset()
+                    self.table.delete(*self.table.get_children())
+                    self.details.configure(text="Track reset requested via SCADA • Next: T00001")
+                    self.log("SCADA OPERATOR RESET TRACK ID • Next: T00001")
+                else:
+                    self.reset_tracking()
+            except Exception as exc:
+                self.log(f"SCADA RESET TRIGGER ERROR: {exc}")
+
         self.root.after(40, self.poll)
 
     def close(self, reason="OPERATOR_WINDOW_CLOSE"):

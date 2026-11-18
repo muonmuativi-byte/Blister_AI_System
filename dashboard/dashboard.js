@@ -57,7 +57,7 @@ function clearHome(label = 'UNKNOWN') {
     text('alarm-quality','Chưa xác định điều kiện hiện tại');
     text('alarm-message','Dữ liệu chưa khả dụng.');
     text('production-scope','Chưa đọc được thống kê'); text('vision-scope','Chưa đọc được kết quả');
-    text('snapshot-scope','Chưa có dữ liệu'); text('as-of','AS OF —');
+    text('snapshot-scope','Chưa có dữ liệu'); text('as-of','—');
     activeMachineRun = null; productionData = null; renderDetailPages(label);
 }
 function machineQuality(m, receivedAfter = requestedAt) {
@@ -183,7 +183,7 @@ function renderSnapshot(data) {
     const source=sourceLabel(data.run?.source);
     badge('header-source',source,source === 'UNKNOWN' ? 'unknown' : 'info'); text('machine-source',source);
     text('snapshot-scope',data.run ? 'COLLECTION '+data.run.id : 'Chưa có collection');
-    text('as-of','AS OF '+timeLabel(data.as_of));
+    text('as-of',timeLabel(data.as_of));
     refreshMachineAge();
     renderAuthoritativeSessionScope();
 }
@@ -880,7 +880,7 @@ async function applyDashboardSnapshot(data, start, generation=authGeneration) {
     snapshotData=data; requestedAt=start;
     text('machine-run','UNKNOWN');
     renderSnapshot(data);
-    text('page-message','Chỉ giám sát và phân tích. PLC giữ realtime, interlock và safety.');
+    text('page-message','Hệ Thống Giám Sát Và Phân Tích BLISTER PACK');
     if (!data.run?.id) return true;
     try {
         const runs=await requestJSON('/machine-runs?collection_run_id='+encodeURIComponent(data.run.id));
@@ -1149,6 +1149,28 @@ byId('logout-button').addEventListener('click',logoutUser);
 byId('ask-button').addEventListener('click',askAI);
 byId('btn-auto-start')?.addEventListener('click',()=>sendAutoControl('start'));
 byId('btn-auto-stop')?.addEventListener('click',()=>sendAutoControl('stop'));
+byId('btn-reset-track')?.addEventListener('click', async () => {
+    if (!authUser) {
+        alert('Bạn cần đăng nhập để thao tác lệnh Reset Track ID.');
+        return;
+    }
+    const btn = byId('btn-reset-track');
+    if (btn) btn.disabled = true;
+    try {
+        const res = await requestJSON('/auto-control/reset-track', { method: 'POST' }, 5000);
+        if (res && res.detail) {
+            text('page-message', res.detail);
+            console.log(`[RESET TRACK ID] ${res.detail}`);
+            alert(res.detail);
+        }
+    } catch (err) {
+        alert(`Lỗi gửi lệnh Reset Track ID: ${err.message || err}`);
+    } finally {
+        if (btn) btn.disabled = false;
+        setTimeout(loadDashboard, 300);
+        setTimeout(loadDaemonStatus, 400);
+    }
+});
 byId('prod-auth-authorize')?.addEventListener('click',authorizeProductionJob);
 byId('prod-auth-revoke')?.addEventListener('click',revokeProductionJob);
 byId('prod-recover')?.addEventListener('click',recoverBootHold);

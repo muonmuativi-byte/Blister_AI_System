@@ -88,8 +88,9 @@ def machine_runs(collection_run_id: UUID | None=None, start: datetime | None=Non
         raise HTTPException(status_code=422, detail='Invalid machine run time range') from exc
 
 @monitoring.get('/snapshot')
-def get_snapshot(run_id: UUID | None=None, machine_run_id: UUID | None=None):
-    return snapshot(run_id, machine_run_id=machine_run_id)
+def get_snapshot(run_id: UUID | None=None, machine_run_id: UUID | None=None, limit: Annotated[int | None, Query(ge=1, le=1000)]=None):
+    effective_limit = limit if limit is not None else (500 if machine_run_id is not None else 10)
+    return snapshot(run_id, machine_run_id=machine_run_id, _product_limit=effective_limit)
 
 @monitoring.get('/machine-status')
 def machine_status(run_id: UUID | None=None):

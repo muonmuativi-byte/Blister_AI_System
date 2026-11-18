@@ -81,8 +81,18 @@ select{font:inherit;border:1px solid #a6b4c2;background:white;color:#203044;widt
 .run-detail{overflow:auto;min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px;padding-right:4px}.run-detail>.panel{flex-shrink:0}
 .run-detail .metric-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.run-detail .metric-grid strong{font-size:21px}
 #hist-id{overflow-wrap:anywhere;margin:9px 0;font-size:12px}#hist-times{line-height:1.7}#hist-ok{color:var(--green)}#hist-ng,#hist-error,#hist-timeout{color:var(--red)}
-.history-products{max-height:260px}.history-products table{min-width:760px}.history-products th:nth-child(2){width:18%}
-.history-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.history-chart{min-height:210px;font-size:12px}.history-chart svg{display:block;width:100%;height:220px}.history-chart svg text{font:12px Arial,sans-serif;fill:#304b61}
+.history-products{max-height:340px;overflow-y:auto}
+.history-products table{width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse}
+.history-products th,.history-products td{padding:6px 8px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-products th:nth-child(1),.history-products td:nth-child(1){width:18%}
+.history-products th:nth-child(2),.history-products td:nth-child(2){width:24%}
+.history-products th:nth-child(3),.history-products td:nth-child(3){width:24%}
+.history-products th:nth-child(4),.history-products td:nth-child(4){width:14%}
+.history-products th:nth-child(5),.history-products td:nth-child(5){width:20%}
+.history-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.history-chart{min-height:220px;font-size:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:4px;padding:4px}
+.history-chart svg{display:block;width:100%;height:220px}
+.history-chart svg text{font:11px 'Segoe UI',Arial,sans-serif;fill:#334155}
 .history-chart [tabindex]:focus{outline:2px solid #286d9a}.chart-note{font-size:11px;line-height:1.6;margin-top:6px;overflow-wrap:anywhere}
 @media(max-width:1400px){.run-workspace{grid-template-columns:minmax(340px,0.8fr) minmax(0,1.6fr)}}
 
@@ -112,14 +122,21 @@ select{font:inherit;border:1px solid #a6b4c2;background:white;color:#203044;widt
 .btn-scada-auto.btn-stop{background:#c0392b;color:#fff;border-color:#962d22}
 .btn-scada-auto.btn-stop:hover:not(:disabled){background:#a93226}
 .btn-scada-auto.btn-stop:disabled{background:#e09c95;border-color:#cb8680;cursor:not-allowed;opacity:.65}
+.btn-scada-auto.btn-reset-track{background:#1565c0;color:#fff;border-color:#0d47a1}
+.btn-scada-auto.btn-reset-track:hover:not(:disabled){background:#0d47a1}
+.btn-scada-auto.btn-reset-track:disabled{background:#90caf9;border-color:#64b5f6;cursor:not-allowed;opacity:.65}
 .control-metrics-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:2px}
 .control-metrics-grid>div{background:#f8fafc;border:1px solid #e2e8f0;padding:4px 8px}
 .control-metrics-grid span{font-size:10px;color:#64748b;display:block}
 .control-metrics-grid strong{font-size:12px;color:#1e293b}
-.process-panel,.vision-panel{overflow:hidden!important}
-.vision-panel dl>div{padding:2px 0}
-.vision-panel dt,.vision-panel dd{font-size:11px}
-.vision-panel .scope{font-size:10px;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.process-panel{overflow:hidden!important}
+.vision-panel{padding:6px 12px;display:flex;flex-direction:column;overflow:hidden!important}
+.vision-panel h3{margin-bottom:3px;padding-bottom:3px;font-size:11.5px}
+.vision-panel .scope{font-size:9.5px;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vision-panel dl{margin:0;display:flex;flex-direction:column;justify-content:space-between;flex:1}
+.vision-panel dl>div{padding:1.5px 0;border-bottom:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center}
+.vision-panel dt{font-size:10.5px;color:#5f6f7d}
+.vision-panel dd{font-size:10.5px;font-weight:bold;margin:0;text-align:right}
 
 /* Vision 2-Column Responsive Workspace */
 .vision-workspace{display:grid;grid-template-columns:minmax(420px,1fr) minmax(440px,1.25fr);gap:12px;flex:1;min-height:0;align-items:stretch}

@@ -8,6 +8,7 @@ import json
 import logging
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 from fastapi import APIRouter, Depends
@@ -297,4 +298,67 @@ def auto_stop(session: Annotated[Session, Depends(require_user)]):
             "action": "STOP",
             "device": "M502",
             "detail": f"Không thể gửi lệnh tới PLC ({PLC_IP}:{PLC_PORT}): {exc}"
+        }
+
+
+@router.post("/reset-track")
+@router.post("/reset-track-id")
+def reset_track(session: Annotated[Session, Depends(require_user)]):
+    """Signal Vision AI and runtime to reset Track ID counter back to T00001."""
+    try:
+        logger.info(f"Operator {session.username} (ID: {session.user_id}) requested RESET TRACK ID via Web SCADA")
+
+        # 1. Write reset request file for Vision Standalone / VisionSession
+        reset_dir = ROOT / ".runtime" / "vision_standalone"
+        reset_dir.mkdir(parents=True, exist_ok=True)
+        reset_req = reset_dir / "reset_track.request"
+        reset_data = {
+            "requested_at_utc": datetime.now(timezone.utc).isoformat(),
+            "operator": session.username,
+            "action": "RESET_TRACK_ID"
+        }
+        with open(reset_req, "w", encoding="utf-8") as f:
+            json.dump(reset_data, f)
+
+        # Also write to .runtime/resets/ for durable tracking history
+        gen_dir = ROOT / ".runtime" / "resets"
+        gen_dir.mkdir(parents=True, exist_ok=True)
+        with open(gen_dir / f"web-reset-{int(time.time())}.json", "w", encoding="utf-8") as f:
+            json.dump(reset_data, f)
+
+        # 2. Reset flypick_live.json tracking queue & stats if present
+        if FLYPICK_PATH.exists():
+            try:
+                with open(FLYPICK_PATH, "r", encoding="utf-8") as f:
+                    fp = json.load(f)
+                fp["conveyor_queue_depth"] = 0
+                fp["stats"] = {
+                    "total": 0,
+                    "ok_pass": 0,
+                    "box_1_partial": 0,
+                    "box_2_wrong": 0,
+                    "box_3_empty": 0,
+                    "missed": 0
+                }
+                fp["latest_pockets"] = {
+                    "pocket_ok": 0,
+                    "pocket_empty": 0,
+                    "pocket_wrong": 0
+                }
+                with open(FLYPICK_PATH, "w", encoding="utf-8") as f:
+                    json.dump(fp, f, indent=2)
+            except Exception:
+                pass
+
+        return {
+            "status": "SUCCESS",
+            "action": "RESET_TRACK",
+            "detail": "Đã phát lệnh đặt lại mã vỉ (Reset Track ID) thành công. Vỉ tiếp theo sẽ bắt đầu từ T00001."
+        }
+    except Exception as exc:
+        logger.warning(f"Failed to reset track ID: {exc}")
+        return {
+            "status": "WARNING",
+            "action": "RESET_TRACK",
+            "detail": f"Không thể reset Track ID: {exc}"
         }

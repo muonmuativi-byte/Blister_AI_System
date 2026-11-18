@@ -201,6 +201,94 @@ def print_stats(stats):
     print("-" * 72)
 
 
+def make_10_pocket_states(pocket_ok=10, pocket_empty=0, pocket_wrong=0, pockets_list=None, parent_bbox=None, is_broken=False):
+    """
+    Tạo mảng 10 trạng thái cho 10 Word Lamp (D310..D319) trên HMI:
+      0 = THIẾU (EMPTY - Đỏ)
+      1 = ĐẠT (OK - Xanh lá)
+      2 = SAI (WRONG - Vàng cam)
+      3 = VỠ / BỂ / MÓP (BROKEN - Xám / Tím / Đỏ sẫm)
+    """
+    if pockets_list and len(pockets_list) > 0 and parent_bbox:
+        bx1, by1, bx2, by2 = parent_bbox
+        bw = max(1.0, float(bx2 - bx1))
+        bh = max(1.0, float(by2 - by1))
+        slots = [None] * 10
+
+        for p in pockets_list:
+            cls = p.get("class_name")
+            p_bbox = p.get("bbox_xyxy_px")
+            conf = p.get("confidence", 0.5)
+            if not p_bbox:
+                continue
+            pcx = (p_bbox[0] + p_bbox[2]) / 2.0
+            pcy = (p_bbox[1] + p_bbox[3]) / 2.0
+
+            col = int((pcx - bx1) / (bw / 5.0))
+            col = max(0, min(4, col))
+            row = 0 if pcy < (by1 + bh / 2.0) else 1
+            slot = row * 5 + col
+
+            if 0 <= slot < 10:
+                current = slots[slot]
+                if current is None:
+                    slots[slot] = (cls, conf)
+                else:
+                    curr_cls, curr_conf = current
+                    is_new_defect = cls in ("pocket_empty", "pocket_wrong")
+                    is_curr_defect = curr_cls in ("pocket_empty", "pocket_wrong")
+                    if is_new_defect and not is_curr_defect:
+                        slots[slot] = (cls, conf)
+                    elif is_new_defect == is_curr_defect and conf > curr_conf:
+                        slots[slot] = (cls, conf)
+
+        states = [1] * 10
+        for slot in range(10):
+            item = slots[slot]
+            if item:
+                cls, _ = item
+                if cls == "pocket_empty":
+                    states[slot] = 0
+                elif cls == "pocket_wrong":
+                    states[slot] = 2
+                elif cls == "pocket_ok":
+                    states[slot] = 1
+            else:
+                # Slot khuyết túi thuốc
+                if is_broken:
+                    states[slot] = 3
+                elif pocket_empty > 0:
+                    states[slot] = 0
+                else:
+                    states[slot] = 1
+        return states
+
+    # Fallback khi không có danh sách bbox chi tiết
+    if is_broken:
+        states = [3] * 10
+        idx = 0
+        for _ in range(min(pocket_ok, 10)):
+            states[idx] = 1
+            idx += 1
+        for _ in range(min(pocket_wrong, max(0, 10 - idx))):
+            states[idx] = 2
+            idx += 1
+        for _ in range(min(pocket_empty, max(0, 10 - idx))):
+            states[idx] = 0
+            idx += 1
+        return states
+
+    states = [1] * 10
+    idx = 0
+    for _ in range(min(pocket_empty, 10)):
+        states[idx] = 0
+        idx += 1
+    for _ in range(min(pocket_wrong, max(0, 10 - idx))):
+        states[idx] = 2
+        idx += 1
+    return states
+
+
 def run_industrial_daemon():
     print("=" * 72)
     print("BLISTER AI SYSTEM — DỊCH VỤ TỰ ĐỘNG HÓA CÔNG NGHIỆP THỜI GIAN THỰC")
@@ -268,6 +356,20 @@ def run_industrial_daemon():
                 d200 = read_d_words(200, 1)[0]
                 d58_counts = read_d32(58)
                 curr_enc = read_d32(400)
+                # Kiểm tra đồng bộ nút RESET SẢN LƯỢNG trên HMI (Khi HMI xóa D300=0 và D301=0):
+                d300_d301 = read_d_words(300, 2)
+                if d300_d301[0] == 0 and d300_d301[1] == 0 and stats["total"] > 0:
+                    stats["total"] = 0
+                    stats["ok_pass"] = 0
+                    stats["box_1_partial"] = 0
+                    stats["box_2_wrong"] = 0
+                    stats["box_3_empty"] = 0
+                    stats["missed"] = 0
+                    try:
+                        write_d_words(251, [0, 0, 0])
+                    except Exception:
+                        pass
+                    print("\n>>> [ĐÃ ĐỒNG BỘ RESET HMI] Đã xóa toàn bộ sản lượng về 0 theo lệnh từ HMI!\n")
             except Exception as ex:
                 time.sleep(0.5)
                 continue
@@ -316,7 +418,10 @@ def run_industrial_daemon():
                 stats["missed"] = 0
                 latest_pockets = {"pocket_ok": 0, "pocket_empty": 0, "pocket_wrong": 0}
                 try:
-                    write_d_words(300, [0, 0, 0, 0, 0])
+                    write_d_words(300, [0, 0])
+                    write_d_words(251, [0, 0, 0])
+                    write_d_words(302, [0, 0, 0])
+                    write_d_words(310, [1] * 10)
                 except Exception:
                     pass
 
@@ -386,31 +491,25 @@ def run_industrial_daemon():
                         triggered_tracks.add(tid)
                         armed_tracks.discard(tid)
 
-                        pockets = obj.get("live_pocket_counts") or {}
-                        pocket_ok = pockets.get("pocket_ok", 0)
-                        pocket_empty = pockets.get("pocket_empty", 0)
-                        pocket_wrong = pockets.get("pocket_wrong", 0)
+                        # Lấy số lượng túi thuốc thực tế từ AI YOLO (không ép cứng 10 viên để nhận diện vỉ vỡ/bể)
+                        pockets_list = obj.get("pockets") or []
+                        parent_bbox = obj.get("bbox_xyxy_px")
+                        raw_counts = obj.get("live_pocket_counts") or {}
+                        pocket_ok = int(raw_counts.get("pocket_ok", 0))
+                        pocket_empty = int(raw_counts.get("pocket_empty", 0))
+                        pocket_wrong = int(raw_counts.get("pocket_wrong", 0))
+                        total_pockets_found = pocket_ok + pocket_empty + pocket_wrong
+                        cls_name = obj.get("raw_yolo_class", "unknown")
+                        conf = obj.get("confidence", 0.0)
+
                         latest_pockets = {
                             "pocket_ok": pocket_ok,
                             "pocket_empty": pocket_empty,
                             "pocket_wrong": pocket_wrong
                         }
-                        # Cập nhật ngay các thanh ghi D300-D304 cho màn hình HMI
-                        try:
-                            write_d_words(300, [
-                                stats["ok_pass"],
-                                stats["total"] - stats["ok_pass"],
-                                pocket_ok,
-                                pocket_empty,
-                                pocket_wrong
-                            ])
-                        except Exception:
-                            pass
-                        total_pockets_found = pocket_ok + pocket_empty + pocket_wrong
-                        cls_name = obj.get("raw_yolo_class", "unknown")
-                        conf = obj.get("confidence", 0.0)
 
                         # Phân loại 4 đích chuẩn xác
+                        is_broken = False
                         if pocket_wrong > 0:
                             is_ok = False
                             target_box = 2
@@ -421,8 +520,9 @@ def run_industrial_daemon():
                             target_box = 3
                             category_name = "VỈ RỖNG HOÀN TOÀN"
                             action_str = "VỈ RỖNG -> GẮP VÀO BOX 3 (Point 8)"
-                        elif cls_name == "blister_partial" or (total_pockets_found < 10 and pocket_empty == 0):
+                        elif cls_name == "blister_partial" or (total_pockets_found < 10 and pocket_empty == 0 and pocket_wrong == 0):
                             is_ok = False
+                            is_broken = True
                             target_box = 3
                             category_name = f"VỈ BỂ / MÓP VIÊN ({pocket_ok}/10 viên)"
                             action_str = "VỈ BỂ / MÓP -> GẮP VÀO BOX 3 (Point 8)"
@@ -431,16 +531,39 @@ def run_industrial_daemon():
                             target_box = 1
                             category_name = f"VỈ THIẾU VIÊN ({pocket_empty} túi trống)"
                             action_str = "VỈ THIẾU VIÊN -> GẮP VÀO BOX 1 (Point 6)"
-                        elif pocket_ok == 10:
+                        elif pocket_ok == 10 and pocket_empty == 0 and pocket_wrong == 0:
                             is_ok = True
                             target_box = None
                             category_name = "VỈ ĐẠT (OK / 10 viên đủ)"
                             action_str = "VỈ ĐẠT (OK) -> PASS-THROUGH (ĐI THẲNG RA CUỐI BĂNG TẢI — KHÔNG GẮP)"
                         else:
                             is_ok = False
+                            is_broken = True
                             target_box = 3
                             category_name = f"VỈ KHÔNG ĐẠT ({cls_name})"
                             action_str = "VỈ KHÔNG ĐẠT -> GẮP VÀO BOX 3 (Point 8)"
+
+                        # Tạo mảng trạng thái 10 túi thuốc cho HMI:
+                        # 0 = EMPTY, 1 = OK, 2 = WRONG, 3 = BROKEN
+                        pocket_states = make_10_pocket_states(
+                            pocket_ok=pocket_ok,
+                            pocket_empty=pocket_empty,
+                            pocket_wrong=pocket_wrong,
+                            pockets_list=pockets_list,
+                            parent_bbox=parent_bbox,
+                            is_broken=is_broken
+                        )
+
+                        # Cập nhật ngay các thanh ghi D302-D304 & D310-D319 cho HMI
+                        try:
+                            write_d_words(302, [
+                                pocket_ok,
+                                pocket_empty,
+                                pocket_wrong
+                            ])
+                            write_d_words(310, pocket_states)
+                        except Exception:
+                            pass
 
                         cycle_count += 1
                         e_capture = curr_enc
@@ -458,7 +581,7 @@ def run_industrial_daemon():
                             "seq": cycle_count,
                             "class": cls_name,
                             "conf": conf,
-                            "pockets": pockets,
+                            "pockets": latest_pockets,
                             "category": category_name,
                             "target_box": target_box,
                             "is_ok": is_ok,
@@ -472,8 +595,33 @@ def run_industrial_daemon():
 
                         if is_ok:
                             passthrough_queue.append(item)
+                            stats["ok_pass"] += 1
                         else:
                             blister_queue.append(item)
+                            if target_box == 1:
+                                stats["box_1_partial"] += 1
+                            elif target_box == 2:
+                                stats["box_2_wrong"] += 1
+                            elif target_box == 3:
+                                stats["box_3_empty"] += 1
+
+                        total_ng = stats["box_1_partial"] + stats["box_2_wrong"] + stats["box_3_empty"]
+                        stats["total"] = stats["ok_pass"] + total_ng
+
+                        # PHÁT XUNG M-BIT CHO PLC LADDER TỰ ĐẾM CHUẨN XÁC QUA LỆNH INCP:
+                        # (Không gọi write_d_words 300/251 ở đây để tránh lỗi cộng dồn trùng lặp +1 trên HMI)
+                        try:
+                            if is_ok:
+                                write_m_bit(511, 1)  # Vỉ Đạt -> PLC Ladder: INCP D300 -> RST M511
+                            elif target_box == 1:
+                                write_m_bit(512, 1)  # Vỉ Thiếu -> Box 1 -> PLC Ladder: INCP D301, INCP D251 -> RST M512
+                            elif target_box == 2:
+                                write_m_bit(513, 1)  # Vỉ Sai -> Box 2 -> PLC Ladder: INCP D301, INCP D252 -> RST M513
+                            elif target_box == 3:
+                                write_m_bit(514, 1)  # Vỉ Bể/Hỏng/Rỗng -> Box 3 -> PLC Ladder: INCP D301, INCP D253 -> RST M514
+                        except Exception:
+                            pass
+
                         idle_timer_start = time.time()
 
                         total_q = len(blister_queue) + len(passthrough_queue)
@@ -490,22 +638,10 @@ def run_industrial_daemon():
                 # =========================================================
                 while passthrough_queue and curr_enc >= passthrough_queue[0]["e_exit"]:
                     ok_item = passthrough_queue.pop(0)
-                    stats["ok_pass"] += 1
-                    stats["total"] += 1
                     print(f"\n>>> [PASS-THROUGH HOÀN TẤT] Vỉ ĐẠT #{ok_item['id']} đã trôi ra cuối băng tải an toàn!")
                     print_stats(stats)
                     if scada_bridge:
                         scada_bridge.report_sorted_product(ok_item, curr_enc)
-                    try:
-                        write_d_words(300, [
-                            stats["ok_pass"],
-                            stats["total"] - stats["ok_pass"],
-                            latest_pockets["pocket_ok"],
-                            latest_pockets["pocket_empty"],
-                            latest_pockets["pocket_wrong"]
-                        ])
-                    except Exception:
-                        pass
 
                 # =========================================================
                 # BƯỚC 2B: ROBOT FLY-PICK EXECUTOR (CHUYÊN BIỆT CHO VỈ LỖI)
@@ -528,7 +664,6 @@ def run_industrial_daemon():
                         if pos_mm > (distance_mm + 30.0):
                             missed_item = blister_queue.pop(0)
                             stats["missed"] += 1
-                            stats["total"] += 1
                             print(f"\n>>> [BỎ QUA AN TOÀN — TRÔI VỈ #{missed_item['id']}] Vỉ đã trôi tới {pos_mm:.1f}mm (>395mm do cấp sát nhau).")
                             print(f"    -> Tự động giải phóng Robot để đón vỉ lỗi tiếp theo đúng nhịp!")
                             if scada_bridge:
@@ -621,27 +756,11 @@ def run_industrial_daemon():
                         # CHỦ ĐỘNG NGẮT GIÁC HÚT Y0: ĐẢM BẢO RELAY NHẢ 100% KỂ CẢ KHI LADDER CHƯA SỬA!
                         write_m_bit(1210, 0)
                         print(f"\n>>> [XẢ THÀNH CÔNG] Đã thả Vỉ #{robot_target_item['id']} vào BOX {box_sorted}! Van hút Y0 đã ngắt (Relay nhả vỉ).")
-
-                        if box_sorted == 1:
-                            stats["box_1_partial"] += 1
-                        elif box_sorted == 2:
-                            stats["box_2_wrong"] += 1
-                        elif box_sorted == 3:
-                            stats["box_3_empty"] += 1
-                        stats["total"] += 1
                         print_stats(stats)
                         if scada_bridge:
                             scada_bridge.report_sorted_product(robot_target_item, curr_enc)
-                        try:
-                            write_d_words(300, [
-                                stats["ok_pass"],
-                                stats["total"] - stats["ok_pass"],
-                                latest_pockets["pocket_ok"],
-                                latest_pockets["pocket_empty"],
-                                latest_pockets["pocket_wrong"]
-                            ])
-                        except Exception:
-                            pass
+                        # Ghi chú: M512, M513, M514 đã được phát xung tức thời ngay tại lúc Camera nhận diện vỉ lỗi (dòng 533)
+                        # đồng bộ với xung M511 của Vỉ Đạt, do đó không phát xung lần 2 ở đây để tránh đếm trùng.
 
                         for idx, q_item in enumerate(blister_queue):
                             if q_item["id"] == robot_target_item["id"]:
@@ -658,7 +777,6 @@ def run_industrial_daemon():
 
                         if d200 != 10:
                             write_d_words(200, [10])
-                            write_m_bit(501, 1)
 
                         robot_busy = False
                         robot_target_item = None

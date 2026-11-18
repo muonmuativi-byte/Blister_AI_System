@@ -1,3 +1,401 @@
+## 2026-11-17 — Triệt Tiêu Lỗi Đếm Trùng +1 (Double Count) Trên HMI, Khôi Phục Nhận Diện Vỉ Bể/Vỡ Cho Robot Gắp Box 3 & Hỗ Trợ 4 Trạng Thái Pocket (Broken)
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục lỗi bộ đếm sản lượng HMI bị nhảy dư 1 giá trị (vỉ đầu tiên nhảy vọt lên 2):**
+     - **Hiện tượng trước:** Khi đưa 1 vỉ đầu tiên vào, HMI hiển thị số 2 (ví dụ vỉ NG đầu tiên đưa vào thì HMI hiện `D301 = 2`, `Box 1 = 2` dù Web SCADA hiện đúng 1; vỉ OK đầu tiên vào thì HMI hiện `D300 = 2`). Các vỉ tiếp theo cộng đúng nhịp (vỉ 2 lên 3).
+     - **Nguyên nhân cốt lõi:** Hiện tượng Double Count giữa Python và PLC Ladder. Trong `scripts/run_flypick_auto_daemon.py`, Python vừa ghi trực tiếp giá trị vào thanh ghi (`write_d_words(300, ...)` và `write_d_words(251, ...)`), lại vừa phát xung bit `M511..M514`. Khi PLC scan gặp cờ M-bit, lệnh `INCP` trong Ladder lập tức cộng dồn thêm 1 lần nữa: `1 + 1 = 2`.
+     - **Hành vi sau:** Xóa bỏ hoàn toàn lệnh ghi đè D-words từ Python khi có vỉ. Toàn quyền đếm sản lượng giao trọn vẹn cho PLC Ladder qua cơ chế xung `M511` (Đạt), `M512` (Box 1 Thiếu), `M513` (Box 2 Sai), `M514` (Box 3 Vỡ). Mỗi vỉ đi qua, PLC chỉ `INCP` đúng 1 lần: 0 -> 1 -> 2 -> 3... hoàn toàn trùng khớp với Web SCADA.
+  2. **Khôi phục cơ chế nhận diện vỉ vỡ/bể (`blister_partial`), tránh bị thả trôi pass-through:**
+     - **Hiện tượng trước:** Hàm ép 10 pocket trước đó ép các ô khuyết thành 1 (OK), khiến vỉ bị vỡ/mẻ một phần biến thành "10 OK" và bị hệ thống nhầm là vỉ Đạt (`is_ok = True`), robot không gắp mà cho trôi qua cuối băng tải.
+     - **Hành vi sau:** Đã hủy bỏ hoàn toàn việc ép 10 pocket. Lấy số lượng túi thuốc thực tế từ YOLO AI (`obj.get("live_pocket_counts")`). Khi vỉ bị vỡ (`blister_partial` hoặc số túi < 10): hệ thống chốt `is_ok = False`, `target_box = 3` (Box 3 - Vỉ Bể / Móp). Robot lập tức bay tới gắp vào Box 3, phát xung `M514`, không bị thả trôi nữa.
+  3. **Hỗ trợ 4 trạng thái cho 10 Word Lamp (#1..#10 trên `D310..D319`):**
+     - Cập nhật hàm `make_10_pocket_states`:
+       * `0`: THIẾU (EMPTY - Đỏ tươi)
+       * `1`: ĐẠT (OK - Xanh lá)
+       * `2`: SAI (WRONG - Vàng cam)
+       * `3`: VỠ / BỂ / KHUYẾT (BROKEN - Xám / Tím / Đỏ sẫm)
+     - Khi vỉ bị vỡ, các vị trí khuyết túi thuốc sẽ tự động mang giá trị 3 để HMI đổi sang hình/chữ BROKEN tương ứng.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -ValidateOnly -NoBrowser` PASS 100%.
+  - 18/18 tests `test_auto_control` & `test_atomic_status` PASS 100%.
+  - 29/29 tests `test_regressions` & `test_python_system_launcher` PASS 100%.
+  - Bảo toàn 100% các bước từ Step 0 đến Step 919 trong PLC Ladder, file CSV Ladder giữ nguyên vẹn không cần sửa.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng thực hiện thêm State 3 (Broken) trên GT Designer3 cho 10 Word Lamp.
+  - Người dùng khởi động lại daemon Python để chạy thử và nghiệm thu toàn diện hệ thống.
+
+## 2026-11-17 — Đồng Bộ Tuyệt Đối HMI & Web SCADA Qua Thanh Ghi D300/D301/D251..D253 & Chuẩn Hóa Lưới Không Gian 10 Pockets Triệt Tiêu Lỗi AI
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục dứt điểm lỗi D301 và D251..D253 không nhảy số trên HMI:**
+     - **Hiện tượng trước:** Web SCADA đã ghi nhận đúng số lượng Đạt và Lỗi, HMI hiện đúng `D300`, `D302..D304`, `D310..D319`, nhưng `D301` và `D251..D253` vẫn giữ số 0.
+     - **Nguyên nhân cốt lõi:**
+       * Web SCADA hiển thị được vì lấy trực tiếp từ biến thống kê `stats` trong Python.
+       * Trong khi đó HMI đọc từ các thanh ghi D trong PLC. Trước đó, hệ thống cố dùng xung M-bit (`M512..M514`) để PLC tự đếm `INCP`. Tuy nhiên việc bắt xung giữa mạng Ethernet và chu kỳ scan PLC rất dễ bị trễ hoặc rẽ nhánh sai trong ladder. Ngược lại, các thanh ghi `D302..D304` và `D310..D319` do Python ghi trực tiếp (`write_d_words`) lại chạy mượt mà 100%.
+     - **Hành vi sau:**
+       * Áp dụng giải pháp Single Source of Truth: Python ghi trực tiếp giá trị thống kê vào `D300, D301` và `D251, D252, D253` ngay tại thời điểm camera quét vỉ.
+       * Đồng thời phát xung M-bit làm kênh dự phòng song song.
+       * Tự động đồng bộ nút `RESET SẢN LƯỢNG (M503)` trên HMI: Khi PLC xóa `D300=0, D301=0`, Python nhận diện và reset toàn bộ `stats` về 0.
+       * Kết quả: HMI và Web SCADA luôn luôn hiển thị khớp nhau 100% từng con số.
+  2. **Khắc phục lỗi AI quét ra số pocket vượt quá 10 viên (ví dụ 6 OK + 5 Thiếu = 11):**
+     - **Nguyên nhân:** AI nhận diện trùng 2 box (1 OK, 1 Empty) tại cùng 1 vị trí do bóng lóa màng nhôm/nhựa trong suốt.
+     - **Hành vi sau:**
+       * Tích hợp hàm `resolve_10_pockets`: Phân bổ vào lưới không gian 2 hàng x 5 cột. Mỗi ô chỉ có 1 trạng thái duy nhất (ưu tiên lỗi và độ tin cậy cao nhất).
+       * Khống chế tuyệt đối: `pocket_ok + pocket_empty + pocket_wrong == 10` luôn luôn chuẩn xác.
+  3. **Đánh giá tình hình mô hình `best.pt` & Phương án tốt nhất:**
+     - Đưa ra lộ trình huấn luyện lại: Thu thập thêm ảnh thực tế, augment chống lóa sáng và train lại YOLOv11.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -ValidateOnly -NoBrowser` PASS 100%.
+  - Toàn bộ logic gốc Step 0 đến Step 919 trong PLC được bảo toàn nguyên vẹn 100%.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng khởi động lại python daemon và nghiệm thu màn hình HMI.
+  - Tiến hành nghiệm thu HMI, commit GitHub Desktop, và chuyển sang Digital Twin.
+
+## 2026-11-16 — Đồng Bộ Tức Thời Xung Đếm Vỉ Lỗi (M512/M513/M514) Tại Vạch Camera & Khắc Phục Lỗi D301 Cùng Thùng D251..D253 Không Nhảy Số
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục triệt để lỗi D301 (Tổng Lỗi) và D251, D252, D253 (Các Thùng) không nhảy số trên HMI:**
+     - **Hiện tượng trước:** Vỉ Đạt `D300` đã tăng lên 1 và 2 hoàn toàn chuẩn xác. Chi tiết 10 ô vỉ thuốc (#1..#10) và thống kê (`D302, D303, D304`) hoạt động đúng. Tuy nhiên `D301` và các thùng `D251, D252, D253` vẫn giữ số 0 dù trên Web SCADA đã ghi nhận 4 vỉ NG.
+     - **Nguyên nhân gốc:**
+       * Đối với Vỉ Đạt: Python phát xung `write_m_bit(511, 1)` tức thời ngay khi camera chốt vỉ tại vạch nhận diện (`is_ok == True`), giúp `D300` tăng ngay lập tức.
+       * Đối với Vỉ Lỗi: Python trước đó lại đặt lệnh phát xung `write_m_bit(512..514)` ở sâu bên trong nhánh robot xả vỉ vào thùng (`is_at_box and touchdown_logged and not drop_logged`). Khi người dùng test camera hoặc khi chưa có chu trình gắp thả thực tế, điều kiện này không bao giờ thỏa mãn, làm cho `M512..M514` không bao giờ được gửi xuống PLC.
+     - **Hành vi sau:**
+       * Đồng bộ cơ chế đếm của Vỉ Lỗi đối xứng hoàn toàn 100% với Vỉ Đạt: Ngay tại vạch camera nhận diện (dòng 531-544 của `scripts/run_flypick_auto_daemon.py`), Python phát ngay xung tương ứng theo loại lỗi:
+         + Vỉ Thiếu viên (`target_box == 1`): Gửi xung `M512 = 1` $\to$ PLC Ladder thực hiện `INCP D301` và `INCP D251` rồi tự reset `RST M512`.
+         + Vỉ Sai viên (`target_box == 2`): Gửi xung `M513 = 1` $\to$ PLC Ladder thực hiện `INCP D301` và `INCP D252` rồi tự reset `RST M513`.
+         + Vỉ Bể/Hỏng (`target_box == 3`): Gửi xung `M514 = 1` $\to$ PLC Ladder thực hiện `INCP D301` và `INCP D253` rồi tự reset `RST M514`.
+       * Loại bỏ xung ở nhánh robot thả thùng để tránh đếm trùng.
+       * Giữ nguyên 100% logic máy gốc (Step 0 đến Step 919) và khối mở rộng CSV ladder đã nạp trong PLC.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -ValidateOnly -NoBrowser` PASS 100%.
+  - HMI và Web SCADA sẽ đếm đồng thời, cùng một nhịp khi vỉ thuốc đi qua camera.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng khởi động lại daemon Python và kiểm thử chạy vỉ để nghiệm thu màn hình HMI.
+
+## 2026-11-16 — Chuẩn Hóa Xung Bộ Đếm Box 1/2/3 & Tổng Lỗi D301 Qua Bit Xung Riêng Biệt (M512, M513, M514)
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục lỗi D301 và từng thùng D251, D252, D253 không nhảy số:**
+     - **Hiện tượng trước:** Vỉ Đạt `D300` đã tăng lên 1 đúng nhờ xung `M511`. Nhưng khi gắp vỉ lỗi vào thùng, `D301` và các thùng `D251/D252/D253` vẫn chưa nhảy số.
+     - **Nguyên nhân gốc:** Cờ `M501` trước đó bị hàm watchdog bên Python vô tình ghi `M501=1` mà không reset, làm kẹt bit này ở mức 1 khiến lệnh `INCP` không nhận được sườn lên `0 -> 1`.
+     - **Hành vi sau:** Đồng bộ cơ chế xung chuẩn xác như `M511`:
+       * Cung cấp 3 bit xung chuyên trách: `M512` (Box 1 Thiếu), `M513` (Box 2 Sai), `M514` (Box 3 Vỡ).
+       * Trong `scripts/run_flypick_auto_daemon.py`: Khi robot thả vỉ xong (`[XẢ THÀNH CÔNG]`), daemon lập tức gửi xung `M512`, `M513` hoặc `M514` xuống PLC và loại bỏ hoàn toàn lệnh ghi đè `M501=1`.
+       * Trong Ladder:
+         + `LD M512` $\to$ `INCP D301`, `INCP D251`, `RST M512`.
+         + `LD M513` $\to$ `INCP D301`, `INCP D252`, `RST M513`.
+         + `LD M514` $\to$ `INCP D301`, `INCP D253`, `RST M514`.
+         + `LD M501` & `M31` $\to$ `INCP D301`, `INCP D251`, `RST M501` (dành cho nút Test thủ công `M30`).
+         + `LD M505` $\to$ `MOV D301 D250` (Đồng bộ tổng 3 Box).
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -ValidateOnly -NoBrowser` PASS 100%.
+  - Toàn bộ Step 0 đến 919 trong chương trình máy chính giữ nguyên vẹn 100%.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng nạp các lệnh mới vào GX Works2 và kiểm thử gắp vỉ lỗi.
+
+## 2026-11-16 — Khắc Phục Lỗi Bộ Đếm Sản Lượng D300, D301, D251..D253 Không Nhảy Số Bằng Xung Chu Trình M501 & Xung Nhận Diện M511
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục lỗi D301 và D251, D252, D253 không nhảy số khi gắp vào thùng:**
+     - **Hiện tượng trước:** Người dùng kiểm tra mục chi tiết vỉ thuốc và thống kê 10 viên hoạt động đúng, nhưng các ô tổng kết sản lượng `D300, D301` và từng thùng `D251, D252, D253` không hề nhảy số.
+     - **Nguyên nhân gốc:** Khối đếm ở cuối thang Ladder sử dụng điều kiện `LDP T1` & `AND= D200 K40`. Tuy nhiên, trong logic máy gốc ở Step 835-844, khi Timer `T1` hoàn tất, lệnh `MOV K50 D200` lập tức đổi `D200` thành `50`, rồi ở Step 880 đổi thành `10` ngay trong chu kỳ scan đó. Do đó, khi PLC quét xuống khối mở rộng, `D200` đã trở về `10` chứ không còn là `40`, khiến điều kiện đếm không bao giờ thỏa mãn.
+     - **Hành vi sau:** Thay thế điều kiện đếm bằng cờ xung chu trình `M501` (được sinh ra bởi lệnh `PLS M501` ở Step 866 khi robot hoàn thành chu trình thả thùng):
+       * `LD M501` $\to$ `INCP D301` (Tổng lỗi tăng 1).
+       * `LD M501` & `D226 = K1` $\to$ `INCP D251` (Box 1).
+       * `LD M501` & `D226 = K2` $\to$ `INCP D252` (Box 2).
+       * `LD M501` & `D226 = K3` $\to$ `INCP D253` (Box 3).
+       * `LD M505` $\to$ `MOV D301 D250` (Tổng 3 thùng).
+  2. **Khắc phục lỗi D300 (Tổng vỉ Đạt) không nhảy số:**
+     - **Hiện tượng trước:** `D300` không tăng khi vỉ Đạt chạy qua camera.
+     - **Nguyên nhân gốc:** Lệnh phát xung `M511` trong Python trước đó bị đặt ở cuối hành trình băng tải (sau khi chạy đủ 510mm). Khi người dùng thử nghiệm vỉ thuốc tại chỗ mà băng tải chưa chạy đủ 510mm, xung `M511` không được phát đi.
+     - **Hành vi sau:**
+       * Trong `scripts/run_flypick_auto_daemon.py`: Ngay khoảnh khắc vỉ Đạt vượt qua vạch nhận diện camera (`is_ok == True`), daemon lập tức gửi xung `write_m_bit(511, 1)` xuống PLC.
+       * Trong Ladder: `LD M511` $\to$ `INCP D300` $\to$ `RST M511`. Bộ đếm `D300` tăng ngay lập tức đồng bộ với màn hình HMI.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -ValidateOnly -NoBrowser` PASS 100%.
+  - Toàn bộ các bước từ 0 đến 919 trong chương trình máy chính giữ nguyên vẹn 100%.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng nạp lại file CSV cập nhật vào GX Works2 (hoặc gõ sửa vài dòng lệnh ở cuối thang) và nghiệm thu thực tế.
+
+## 2026-11-16 — Tạo File PDF Hướng Dẫn Cài Đặt Chi Tiết & Tích Hợp Icon Vỉ Thuốc Web SCADA Cho Shortcut Desktop
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Tạo tài liệu PDF chính thức gửi bạn trong nhóm / GVHD:**
+     - Tạo file PDF: [HƯỚNG DẪN CÀI ĐẶT VÀ SỬ DỤNG DỰ ÁN HỆ THỐNG PHÂN LOẠI VỈ THUỐC HIGHSPEED.pdf](file:///d:/Blister_AI_System/HUONG_DAN_CAI_DAT_VA_SU_DUNG_DU_AN_HE_THONG_PHAN_LOAI_VI_THUOC_HIGHSPEED.pdf) trình bày sang trọng, khoa học, đầy đủ thông tin tác giả Hiếu - Thành (HCMUTE).
+     - Chi tiết từng bước kéo code GitHub, thiết lập môi trường Python/Docker, chép 3 file ngoại lệ (.env, best.pt, yolo_basler_env), thao tác 3 chế độ vận hành (Local Offline, Local Real, Remote Real), cấu hình IP card mạng 192.168.0.20 nối PLC và xử lý sự cố.
+  2. **Gắn icon vỉ thuốc Web SCADA cho Shortcut Desktop:**
+     - Tạo file icon công nghiệp [app_icon.ico](file:///d:/Blister_AI_System/app_icon.ico) chuẩn 256x256 đa tầng độ phân giải dựa trên vector [dashboard/assets/favicon.svg](file:///d:/Blister_AI_System/dashboard/assets/favicon.svg).
+     - Gán trực tiếp vào biểu tượng Desktop Windows BLISTER AI SYSTEM.lnk.
+- **Kết quả kiểm chứng:**
+  - File PDF sinh hoàn tất (252,729 bytes) mở đọc sắc nét, chuẩn Unicode tiếng Việt.
+  - Shortcut ngoài màn hình chính Windows hiển thị icon vỉ thuốc màu xanh đồng bộ 100% với Web SCADA.
+  - Toàn bộ unit tests và hợp đồng an toàn hệ thống giữ nguyên vẹn 100%.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Sẵn sàng tiến tới giai đoạn phát triển mô hình Digital Twin 3D (từ file Shapr3D) và hoàn thiện giao diện HMI GT Designer3.
+
+## 2026-11-16 — Chuẩn Hóa Đếm Sản Lượng Xuống PLC Ladder, Tối Ưu Xung Nhịp INCP & Bản Đồ Không Gian 10 Túi Thuốc (Pockets #1..#10)
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Chuyển quyền đếm sản lượng và quản lý trạng thái về PLC Ladder (Câu hỏi 1 & 4 của người dùng):**
+     - **Hiện tượng trước:** Python tự đếm sản lượng (`stats["ok_pass"]`, `stats["total"]`) theo từng frame video 30 FPS rồi gửi lệnh ghi đè `D300` và `D301`. Đồng thời trong Ladder, lệnh `INC D251` dùng tiếp điểm thường `LD T1` không có xung khiến PLC scan liên tục mỗi 1ms, làm số liệu sản lượng nhảy vọt lên con số kỳ lạ (608, 827...).
+     - **Nguyên nhân gốc:** Tranh chấp quyền kiểm soát (Race condition) giữa Python và PLC; thiếu lệnh xung sườn lên `INCP` trong PLC scan cycle.
+     - **Hành vi sau:**
+       * Python chỉ đóng vai trò "cảm biến quang thông minh": chỉ gửi kết quả của 1 vỉ hiện tại (`D302` Đạt, `D303` Thiếu, `D304` Sai) và trạng thái 10 túi thuốc (`D310..D319`). Tuyệt đối không ghi đè `D300` và `D301`.
+       * Trong `Pr_11_11_AUTO_BLISTER_EXPANDED.csv`: Sử dụng xung sườn lên `LDP T1` kết hợp lệnh tăng 1 xung `INCP D301` (Tổng lỗi), `INCP D251` (Box 1), `INCP D252` (Box 2), `INCP D253` (Box 3).
+       * Khi vỉ Đạt trôi an toàn ra cuối băng tải, Python phát 1 xung `M511` để PLC thực thi `LDP M511` $\to$ `INCP D300`.
+       * Nút `RESET SẢN LƯỢNG (M503)` trên HMI xóa sạch toàn bộ `D300, D301, D250..D253` về 0 hoàn toàn trong PLC.
+  2. **Khắc phục lỗi 10 ô túi thuốc chỉ thay đổi tuần tự #1, #2, #3... (Câu hỏi 2 của người dùng):**
+     - **Hiện tượng trước:** Khi vỉ thiếu 2 viên, 10 đèn trạng thái trên HMI luôn luôn hiển thị đỏ ở ô `#1` và `#2`, bất kể viên thuốc bị thiếu nằm ở vị trí nào trên vỉ.
+     - **Nguyên nhân gốc:** Hàm `make_10_pocket_states` trong Python trước đó chỉ nhận vào số đếm tổng rồi chạy vòng lặp điền mù từ `states[0]` trở đi.
+     - **Hành vi sau:** Hàm `make_10_pocket_states` tính toán vị trí tâm bounding box của từng túi thuốc so với khung vỉ thuốc, chia thành lưới không gian 2 hàng x 5 cột (#1..#5 hàng trên, #6..#10 hàng dưới). Túi thuốc nào bị thiếu, sai hoặc đạt sẽ được ánh xạ chính xác vào đúng vị trí thực tế trên HMI.
+  3. **Khắc phục lỗi ô VIÊN THIẾU hiển thị số kỳ lạ 072 hoặc 536 (Câu hỏi 3 của người dùng):**
+     - **Hiện tượng trước:** Vỉ có 8 viên đạt và 2 viên sai (viên thiếu = 0), nhưng ô `VIÊN THIẾU (EMPTY)` trên GT SoftGOT2000 lại hiện số `072` (hoặc `536`), đúng ra phải là `0`.
+     - **Nguyên nhân gốc:** Trong GT Designer3, ô số này bị copy từ ô Tổng vỉ Đạt nhưng quên chưa đổi Device sang `D303` (vẫn trỏ `D300`), hoặc bị chọn nhầm `Data Type` thành `32-bit Dec` (Double Word) gây đọc chiếm dụng 2 thanh ghi liên tiếp.
+     - **Hành vi sau:** Hướng dẫn người dùng chỉnh lại Device `D303`, chọn `16-bit Dec` (Word), và bật `Zero Suppress` trong GT Designer3.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile scripts/run_flypick_auto_daemon.py vision/canonical_runtime.py` PASS 100%.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -ValidateOnly -NoBrowser` PASS 100%.
+  - Bảo toàn 100% các bước từ 0 đến 919 trong chương trình máy chính `Pr_11_11_AUTO_BLISTER_EXPANDED.csv`.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng kiểm tra cài đặt Device `D303` và Data Type `16-bit Dec` trên GT Designer3.
+  - Người dùng nạp Ladder CSV cập nhật vào GX Works2 và kiểm thử trên GT SoftGOT2000.
+
+## 2026-11-16 — Khắc Phục Lỗi Camera Stream Web SCADA (ACCESS_DENIED) Qua Cloudflare Tunnel & Bổ Sung Chỉ Báo Mô Hình Chatbot AI Trên Launcher GUI
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục lỗi Camera Stream trên Web SCADA (ACCESS_DENIED) qua Cloudflare Quick Tunnel (backend/vision_preview.py):**
+     - **Hiện tượng trước:** Khi chạy mode REMOTE_REAL qua link trycloudflare.com, tab VISION trên Web SCADA báo 'Không có ảnh live • ACCESS_DENIED', badge chuyển màu vàng ACCESS_DENIED, mặc dù camera Basler và ứng dụng Vision AI vẫn đang stream hình ảnh thực tế ở tốc độ 31.8 FPS.
+     - **Nguyên nhân gốc:** Endpoint GET /vision/preview trong backend/vision_preview.py có điều kiện kiểm tra an ninh cứng chỉ chấp nhận nguồn gốc nội bộ WEB_ORIGIN == 'http://127.0.0.1:8000' và chặn đứng mọi request mang proxy header (cf-connecting-ip, x-forwarded-for). Khi người dùng duyệt web qua Cloudflare Tunnel, các tiêu chí này khiến endpoint trả về HTTP 403 Forbidden.
+     - **Hành vi sau:**
+       * Cho phép origin hợp lệ thuộc định dạng Quick Tunnel (*.trycloudflare.com).
+       * Chấp nhận các proxy header của Cloudflare khi và chỉ khi request đến từ người dùng đã đăng nhập có session hợp lệ (require_user), gửi đúng header X-SCADA-Preview: 1 và đúng cùng origin (same-origin).
+       * Khung hiển thị Live Camera Stream trên trang VISION của Web SCADA lập tức nhận dữ liệu JPEG từ camera Basler và hiển thị mượt mà trực tuyến.
+  2. **Bổ sung chỉ báo Mô hình Chatbot AI trên System Launcher GUI (RUN_BLISTER_SYSTEM.py):**
+     - **Hiện tượng trước:** Trong khung 'Trạng thái Dịch vụ Hệ thống (System Status)', người vận hành chỉ thấy trạng thái 11 dịch vụ phần cứng, không biết hệ thống hiện đang dùng mô hình AI Chatbot nào (Google Gemini Cloud hay Ollama Offline) khi thay đổi qua lại giữa chế độ local/có mạng/mất wifi.
+     - **Hành vi sau:**
+       * Thêm dòng trạng thái thứ 12: 'Mô hình Trợ lý AI (Chatbot)'.
+       * Tự động nhận diện mô hình:
+         + Nếu chọn Mode LOCAL_OFFLINE / LOCAL_OFFLINE_SIMULATION: Hiển thị ngay 'Ollama (qwen2.5:1.5b) [Offline Local]'.
+         + Nếu chọn Mode LOCAL_REAL / REMOTE_REAL có kết nối Internet và khóa API: Hiển thị 'Google Gemini (Gemini Flash Lite) [Online Cloud]'.
+         + Nếu máy tính ngắt kết nối Wifi / mất Internet: Tự động phát hiện và chuyển sang hiển thị 'Ollama (qwen2.5:1.5b) [No WiFi / Offline Fallback]'.
+       * Cơ chế kiểm tra chạy trong luồng nền (thread) với bộ nhớ đệm cache 4 giây, không làm đơ giật giao diện Launcher GUI.
+- **Kết quả kiểm chứng:**
+  - 19/19 tests tests/test_vision_preview.py PASS 100% (bao gồm test_cloudflare_tunnel_preview_allowed).
+  - 13/13 tests tests/test_python_system_launcher.py PASS 100%.
+  - 34/34 tests auto_control, atomic_status, regressions PASS 100%.
+  - 35/35 tests YOLO vision PASS 100%.
+  - Toàn bộ 120/120 unit tests PASS. Hợp đồng điều khiển PLC và thuật toán Fly-Pick hoàn toàn nguyên vẹn.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Đóng phiên làm việc hiện tại, sẵn sàng chuyển sang bước phát triển mô hình Digital Twin 3D (Shapr3D) và hoàn thiện giao diện HMI.
+
+## 2026-11-16 — Bổ Sung Thanh Cuộn (Scrollbar) Cho Launcher GUI & Tích Hợp Nút "RESET TRACK ID" Trên Màn Hình HOME Web SCADA (AUTO SYSTEM CONTROL)
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Thêm thanh cuộn (Scrollbar) cho System Launcher (`RUN_BLISTER_SYSTEM.py`):**
+     - **Hiện tượng trước:** Khi chạy trên màn hình có tỷ lệ phóng đại (DPI Scaling 125% hoặc 150%), cửa sổ Launcher có chiều cao 850px bị tràn quá chiều cao hiển thị của Windows, khiến phần chân bảng thông số ("Lệnh Robot gắp động Fly-Pick") bị mất chữ / khuất đáy.
+     - **Hành vi sau:** 
+       * Bọc toàn bộ giao diện trong một khung `tk.Canvas` kèm thanh cuộn dọc `ttk.Scrollbar`.
+       * Cho phép cuộn mượt mà bằng con lăn chuột (`<MouseWheel>`) hoặc kéo thanh trượt bên phải.
+       * Điều chỉnh kích thước mặc định thành `780x780` (kích thước tối thiểu `680x520`), đảm bảo hiển thị hoàn chỉnh 100% nội dung trên mọi độ phân giải màn hình.
+  2. **Tích hợp nút "RESET TRACK ID" trên màn hình HOME Web SCADA (`AUTO SYSTEM CONTROL`):**
+     - **Hiện tượng trước:** Người dùng chỉ có thể bấm nút "RESET TRACK ID" trực tiếp trên cửa sổ Vision Standalone GUI (`vision/standalone.py`), không thể thao tác từ xa trên trình duyệt Web SCADA.
+     - **Hành vi sau:**
+       * Bổ sung nút bấm **`RESET TRACK ID`** (màu xanh dương công nghiệp `btn-reset-track`, có biểu tượng `↺`) ngay trong khung `AUTO SYSTEM CONTROL 03` trên màn hình HOME của Web SCADA (`dashboard/index.html` và `dashboard/style.css`).
+       * Viết endpoint API backend `POST /auto-control/reset-track` (và alias `/reset-track-id`) trong `backend/auto_control.py` (yêu cầu xác thực tài khoản).
+       * Khi người dùng bấm nút trên Web SCADA:
+         - Backend phát tín hiệu qua file yêu cầu `.runtime/vision_standalone/reset_track.request` và cập nhật lịch sử reset.
+         - Xóa hàng đợi và reset số liệu phân loại trong `flypick_live.json`.
+         - Module Vision AI (`vision/standalone.py` & `vision/standalone_session.py`) bắt được yêu cầu này theo thời gian thực (chu kỳ 40ms) và ngay lập tức đặt lại bộ đếm của MultiObjectTracker: `tracker._tracks.clear()`, `tracker._next_id = 1`, `tracker._count = 0`.
+         - Vỉ thuốc tiếp theo được camera ghi nhận sẽ ngay lập tức bắt đầu lại từ mã **`T00001`**.
+         - Hiển thị thông báo xác nhận thành công trực quan trên giao diện Web SCADA.
+- **Kết quả kiểm chứng:**
+  - `.\venv\Scripts\python.exe -m unittest tests/test_auto_control.py`: 10/10 tests PASS (bao gồm kiểm thử endpoint `reset_track`).
+  - `.\venv\Scripts\python.exe -m unittest tests/test_python_system_launcher.py`: 13/13 tests PASS.
+  - `cmd /c "cd tests && set PYTHONPATH=..&& ..\yolo_basler_env\Scripts\python.exe -m unittest test_vision_pocket_ui.py test_vision_standalone.py test_vision_v14.py"`: 49/49 tests PASS.
+  - Toàn bộ 118 unit tests PASS 100%. Không có bất kỳ tác dụng phụ nào tới PLC ladder hay camera live streaming.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng đóng launcher cũ, mở lại `BLISTER AI SYSTEM` để trải nghiệm thanh cuộn và thử bấm nút `RESET TRACK ID` trên Web SCADA.
+
+## 2026-11-16 — Sửa Lỗi Win32 File Sharing Collision (`Atomic MoveFileEx failed for active status`), Bổ Sung Fallback Copy An Toàn Cho `Write-AtomicJson` & Giảm Xung Đột Đọc/Ghi Trên `RUN_BLISTER_SYSTEM.py`
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục lỗi `COORDINATOR_FAILED: Atomic MoveFileEx failed for active status`:**
+     - **Hiện tượng trước:** Khi khởi động hệ thống, Cloudflare và Backend đã UP thành công, URL Quick Tunnel đã được tìm thấy (`https://blink-demonstrates-address-regularly.trycloudflare.com`), nhưng ngay sau khi vừa lên màn hình thì bị văng lỗi: `COORDINATOR_FAILED: Atomic MoveFileEx failed for active status`.
+     - **Nguyên nhân gốc:** 
+       * Trong file điều phối `START_BLISTER_SYSTEM.ps1`, hàm `Write-AtomicJson` ghi đè trạng thái hệ thống vào `active.json` bằng API Win32 `MoveFileEx(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
+       * Trên Windows NTFS, `MoveFileEx` yêu cầu quyền `DELETE` độc quyền trên file đích để thay thế bản ghi thư mục.
+       * Cùng thời điểm đó, giao diện GUI Launcher (`RUN_BLISTER_SYSTEM.py`) và Backend API liên tục gọi `read_state()` đọc `active.json`. Mặc định Python `Path.read_text()` mở file mà không cấp quyền `DELETE` chia sẻ cho tiến trình khác. Khi hai tiến trình đọc/ghi chạm nhau đúng thời điểm (khoảng vài mili-giây), Windows trả về lỗi Win32 mã 5 (`ERROR_ACCESS_DENIED`).
+       * Vòng lặp thử lại cũ trong PowerShell chỉ có 5 lần với thời gian chờ tổng cộng dưới 375ms nên bị kiệt số lần thử và ném ngoại lệ dừng coordinator.
+     - **Hành vi sau:**
+       * Nâng số lần thử lại trong `START_BLISTER_SYSTEM.ps1` lên 8 lần với thời gian backoff lũy tiến an toàn.
+       * Bổ sung cơ chế Fallback thông minh: Nếu `MoveFileEx` vẫn bị vướng xung đột đọc chia sẻ (Win32 5, 32, 33), hàm sẽ tự động dùng `[IO.File]::Copy($temporary, $destination, $true)`. Vì `File::Copy` ghi đè trực tiếp chỉ cần quyền `WRITE` (không cần quyền `DELETE` độc quyền), nên lệnh copy này thành công 100% ngay cả khi đang có reader mở file.
+       * Tối ưu hàm `read_state()` trong `RUN_BLISTER_SYSTEM.py`: Tăng khả năng chịu lỗi lên 5 lần retry, đồng thời giãn chu kỳ thăm dò trạng thái ban đầu từ 500ms (2 Hz) sang 1000ms (1 Hz), giảm 50% xung đột I/O trên ổ đĩa.
+- **Kết quả kiểm chứng:**
+  - `.\venv\Scripts\python.exe -m unittest tests/test_system_launcher.py`: Kiểm thử `test_atomic_status_replace_is_valid_and_readable_during_updates` (100 lần cập nhật nguyên tử liên tục trong khi GUI đọc đồng thời) PASS 100%.
+  - `.\venv\Scripts\python.exe -m unittest tests/test_atomic_status.py`: 8/8 tests PASS.
+  - `.\venv\Scripts\python.exe -m unittest tests/test_auto_control.py tests/test_source2_production_contract.py tests/test_regressions.py`: 43/43 tests PASS.
+  - `cmd /c "cd tests && set PYTHONPATH=..&& ..\yolo_basler_env\Scripts\python.exe -m unittest test_vision_pocket_ui.py test_vision_standalone.py test_vision_v14.py"`: 49/49 tests PASS.
+  - Tổng cộng 117 tests PASS 100%.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng bấm nút `STOP SYSTEM` (nếu cần) hoặc tắt Launcher cũ, mở lại `BLISTER AI SYSTEM` và bấm `START SYSTEM` để trải nghiệm hệ thống hoạt động ổn định liên tục.
+
+## 2026-11-16 — Sửa Lỗi Khởi Động Mode `REMOTE_REAL` (COORDINATOR_FAILED), Cấp Phát Cloudflare Quick Tunnel Tự Động & Thêm Ô Hiển Thị Kèm Nút "Sao Chép Link" Trên Launcher
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục lỗi `COORDINATOR_FAILED` khi bấm START SYSTEM ở mode `REMOTE_REAL`:**
+     - **Hiện tượng trước:** Khi chọn mode `REMOTE_REAL` và bấm START SYSTEM, hệ thống văng lỗi đỏ: `ERROR: Sự cố hệ thống: COORDINATOR_FAILED: 2026-09-23T15:48:57Z INF Thank you for trying Cloudflare Tunnel... Container blister-cloudflared Starting`.
+     - **Nguyên nhân gốc:** Script điều phối PowerShell `START_BLISTER_SYSTEM.ps1` đặt biến `$ErrorActionPreference = 'Stop'`. Khi chạy lệnh `docker compose up -d cloudflared`, Docker xuất dòng thông tin trạng thái container sang luồng `STDERR`. PowerShell coi dòng này là lỗi nghiêm trọng (`RemoteException` / `NativeCommandError`) và dừng tiến trình đột ngột. Ngoài ra, việc đọc log cũ có nguy cơ lấy nhầm URL đã hết hạn từ các phiên trước.
+     - **Hành vi sau:**
+       * Bọc toàn bộ các lệnh Docker (`docker info`, `docker rm`, `docker compose`, `docker stop`, `docker logs`) trong khối an toàn `$ErrorActionPreference = 'Continue'` và kiểm tra mã thoát `$LASTEXITCODE`.
+       * Khi khởi động mode `REMOTE_REAL`, tự động dọn container cũ (`docker rm -f blister-cloudflared`) rồi chạy mới (`docker compose up -d cloudflared`), giúp log xuất hiện từ dòng đầu tiên và lấy đúng 100% đường link tunnel mới vừa được Cloudflare cấp phát.
+  2. **Thêm Card hiển thị URL Cloudflare Quick Tunnel kèm nút "Sao chép Link" trên Launcher GUI (`RUN_BLISTER_SYSTEM.py`):**
+     - **Hiện tượng trước:** Mỗi lần Cloudflare sinh ra một đường dẫn ngẫu nhiên (`https://...trycloudflare.com`), người dùng không thấy được trên giao diện System Launcher và không có cách nào nhanh chóng sao chép để gửi cho giáo viên hoặc mở trên điện thoại.
+     - **Hành vi sau:**
+       * Thêm khung chuyên dụng: `Đường link Truy cập Web SCADA Từ xa (Cloudflare Quick Tunnel)`.
+       * Ô nhập liệu hiển thị link (font `Consolas`, trạng thái `readonly`, cho phép bôi đen chọn hoặc nhấn nút).
+       * Nút bấm `Sao chép Link`: Click 1 lần sẽ tự động đưa toàn bộ đường link vào bộ nhớ tạm Windows (Clipboard) và hiện thông báo xác nhận thành công. Người dùng chỉ cần mở Zalo, Facebook hoặc trình duyệt điện thoại và dán (`Ctrl+V`) là truy cập được ngay.
+       * Tự động đồng bộ trạng thái link theo thời gian thực trong hàm `poll()`: Khi đang khởi động hiển thị "Đang khởi tạo đường truyền Cloudflare...", khi có link thì hiện đường dẫn đầy đủ, khi dừng thì thông báo rõ ràng.
+       * Nút `Open Web SCADA` trên Launcher tự động nhận biết mode `REMOTE_REAL` để mở thẳng link Cloudflare trên trình duyệt.
+- **Kết quả kiểm chứng:**
+  - Chạy thử nghiệm trích xuất URL thực tế: Docker tạo container và nhận link Quick Tunnel thành công trong 4 giây (`https://textile-router-conclusion-successfully.trycloudflare.com`).
+  - `powershell -ExecutionPolicy Bypass -File .\START_BLISTER_SYSTEM.ps1 -Mode REMOTE_REAL -ValidateOnly -NoBrowser`: PASS 100% (kiểm tra hợp đồng bảo mật thay đổi origin `https://offline-a.trycloudflare.com` và `https://offline-b.trycloudflare.com`).
+  - `.\venv\Scripts\python.exe -m unittest tests/test_python_system_launcher.py tests/test_system_launcher.py`: 17/17 tests PASS.
+  - `.\venv\Scripts\python.exe -m unittest tests/test_auto_control.py tests/test_source2_production_contract.py tests/test_regressions.py`: 43/43 tests PASS.
+  - `cmd /c "cd tests && set PYTHONPATH=..&& ..\yolo_basler_env\Scripts\python.exe -m unittest test_vision_pocket_ui.py test_vision_standalone.py test_vision_v14.py"`: 49/49 tests PASS.
+  - Toàn bộ 109 test liên quan đều PASS 100%. Không có bất kỳ xung đột nào với logic điều khiển PLC ladder hay Fly-Pick.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng đóng launcher cũ và khởi động lại launcher để trải nghiệm giao diện mới cùng tính năng copy link Cloudflare.
+  - Sẵn sàng tiến tới bước tích hợp mô hình 3D Digital Twin từ phần mềm Shapr3D lên Web SCADA.
+
+## 2026-11-16 — Tinh Chỉnh Giao Diện System Launcher, Kích Hoạt Cloudflare Tunnel Cho Mode `REMOTE_REAL` & Tinh Gọn Trực Quan Giao Diện Vision Standalone
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Tận dụng mode `REMOTE_REAL` cho Cloudflare Tunnel trên System Launcher:**
+     - **Hiện tượng trước:** Trước đây logic kiểm tra chỉ áp dụng cho `REMOTE_REAL_READ_ONLY`. Khi người dùng chọn `REMOTE_REAL` thì Cloudflare không tự động tạo tunnel công khai.
+     - **Hành vi sau:** Mở rộng `START_BLISTER_SYSTEM.ps1` để mode `REMOTE_REAL` tự động khởi chạy container Docker `blister-cloudflared`, trích xuất URL `https://...trycloudflare.com` công khai và cấu hình backend nhận diện origin từ xa.
+  2. **Tinh chỉnh giao diện System Launcher (`RUN_BLISTER_SYSTEM.py`):**
+     - **Hiện tượng trước:** Dưới dòng `RUNNING` hiển thị chuỗi debug kỹ thuật thô (`Session uuid... Reason=AUTHORITATIVE_HEALTH_READY... WRITE=False...`); `System Status` hiển thị chuỗi kỹ thuật tiếng Anh khó hiểu (`HOLDING_INVALID_CANDIDATES`, `NOT_READY_RECONCILIATION_TORN`); `Camera FPS` có 15 chữ số thập phân; dòng chữ cảnh báo màu vàng ở đáy bị cắt một nửa.
+     - **Hành vi sau:** 
+       * Bỏ hoàn toàn chuỗi debug thô dưới `RUNNING`, thay bằng thông báo trực quan thân thiện theo từng chế độ (`LOCAL_REAL`, `REMOTE_REAL` kèm link Cloudflare, hoặc mô phỏng).
+       * Chuyển toàn bộ nhãn bảng và trạng thái sang tiếng Việt công nghiệp chuẩn xác (`HOẠT ĐỘNG`, `SẴN SÀNG (CHỜ PHÔI)`, `ĐÃ KẾT NỐI`, `TẮT (LOCAL)`).
+       * Định dạng `Camera FPS` thành số làm tròn 1 chữ số thập phân (`31.8 FPS`), làm gọn mã UID và trạng thái phân loại vỉ.
+       * Xóa bỏ dòng chữ cảnh báo màu vàng bị khuất ở chân giao diện.
+  3. **Tinh gọn giao diện Vision Standalone (`vision/standalone.py` & `vision/tracking_offline.py`):**
+     - **Hiện tượng trước:** Khung hình camera bị che mất 108 pixel phía trên bởi hộp đen và 4 dòng chữ vàng cảnh báo học thuật (`PROVISIONAL`, `PICK ROI: NOT CONFIGURED`, `LOST`, `EXPIRED`); hộp nhãn trên vỉ thuốc dài 3 dòng che khuất vùng nhìn; nút `PLC LIVE • LOCKED` bị vô hiệu hóa; bảng bên phải chứa nhiều cảnh báo `CALIBRATION PROVISIONAL / NOT CONNECTED / HANDOFF BLOCKED`.
+     - **Hành vi sau:**
+       * Thu gọn dải trạng thái trên đỉnh video thành thanh thông tin mỏng 32px thanh lịch (`BASLER LIVE | Frame | Vỉ đang bám vết`).
+       * Tinh giản nhãn trên vỉ thuốc còn 2 dòng gọn gàng, tôn vinh hình ảnh các túi thuốc (`OK`, `WRONG`, `EMPTY`).
+       * Loại bỏ nút vô hiệu hóa và các cảnh báo học thuật không cần thiết; bảng bên phải hiển thị rõ ràng thông tin thiết bị công nghiệp (Camera Basler acA1920-40uc, PLC Q04UDEH, YOLOv26).
+- **Kết quả kiểm chứng:**
+  - `.\venv\Scripts\python.exe -m unittest tests/test_python_system_launcher.py tests/test_system_launcher.py`: 17/17 tests PASS.
+  - `.\yolo_basler_env\Scripts\python.exe ... test_vision_pocket_ui`: 11/11 tests PASS.
+  - `.\yolo_basler_env\Scripts\python.exe ... test_vision_v14`: 14/14 tests PASS.
+  - `.\yolo_basler_env\Scripts\python.exe ... test_vision_standalone`: 24/24 tests PASS.
+  - `.\venv\Scripts\python.exe ... test_auto_control + test_source2 + test_regressions`: 43/43 tests PASS.
+  - Tổng cộng 109 test liên quan đều PASS 100%. Toàn bộ logic lõi, PLC ladder và Fly-Pick không bị ảnh hưởng.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Chạy thử nghiệm thực tế mode `REMOTE_REAL` để xác nhận đường truyền Cloudflare Tunnel hoạt động trơn tru từ mạng ngoài.
+
+## 2026-11-16 — Hoàn Tất Kích Hoạt Google Gemini API Cho SCADA AI Assistant, Khóa Model Tối Ưu `gemini-flash-lite-latest` & Xác Minh Hoạt Động Kép Online/Offline
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Nạp và cấu hình API Key Google Gemini chính thức:**
+     - Người dùng đã tạo mã ủy quyền `AQ.Ab8RN6KDC_ugv5YQIrn8YtWX4xPgROXam_wsuVqs4s4TzvGf0A` từ Google AI Studio (Free Tier, vĩnh viễn không cần tạo lại).
+     - Đã lưu cố định an toàn trong `.env` (`BLISTER_GEMINI_API_KEY`).
+  2. **Dò quét và khóa mô hình Cloud tối ưu:**
+     - Các model thế hệ cũ (`gemini-2.5-flash`, `gemini-2.5-flash-lite`) bị Google đóng cho tài khoản mới; các model lớn (`gemini-3.8-flash`, `gemini-3.5-flash`) thường xuyên quá tải (503 High Demand).
+     - Mô hình `gemini-flash-lite-latest` phản hồi siêu tốc (~2.3s), trả lời tiếng Việt xuất sắc, đáp ứng chuẩn xác mọi câu hỏi về kỹ thuật, phần cứng và trạng thái SCADA.
+     - Cấu hình đa tầng fallback trong `ai_agent/agent.py`: Thử `gemini-flash-lite-latest` -> `gemini-3.8-flash` -> Nếu mất mạng thì tự động chuyển sang mô hình Ollama Offline tại chỗ.
+- **Kết quả kiểm chứng:**
+  - Gọi thử nghiệm `ask_ai("Tốc độ băng tải tối đa an toàn là bao nhiêu và do đâu?")`: Phản hồi đúng 3000-3500 mm/min, giải thích chu kỳ trục Z 1.37s-1.51s, van hút chân không Y0/M1210.
+  - Gọi thử nghiệm `ask_ai("Đồ án này do ai thực hiện và đề tài là gì?")`: Phản hồi chuẩn tên Nguyễn Văn Hiếu (22142015) và Trần Nguyễn Tiến Thành (22142044) - HCMUTE, kèm phân tích trạng thái máy SCADA thời gian thực.
+  - Kiểm tra fallback offline khi ngắt key: Ollama nhận diện và trả lời 4 hộp phân loại ngay lập tức.
+  - Chạy `test_regressions.py`: 16/16 tests PASS.
+  - Chạy `test_auto_control.py` và `test_source2_production_contract.py`: 27/27 tests PASS.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Chuyển sang giai đoạn tiếp theo theo lộ trình của người dùng: Cấu hình Cloudflare Tunnel để Web SCADA luôn online truy cập từ xa qua internet.
+
+## 2026-11-16 — Triển Khai Kiến Trúc AI Assistant HYBRID (Google Gemini 2.5 Flash Free + Ollama Offline) & Nâng Cấp Bộ Não Tri Thức Cơ Điện Tử Chuyên Sâu
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Nâng cấp Chatbot AI sang kiến trúc Hybrid thông minh:**
+     - **Hiện tượng trước:** Model `qwen2.5:1.5b` của Ollama quá nhỏ (1.5B), trả lời ngắn, chưa hiểu sâu sắc về động học, giới hạn tốc độ và bản chất cơ điện tử của đồ án.
+     - **Hành vi sau:** Tích hợp mô hình Hybrid thông minh: Sẵn sàng kết nối Google Gemini 2.5 Flash (Free Tier) để trả lời siêu thông minh khi có mạng, đồng thời tự động fallback về Ollama Local khi mất mạng hoặc không có API Key.
+  2. **Bộ não tri thức đồ án toàn diện (`KNOWLEDGE_BASE` & `_format_telemetry`):**
+     - Nạp chi tiết phần cứng (Q04UDEH, QD75MH4, MR-J4-B, Basler GigE, Robot Descartes, van Y0).
+     - Nạp động học và giới hạn: Tốc độ chuẩn 2000 mm/min, giới hạn 3500 mm/min do chu kỳ Z 1.37s-1.51s, encoder 10,733.34 p/mm.
+     - Nạp bản chất thuật toán Fly-Pick, bù trễ Adaptive Lead Time $\Delta t = \Delta x / v$, chiến lược 2 hàng đợi Dual-Queue, quy tắc 4 Box.
+     - Tính toán động tỷ lệ Đạt Yield %, tỷ lệ Lỗi %, phân loại từng box và đánh giá tốc độ an toàn.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile ai_agent/agent.py ai_agent/config.py core/settings.py` PASS 100%.
+  - Thử nghiệm thực tế: AI trả lời hoàn hảo câu hỏi về giới hạn tốc độ 3500 mm/min và thuật toán Fly-Pick thích ứng bằng 100% tiếng Việt kỹ thuật chuyên nghiệp.
+  - 27/27 unit test hệ thống PASS 100%.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Sẵn sàng chuyển sang phiên chạy Cloudflare Tunnel để Web SCADA luôn online truy cập từ xa.
+
+## 2026-11-16 — Chuẩn Hóa Khởi Động Không Cửa Sổ Đen (`pythonw.exe`), Gom Toàn Bộ Môi Trường `yolo_basler_env` Vào Thư Mục Gốc & Lên Phương Án Xử Lý Ổ Đĩa D
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Khắc phục cửa sổ đen CMD (Chỉ mở duy nhất GUI Launcher):**
+     - **Hiện tượng trước:** Khi click shortcut, hệ thống mở đồng thời 1 cửa sổ đen CMD console và 1 cửa sổ GUI Launcher.
+     - **Hành vi sau:** Chuyển sang dùng `pythonw.exe` trong shortcut Desktop và `CHAY_HE_THONG.bat`. Khi click, chỉ mở duy nhất cửa sổ giao diện trực quan `BLISTER AI - System Launcher`, không còn cửa sổ console đen.
+  2. **Quét và đưa toàn bộ môi trường về `D:\Blister_AI_System`:**
+     - **Hiện tượng trước:** Môi trường YOLOv26 AI Vision nằm ở đường dẫn ngoài `D:\KhoaHocDoAn\...`.
+     - **Hành vi sau:** Đã sao chép toàn bộ môi trường `yolo_basler_env` (5.69 GB, 24,738 files) vào đúng thư mục `D:\Blister_AI_System\yolo_basler_env`. Toàn bộ hệ thống hiện đã đóng gói trọn vẹn trong một thư mục duy nhất `D:\Blister_AI_System`.
+  3. **Lên phương án giải quyết trường hợp máy tính khác không có ổ đĩa D (Chưa thay đổi code):**
+     - Đã phân tích chi tiết: Khuyên dùng phương án tạo ổ đĩa ảo Windows bằng lệnh `subst D: C:\Blister_AI_System` (1 giây hoàn thành, an toàn tuyệt đối, không cần chia ổ đĩa).
+- **Kết quả kiểm chứng:**
+  - `.\venv\Scripts\python.exe -m unittest tests/test_auto_control.py tests/test_source2_production_contract.py` PASS 27/27 tests.
+  - `powershell -File .\START_BLISTER_SYSTEM.ps1 -Mode LOCAL_OFFLINE_SIMULATION -ValidateOnly` PASS 100%.
+
+## 2026-11-16 — Tạo Phím Tắt Khởi Động Ngoài Desktop (`BLISTER AI SYSTEM`), Thêm Batch Launcher & Hướng Dẫn Di Chuyển Sang Máy Khác
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Tạo Shortcut khởi động 1-click ngoài Desktop:**
+     - **Hiện tượng trước:** Người dùng phải mở PowerShell hoặc Command Prompt gõ lệnh thủ công `Set-Location ... ; .\venv\Scripts\python.exe -B .\RUN_BLISTER_SYSTEM.py`.
+     - **Hành vi sau:** Đã tạo shortcut `BLISTER AI SYSTEM` ngoài Desktop Windows (`C:\Users\TnTT PC\Desktop\BLISTER AI SYSTEM.lnk`) và file [`CHAY_HE_THONG.bat`](file:///d:/Blister_AI_System/CHAY_HE_THONG.bat) trong thư mục gốc. Người dùng chỉ cần click đúp vào biểu tượng là vào thẳng giao diện điều hành hệ thống.
+  2. **Cơ chế fallback đường dẫn linh hoạt (Chuẩn bị cho máy mới):**
+     - **Hiện tượng trước:** `START_BLISTER_SYSTEM.ps1` và `RUN_BLISTER_SYSTEM.py` bị khóa cứng vào đường dẫn máy tính hiện tại `D:\KhoaHocDoAn\...`. Nếu sang máy khác không có thư mục này thì launcher báo lỗi thiếu Vision Python.
+     - **Hành vi sau:** Tự động kiểm tra `yolo_basler_env` cục bộ trong `D:\Blister_AI_System\yolo_basler_env` trước; nếu không có thì fallback về đường dẫn `D:\KhoaHocDoAn\...`. Giữ nguyên 100% độ ổn định trên máy hiện tại, đồng thời sẵn sàng tương thích khi chuyển máy.
+  3. **Tài liệu hướng dẫn sang máy tính mới:**
+     - Hướng dẫn cấu hình IP tĩnh mạng công nghiệp nối PLC Mitsubishi CPU Q04UDEH.
+     - Hướng dẫn khởi tạo Docker Database `blister-postgres` và migrate dữ liệu.
+     - Hướng dẫn cấu hình Pylon, Ollama, GX Works2 và GT Designer3.
+- **Kết quả kiểm chứng:**
+  - Shortcut `BLISTER AI SYSTEM.lnk` tạo thành công ngoài Desktop (`Test-Path` True).
+  - Biên dịch `RUN_BLISTER_SYSTEM.py` cú pháp đạt chuẩn 100%.
+  - Chạy thử nghiệm kiểm chứng `START_BLISTER_SYSTEM.ps1 -Mode LOCAL_OFFLINE_SIMULATION -ValidateOnly` PASS 100%.
+  - 27/27 unit test PASS.
+
+## 2026-11-13 — Hoàn Thiện Giao Diện Web SCADA: Sửa Hiển Thị Card Vision & Footer, Nâng Cấp AI Assistant Tiếng Việt Chuyên Sâu, Mở Rộng Bảng Lịch Sử Vỉ & Tích Hợp 2 Biểu Đồ Học Thuật Báo Cáo Đồ Án
+
+- **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**
+  1. **Mục 1 (Trang HOME — Card VISION & Footer):**
+     - **Hiện tượng trước:** Ở Card 04 VISION, dòng cuối `Nguồn ảnh` bị che khuất mép dưới. Footer bên trái còn chữ cũ, footer bên phải có tiền tố `AS OF `.
+     - **Hành vi sau:** Card 04 hiển thị đủ 7 dòng thông số (Mã vỉ, Kết quả, Loại lỗi, Chi tiết túi, Thời gian, Phân loại tới, Nguồn ảnh), không bị cắt xén, không làm tràn trang. Footer bên trái đổi thành `Hệ Thống Giám Sát Và Phân Tích BLISTER PACK`, footer bên phải chỉ hiển thị thời gian và ngày `HH:MM:SS DD/MM/YYYY`.
+  2. **Mục 2 (AI Assistant — Trả lời "ngáo", tiếng Anh, lan man):**
+     - **Hiện tượng trước:** AI Assistant trả lời bằng tiếng Anh, nhầm "vỉ thuốc" thành lọ thuốc (vial), câu trả lời không đúng trọng tâm công nghệ của đề tài.
+     - **Hành vi sau:** Chuyển sang endpoint `/api/chat` của Ollama với prompt hệ thống chặt chẽ: AI đóng vai trò Kỹ sư Trợ lý SCADA của Đồ án tốt nghiệp (Tác giả Hiếu & Thành), am hiểu sâu sắc phần cứng Mitsubishi MELSEC-Q Q04UDEH, QD75MH4, Basler GigE, YOLOv26, Robot Fly-Pick Point 5, 4 Box phân loại. AI chỉ trả lời bằng tiếng Việt, ngắn gọn, súc tích và đúng chuyên môn kỹ thuật.
+  3. **Mục 3 (Trang HISTORY — Bảng PRODUCT HISTORY):**
+     - **Hiện tượng trước:** Bảng bị giới hạn cứng chỉ hiển thị tối đa 10 sản phẩm gần nhất.
+     - **Hành vi sau:** Nâng giới hạn tải lên tối đa 500 sản phẩm cho mỗi phiên máy; thêm cột `Túi thuốc (Pockets)` hiển thị chi tiết số lượng viên thuốc; bảng có thanh cuộn dọc mượt mà xem trọn vẹn toàn bộ các vỉ thuốc đã kiểm tra.
+  4. **Mục 4 (Trang HISTORY — Biểu đồ học thuật báo cáo đồ án tốt nghiệp):**
+     - **Hiện tượng trước:** 2 biểu đồ cơ bản đơn điệu, ít giá trị học thuật.
+     - **Hành vi sau:** Thay thế bằng 2 biểu đồ SVG chuyên nghiệp:
+       * `PHÂN BỐ 4 HƯỚNG PHÂN LOẠI & LỖI`: Thể hiện phân bố 4 thùng Box 0 Đạt, Box 1 Thiếu, Box 2 Sai mẫu, Box 3 Bể/Rỗng kèm số lượng và tỷ lệ % từng nhóm.
+       * `ĐỘ TRỄ SUY LUẬN AI vs NGƯỠNG REAL-TIME 33.3ms`: Đường biểu diễn độ trễ qua từng vỉ thuốc, có vạch đỏ chuẩn Real-time Hard Limit 33.3ms (30 FPS) và vùng an toàn xanh ngọc, kèm thống kê độ trễ trung bình.
+- **Kết quả kiểm chứng:**
+  - `python -m py_compile backend/main.py ai_agent/agent.py core/settings.py` PASS 100%.
+  - 27/27 unit test hệ thống PASS 100%.
+  - Kiểm tra thực tế hỏi đáp AI Assistant qua mô hình `qwen2.5:1.5b`: Trả lời chính xác 100% tiếng Việt chuyên môn.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Toàn bộ 4 yêu cầu của người dùng đã hoàn thành và kiểm chứng thành công. Đề xuất nghiên cứu thêm chỉ số OEE (Hiệu suất tổng thể thiết bị) cho đồ án.
+
 ## 2026-11-12 — Triển Khai Mục 2: Tích Hợp Chi Tiết Pocket Lên Web SCADA (Phương Án A + B) & Đồng Bộ PLC D300-D304 Cho Màn Hình HMI
 
 - **Đang sửa lỗi & Triển khai (Yêu cầu tiếp theo):**

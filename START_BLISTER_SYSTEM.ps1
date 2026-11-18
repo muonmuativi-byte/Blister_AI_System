@@ -24,7 +24,10 @@ $LauncherLock = Join-Path $RuntimeRoot 'launcher.lock'
 $DashboardUrl = 'http://127.0.0.1:8000/dashboard/'
 $BackendScript = Join-Path $ProjectRoot 'scripts\start_scada_backend.ps1'
 $ProjectPython = Join-Path $ProjectRoot 'venv\Scripts\python.exe'
-$VisionPython = 'D:\KhoaHocDoAn\Tailieu_Khoahoc\YOLOV11\Folder_TakePic_ToTrain\yolo_basler_env\Scripts\python.exe'
+$VisionPython = Join-Path $ProjectRoot 'yolo_basler_env\Scripts\python.exe'
+if (-not (Test-Path $VisionPython)) {
+    $VisionPython = 'D:\KhoaHocDoAn\Tailieu_Khoahoc\YOLOV11\Folder_TakePic_ToTrain\yolo_basler_env\Scripts\python.exe'
+}
 $VisionPythonWindowed = Join-Path (Split-Path -Parent $VisionPython) 'pythonw.exe'
 $VisionEntrypoint = Join-Path $ProjectRoot 'run_vision.py'
 $VisionModel = Join-Path $ProjectRoot 'models\best.pt'
@@ -74,27 +77,35 @@ function Write-AtomicJson([string]$Path, [object]$Value) {
         $stream.Flush($true)
         $stream.Dispose(); $stream = $null
 
-        for ($attempt = 0; $attempt -le 5; $attempt++) {
+        for ($attempt = 0; $attempt -le 8; $attempt++) {
             try {
                 # MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH. Unlike the
                 # .NET Framework File.Replace overload, this does not require a
                 # nullable backup path and works for both first publish/update.
-                if (-not [BlisterAtomicFile]::MoveFileEx($temporary, $destination, 0x1 -bor 0x8)) {
-                    $win32 = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-                    throw [ComponentModel.Win32Exception]::new($win32, "Atomic MoveFileEx failed for active status")
+                if ([BlisterAtomicFile]::MoveFileEx($temporary, $destination, 0x1 -bor 0x8)) {
+                    return
                 }
-                return
+                $win32 = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                throw [ComponentModel.Win32Exception]::new($win32, "Atomic MoveFileEx failed for active status")
             } catch {
                 $exception = $_.Exception
                 $native = if ($exception.InnerException) { $exception.InnerException } else { $exception }
                 $code = if ($native -is [ComponentModel.Win32Exception]) { $native.NativeErrorCode } else { $native.HResult -band 0xFFFF }
                 # MoveFileEx can report ERROR_ACCESS_DENIED (5) while a Windows
                 # reader temporarily lacks delete sharing. Retry remains bounded;
-                # persistent ACL/configuration failures surface after six tries.
+                # persistent ACL/configuration failures surface after retries.
                 $transient = $code -in 5,32,33
-                if ($transient -and $attempt -lt 5) {
-                    Start-Sleep -Milliseconds (25 * [math]::Pow(2,$attempt))
+                if ($transient -and $attempt -lt 8) {
+                    Start-Sleep -Milliseconds (25 * [math]::Pow(2, [math]::Min($attempt, 4)))
                     continue
+                }
+                # Fallback to copy overwrite if MoveFileEx sharing collision persists
+                if ($transient) {
+                    try {
+                        [IO.File]::Copy($temporary, $destination, $true)
+                        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+                        return
+                    } catch {}
                 }
                 $diagnostic = [ordered]@{
                     timestamp_utc=[DateTime]::UtcNow.ToString('o'); exception_type=$native.GetType().FullName
@@ -179,11 +190,13 @@ function Stop-OwnedSession($State, [string]$FinalStatus, [string]$Reason) {
     Stop-OwnedProcess $State.backend_listener 'Backend listener'
     Stop-OwnedProcess $State.backend_wrapper 'Backend wrapper'
     if ($State.cloudflare -and $State.cloudflare.started_by_launcher) {
-        docker stop $CloudflareContainer 2>$null | Out-Null
+        $prev = $ErrorActionPreference
+        try { $ErrorActionPreference = 'Continue'; docker stop $CloudflareContainer 2>&1 | Out-Null } finally { $ErrorActionPreference = $prev }
         Write-Host 'Stopped launcher-started Cloudflare container.'
     }
     if ($State.database_container -and $State.database_container.started_by_launcher) {
-        docker stop $PostgresContainer 2>$null | Out-Null
+        $prev = $ErrorActionPreference
+        try { $ErrorActionPreference = 'Continue'; docker stop $PostgresContainer 2>&1 | Out-Null } finally { $ErrorActionPreference = $prev }
         Write-Host 'Stopped launcher-started PostgreSQL container.'
     }
     if ($State.services) {
@@ -411,26 +424,45 @@ function Ensure-Postgres {
 }
 
 function Get-QuickTunnelUrl {
-    $logs = docker logs $CloudflareContainer 2>&1 | Out-String
+    $prev = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $logs = docker logs --tail 100 $CloudflareContainer 2>&1 | Out-String
+    } finally { $ErrorActionPreference = $prev }
     $matches = [regex]::Matches($logs, 'https://[a-z0-9-]+\.trycloudflare\.com')
     if ($matches.Count -eq 0) { return $null }
     return $matches[$matches.Count-1].Value
 }
 
 function Ensure-QuickTunnel {
-    docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'REMOTE mode requires Docker Desktop; engine is unavailable.' }
+    $prev = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        docker info --format '{{.ServerVersion}}' 2>&1 | Out-Null
+        $engineOk = ($LASTEXITCODE -eq 0)
+    } finally { $ErrorActionPreference = $prev }
+    if (-not $engineOk) { throw 'REMOTE mode requires Docker Desktop; engine is unavailable.' }
+
     $state = Get-DockerContainerState $CloudflareContainer
     $started = $false
     if ($state -ne 'running') {
-        & docker compose -f $CloudflareCompose up -d cloudflared 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Cloudflare Quick Tunnel container failed to start.' }
+        $prev = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            docker rm -f $CloudflareContainer 2>&1 | Out-Null
+            & docker compose -f $CloudflareCompose up -d cloudflared 2>&1 | Out-Null
+            $startExit = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $prev }
+        if ($startExit -ne 0) { throw 'Cloudflare Quick Tunnel container failed to start.' }
         $started = $true
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(30); $url = $null
     do { Start-Sleep -Milliseconds 500; $url = Get-QuickTunnelUrl } until ($url -or [DateTime]::UtcNow -gt $deadline)
     if (-not $url) {
-        if ($started) { docker stop $CloudflareContainer 2>$null | Out-Null }
+        if ($started) {
+            $prev = $ErrorActionPreference
+            try { $ErrorActionPreference = 'Continue'; docker stop $CloudflareContainer 2>&1 | Out-Null } finally { $ErrorActionPreference = $prev }
+        }
         throw 'Cloudflare started but no current trycloudflare.com URL was discovered.'
     }
     return [ordered]@{status='UP'; started_by_launcher=$started; container=$CloudflareContainer; url=$url}
@@ -443,7 +475,7 @@ Assert-File $VisionPythonWindowed 'Approved Vision windowed Python'
 Assert-File $VisionEntrypoint 'Vision entrypoint'
 Assert-File $VisionModel 'Approved YOLO model'
 Assert-File $VisionRoi 'Approved detection ROI'
-if ($Mode -eq 'REMOTE_REAL_READ_ONLY') { Assert-File $CloudflareCompose 'Cloudflare Compose file' }
+if ($Mode -eq 'REMOTE_REAL_READ_ONLY' -or $Mode -eq 'REMOTE_REAL') { Assert-File $CloudflareCompose 'Cloudflare Compose file' }
 if ($Mode -ne 'LOCAL_OFFLINE_SIMULATION' -and $AutoStartBaslerLive -and -not $CameraReleasedConfirmed) {
     throw 'Auto-start BASLER LIVE requires -CameraReleasedConfirmed.'
 }
@@ -452,7 +484,7 @@ Invoke-Probe $VisionPython @('-B','-c',"import cv2,pypylon,ultralytics; print('v
 & $BackendScript -Mode Local -ValidateOnly
 if ($LASTEXITCODE -ne 0) { throw 'Backend startup validation failed.' }
 Write-Host '[PASS] Backend startup contract'
-if ($Mode -eq 'REMOTE_REAL_READ_ONLY') {
+if ($Mode -eq 'REMOTE_REAL_READ_ONLY' -or $Mode -eq 'REMOTE_REAL') {
     foreach ($offlineOrigin in @('https://offline-a.trycloudflare.com','https://offline-b.trycloudflare.com')) {
         & $BackendScript -Mode Tunnel -Origin $offlineOrigin -ValidateOnly
         if ($LASTEXITCODE -ne 0) { throw 'Remote backend origin validation failed.' }
@@ -505,7 +537,7 @@ try {
     $state = [ordered]@{
         schema_version='blister-system-launcher/v3'; session_id=$sessionId; mode=$Mode
         requested_mode=$Mode; effective_mode=$Mode; status='STARTING'; reason='PREFLIGHT'
-        local_only=($Mode -ne 'REMOTE_REAL_READ_ONLY'); machine_id=$(if($Mode -eq 'LOCAL_REAL_ONE_JOB'){$MachineId}else{$null})
+        local_only=($Mode -ne 'REMOTE_REAL_READ_ONLY' -and $Mode -ne 'REMOTE_REAL'); machine_id=$(if($Mode -eq 'LOCAL_REAL_ONE_JOB'){$MachineId}else{$null})
         state_revision=0; updated_at_utc=$null; started_at_utc=[DateTime]::UtcNow.ToString('o'); stopped_at_utc=$null
         log_directory=$sessionRoot; dashboard_url=$DashboardUrl; vision_stop_path=$visionStopPath
         coordinator=[ordered]@{pid=$coordinatorIdentity.pid; start_utc=$coordinatorIdentity.start_utc; owned=$true}
@@ -543,7 +575,7 @@ try {
     $state.startup.last_stage='NETWORK_PREFLIGHT'; $state.startup.plc_connector_status=$(if($routeLabel){'ROUTE_AVAILABLE'}else{'ROUTE_UNAVAILABLE'}); Publish-State $state
     $backendMode = 'Local'
     $backendOrigin = 'http://127.0.0.1:8000'
-    if ($Mode -eq 'REMOTE_REAL_READ_ONLY') {
+    if ($Mode -eq 'REMOTE_REAL_READ_ONLY' -or $Mode -eq 'REMOTE_REAL') {
         $cloudflare = Ensure-QuickTunnel
         $backendMode = 'Tunnel'; $backendOrigin = $cloudflare.url
         & $BackendScript -Mode Tunnel -Origin $backendOrigin -ValidateOnly
@@ -558,6 +590,7 @@ try {
         $knownRemote = $previousState -and $previousState.mode -eq $Mode -and $previousState.dashboard_url -eq $dashboardUrl -and `
                        $previousState.backend_listener -and [int]$previousState.backend_listener.pid -eq $backendPortOwner
         $modeAllowed = ($Mode -ne 'REMOTE_REAL_READ_ONLY') -or $knownRemote
+        if ($Mode -eq 'REMOTE_REAL' -and -not $knownRemote) { $modeAllowed = $false }
         if (-not $modeAllowed -or -not (Test-BackendProcessIdentity $backendPortOwner) -or -not (Test-BackendUp $backendHost)) {
             throw "Port 8000 is occupied but backend identity/origin does not match requested mode."
         }
@@ -570,7 +603,7 @@ try {
     }
     $state.backend_wrapper=$backendWrapper; $state.backend_listener=$backendListener; $state.services.backend='UP'; $state.services.web_scada='UP'; $state.startup.last_stage='BACKEND_READY'
     $remoteHealth = 'OPTIONAL_OFF'
-    if ($Mode -eq 'REMOTE_REAL_READ_ONLY') {
+    if ($Mode -eq 'REMOTE_REAL_READ_ONLY' -or $Mode -eq 'REMOTE_REAL') {
         try {
             $response = Invoke-WebRequest -Uri $dashboardUrl -UseBasicParsing -TimeoutSec 10
             $remoteHealth = if ($response.StatusCode -eq 200) {'UP'} else {'DEGRADED'}
@@ -701,7 +734,7 @@ try {
             $state.canonical_vision_session_id=$health.vision_session_id
             $state.services.backend=$(if($backendUp){'UP'}else{'DOWN'})
             if ($visionRecord -and $Mode -eq 'LOCAL_OFFLINE_SIMULATION') { $state.services.vision_preview='REPLAY' }
-            elseif ($visionRecord -and $Mode -eq 'LOCAL_REAL_READ_ONLY') { $state.services.vision_preview='OPEN' }
+            elseif ($visionRecord -and $Mode -in @('LOCAL_REAL_READ_ONLY', 'LOCAL_REAL', 'REMOTE_REAL')) { $state.services.vision_preview='OPEN' }
             elseif ($visionRecord -and $Mode -eq 'REMOTE_REAL_READ_ONLY') { $state.services.vision_preview='HEADLESS' }
             $state.services.camera=$health.camera; $state.services.yolo=$(if($frameProgressFresh){'RUNNING'}else{'STALE'})
             $state.services.canonical_runtime=$health.state; $state.services.gateway=$health.gateway
