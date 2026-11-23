@@ -1,3 +1,147 @@
+## 2026-11-23 (Đợt 3) — Khóa Cố Định Điểm Chuẩn `374.0 mm` & Tắt Tự Chỉnh Lead Time AI Theo Phiên Chạy Thành Công 5/5
+
+- **Đã thực hiện:**
+  1. **Chốt cố định cự ly đón `NOMINAL_DISTANCE_MM = 374.0 mm` (`scripts/run_flypick_auto_daemon.py`):**
+     - Từ phiên chạy thực tế trên băng tải `2000 mm/min` với `MAIN2026_SNAPPICK.csv` (người dùng tinh chỉnh `W` lên `+6.0 mm` từ mốc `368.0 mm`, gắp thành công **5/5** vỉ liên tiếp vào Box 1), đã gộp cứng `374.0 mm` vào `NOMINAL_DISTANCE_MM` và đặt lại `distance_offset_mm = 0.0` trong `.runtime/canonical_runtime/flypick_calibration.json` để tránh cộng đúp và không lệch điểm khi khởi động lại.
+  2. **Tắt hoàn toàn cơ chế tự chỉnh Lead Time của AI (`AUTO_ADAPTIVE_ENABLED = False`):**
+     - Khóa cứng bảng `DEFAULT_LEAD_TIMES` theo đúng thông số đã đo được ở phiên 5/5: `HOME = 0.958s`, `BOX1 = 0.938s`, `BOX2 = 0.882s`, `BOX3 = 0.890s`.
+     - Trong `_sync_lead_times_for_speed()` và khối tiếp đất `D200 in (30, 35, 40)`: khi `AUTO_ADAPTIVE_ENABLED = False`, hệ thống chỉ đo và in sai số `Delta` để theo dõi, **tuyệt đối không tự sửa `ADAPTIVE_LEAD_TIMES`** giữa các vỉ hay ghi đè sau mỗi lần tắt/mở máy.
+     - Vẫn giữ nguyên phím tinh chỉnh nóng trên cửa sổ Auto Daemon (`[W]/[+]` ±0.5mm X, `[A]/[D]` ±0.5mm Y, `[0]` reset) phòng khi thay đổi cơ khí sau này.
+  3. **Bảo toàn 100% phần đang chạy tốt:** Không chỉnh sửa `MAIN2026_SNAPPICK.csv`, `RUN_BLISTER_SYSTEM.py`, Web SCADA, Vision hay thuật toán bù Y (`78.4456 mm`).
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - Kiểm tra logic khóa cấu hình (`NOMINAL_DISTANCE_MM == 374.0`, `AUTO_ADAPTIVE_ENABLED is False`, `cal["distance_offset_mm"] == 0.0`, `_sync_lead_times_for_speed`): PASS 100% (`SANITY_OK`).
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa chạy lại trực tiếp trên băng tải thật sau khi khóa `AUTO_ADAPTIVE_ENABLED = False` và `NOMINAL_DISTANCE_MM = 374.0`.
+- **Bước tiếp theo:**
+  - Người dùng bấm lại nút `Auto Daemon (Tủ điện/HMI)` trên Launcher (kiểm tra banner hiện `Cự ly đón: 374.0 mm (bù +0.0mm)` và `Chế độ Lead Time : CỐ ĐỊNH (Tắt AI tự chỉnh)`), rồi chạy kiểm chứng 5–10 vỉ thực tế và tích hợp file `best.pt` mới khi train xong.
+
+## 2026-11-23 (Đợt 2) — Đồng Bộ Lead Time Thực Tế Cho Tốc Độ Robot 20000/20000/6000 mm/min, Nâng Cự Ly Đón `368.0 mm`, Lưu Calibration Bền Vững & Tinh Chỉnh Nóng Phím Tắt
+
+- **Đã thực hiện:**
+  1. **Tìm ra nguyên nhân thật sự khiến đổi `Axis #1/#2 = 20000 mm/min` vẫn sớm `~1 mm` lên trên pocket vỉ:**
+     - Với `X/Y = 20000 mm/min`, `Z = 6000 mm/min`, thời gian bay thực tế đo được trong `flypick_live.json` (14:17) chỉ còn **`0.854s`**, trong khi `ADAPTIVE_LEAD_TIMES` khởi tạo đang để `HOME: 0.950s`, `BOX1: 0.920s`, `BOX2: 0.880s` (gây phóng sớm `~2–3.2 mm` ở những vỉ đầu tiên sau mỗi lần khởi động lại vì chỉ lưu trong RAM).
+     - Đồng thời `NOMINAL_DISTANCE_MM = 366.5 mm` vẫn còn ngắn hơn rãnh phẳng giữa các pocket khoảng `1.0–1.5 mm` nên đầu hút vẫn chạm lên mép pocket nổi của vỉ.
+     - Vòng lặp trước đây đọc đồng thời 4 lệnh MC UDP (`D200`, `D58`, `D400`, `D300-D301`) mỗi lượt quét khiến chu kỳ quét chậm, dễ lọt qua cửa sổ `30 ms` của `D200 = 30` (`OUTH T0 K3`).
+  2. **Các nâng cấp an toàn trong `scripts/run_flypick_auto_daemon.py` (không đụng tới PLC, SCADA hay Vision):**
+     - **Nâng `NOMINAL_DISTANCE_MM` lên `368.0 mm` (`+1.5 mm`):** Chờ vỉ tiến vào đúng rãnh phẳng giữa các túi thuốc trước khi tiếp đất hút.
+     - **Hiệu chuẩn `DEFAULT_LEAD_TIMES` theo đúng tốc độ `20000/20000/6000 mm/min`:** `HOME: 0.865s`, `BOX1: 0.854s`, `BOX2: 0.835s`, `BOX3: 0.890s`.
+     - **Lưu bền vững xuống `.runtime/canonical_runtime/flypick_calibration.json`:** Tự động ghi lại `learned_lead_times_by_speed` theo từng mức tốc độ băng tải (`D58`), giúp các lần khởi động sau trúng tâm ngay từ Vỉ #1.
+     - **Tăng tốc vòng quét PLC khi Robot đang bay (`~100 Hz`):** Khi `robot_busy = True`, chỉ đọc `D200` và `D400` (giãn `D58`/`D300-D301` về `0.25s/lần`) để bắt chính xác tuyệt đối thời điểm `D200 = 30`.
+     - **Tinh chỉnh nóng bằng bàn phím ngay trong cửa sổ Auto Daemon:** Phím `[+]` / `[-]` (hoặc `[W]`/`[S]`) dịch cự ly đón `±0.5 mm`, `[A]`/`[D]` dịch trục Y `±0.5 mm`, `[0]` reset — tự động lưu ngay vào `flypick_calibration.json` không cần sửa code hay restart.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - Kiểm thử logic `load_calibration` / `save_calibration` / `_sync_lead_times_for_speed`: PASS 100%.
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Cần người dùng khởi động lại `Auto Daemon` và chạy thử 3–5 vỉ ở `2000 mm/min`; nếu vị trí chạm vẫn lệch nhẹ vài phần mười mm, bấm trực tiếp phím `[+]`/`[-]` ngay trên cửa sổ Daemon để khóa chuẩn `0.0 mm`.
+- **Bước tiếp theo:**
+  - Người dùng bấm lại nút `Auto Daemon (Tủ điện/HMI)` trên Launcher, chạy thử và xác nhận khả năng hút dính vỉ với `MAIN2026_SNAPPICK.csv`.
+
+## 2026-11-23 — Tạm Gác `MAIN2026_TRACKING.csv`, Chốt Chuẩn `MAIN2026_SNAPPICK.csv` & Khắc Phục Lỗi Chạy Sớm 1.5 mm Trên Cả 3 Vỉ
+
+- **Đã thực hiện:**
+  1. **Tạm gác `MAIN2026_TRACKING.csv` và chốt chạy `MAIN2026_SNAPPICK.csv` ổn định:**
+     - Do `MAIN2026_TRACKING.csv` yêu cầu `Data No. 9` và cờ `M120` chưa tương thích với chu trình `TEST 1 CYCLE` trên HMI khiến máy dừng ở điểm gắp và mở van khí liên tục, đã di chuyển `MAIN2026_TRACKING.csv` vào `.runtime/backups/MAIN2026_TRACKING.csv.disabled` để tránh nạp nhầm.
+     - Giữ cố định chương trình PLC **`D:\PLC\Final_AUTO_Integration\MAIN2026_SNAPPICK.csv`** (đã được người dùng nạp và xác nhận chạy chu trình OK).
+  2. **Tìm ra 3 nguyên nhân gốc rễ khiến chạy 3 vỉ bị sớm cách điểm gắp thực tế 1.5 mm và xử lý triệt để trong `scripts/run_flypick_auto_daemon.py`:**
+     - **Nguyên nhân 1 (`PICK_X_MM` bị lùi về `128.5 mm` ở Đợt 3):** Đợt trước `PICK_X_MM` bị đặt thành `128.5 mm` (ngắn hơn điểm gắp thực tế `130.0 mm` đúng `1.5 mm`) và `D214` bị ghi `track_end_x_mm`. **Đã sửa:** Khôi phục **`PICK_X_MM = 130.0 mm`** và `target_z_mm = 20.0 mm` nguyên bản 100% của `MAIN2026_SNAPPICK.csv`.
+     - **Nguyên nhân 2 (Thời gian bay thực tế của `MAIN2026_SNAPPICK.csv` nhanh hơn mốc khởi tạo cũ):** Dữ liệu thực tế trong `.runtime/canonical_runtime/flypick_live.json` của ca chạy 3 vỉ ghi nhận `pos_error_mm = -3.81 mm` và AI đã phải giảm `lead_time` của `BOX2` xuống `0.846s`. Do 3 vỉ xuất phát lần lượt từ 3 vị trí khác nhau (`HOME` -> `BOX1` -> `BOX2`), cả 3 vỉ đều dùng mốc khởi tạo cũ (`1.010s`, `1.015s`, `0.990s`) nên đều phóng sớm. **Đã sửa:** Hạ bảng `ADAPTIVE_LEAD_TIMES` khởi tạo xuống sát thực tế mới (`HOME: 0.950s`, `BOX1: 0.920s`, `BOX2: 0.880s`, `BOX3: 0.980s`) và đặt **`NOMINAL_DISTANCE_MM = 366.5 mm`** (`+1.5 mm` chờ vỉ trôi đúng vào tâm).
+     - **Nguyên nhân 3 (Ngưỡng chết `abs(pos_error) <= 2.0 mm` chặn AI không sửa lỗi `1.5 mm`):** Khi máy chạy sớm `1.5 mm`, điều kiện cũ `<= 2.0 mm` coi là "ĐỒNG TỐC HOÀN HẢO" và không giảm Lead Time thêm. **Đã sửa:** Siết `PERFECT_SYNC_TOLERANCE_MM = 0.35 mm` và nâng `ADAPTIVE_GAIN = 0.80` để AI bắt buộc tinh chỉnh triệt để mọi sai số lớn hơn `0.35 mm`.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py` PASS 100%.
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`) PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Cần kiểm chứng thực tế trên băng tải với `MAIN2026_SNAPPICK.csv` sau khi khôi phục `PICK_X_MM = 130.0 mm`, `NOMINAL_DISTANCE_MM = 366.5 mm` và `ADAPTIVE_LEAD_TIMES` mới.
+- **Bước tiếp theo:**
+  - Người dùng bấm nút `Auto Daemon (Tủ điện/HMI)` trên Launcher để mở lại cửa sổ mới (kiểm tra dòng banner hiện `Tọa độ X Điểm Gắp : 130.00 mm | Cự ly đón: 366.5 mm`) và thả thử 3–5 vỉ trên băng tải.
+
+## 2026-11-21 (Đợt 3) — Dịch Trực Tiếp Tọa Độ Cơ Khí `PICK_X_MM`, Tự Động Restart Auto Daemon Khi Bấm Nút & Xuất Ladder Trục X Trượt Đồng Tốc `MAIN2026_TRACKING.csv`
+
+- **Đã thực hiện:**
+  1. **Khắc phục lỗi cửa sổ Auto Daemon cũ không nạp thông số mới (`RUN_BLISTER_SYSTEM.py`):**
+     - Cập nhật `open_auto_daemon()` trong `RUN_BLISTER_SYSTEM.py`: khi người dùng bấm nút `Auto Daemon (Tủ điện/HMI)`, nếu cửa sổ `cmd.exe` cũ đang chạy thì tự động `terminate()` và mở cửa sổ mới nạp code mới nhất, in rõ `PICK_X_MM`, `NOMINAL_DISTANCE_MM`, `NOMINAL_Y_MM` ngay trên banner khởi động.
+  2. **Dịch trực tiếp tọa độ cơ khí Trục X điểm gắp (`PICK_X_MM`) trong `scripts/run_flypick_auto_daemon.py`:**
+     - Khôi phục `NOMINAL_DISTANCE_MM = 365.0` (nơi `Delta` đã chuẩn `±0.05..0.5 mm`) và bổ sung hằng số **`PICK_X_MM = 128.5 mm`** (kèm cờ `--pick-x`) gửi trực tiếp vào `D210 -> U8\G2046` để dịch đầu hút `1.5 mm` khỏi gờ viên thuốc vào đúng rãnh phẳng tâm giữa vỉ (nếu cần dịch chiều ngược lại về phía Box 1 chỉ cần đặt `PICK_X_MM = 131.5`).
+     - Tính động điểm kết thúc đoạn trượt đồng tốc `track_end_x_mm = PICK_X_MM + max(5.0, min(30.0, v_belt_mm_s * 0.36))` và gửi qua `D214..D215` (`D224..D225` trong PLC, hoàn toàn tương thích ngược với `MAIN2026.csv` và `MAIN2026_SNAPPICK.csv`).
+  3. **Tạo file Ladder `D:\PLC\Final_AUTO_Integration\MAIN2026_TRACKING.csv` (Trục X chạy đồng tốc `D58` theo vỉ về phía Box 1 `X+` khi hút):**
+     - Copy tự động tốc độ băng tải `D58` sang tốc độ `Data No. 9` của Axis #1 (`DMOV D58 U8\G2084`).
+     - Copy tọa độ kết thúc đoạn trượt `D224` sang địa chỉ `Data No. 9` của Axis #1 (`DMOV D224 U8\G2086`).
+     - Ngay khi Z chạm vỉ (`D200 = 30..35`), kích hoạt `ZP.PSTRT1` chạy `Data No. 9` (`D120/M120`) trượt trục X theo chiều `X+` đồng tốc với băng tải trong suốt `120 ms` giữ hút (`OUTH T0 K12`) và lúc nhấc Z lên `3.5 mm` (`Data No. 2`, `M82`), sau khi cả `M82` và `M120` hoàn tất mới chuyển sang `STATE 40` bay về Box 1/2/3.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py` PASS 100%.
+  - `MAIN2026_TRACKING.csv` sinh thành công (538 dòng, UTF-16LE BOM chuẩn GX Works2), giữ nguyên vẹn `MAIN2026.csv` và `MAIN2026_SNAPPICK.csv`.
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`) PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Cần người dùng khai báo 1 dòng `Data No. 9` (`01h: ABS line 1`) trong `Positioning_Axis_#1_Data` và giảm `Acc/Dec time 0` của `Axis #3` từ `300 ms` xuống `100 ms` trên GX Works2, sau đó kiểm chứng thực tế trên băng tải.
+- **Bước tiếp theo:**
+  - Người dùng bấm lại nút `Auto Daemon (Tủ điện/HMI)` để nạp `PICK_X_MM = 128.5 mm` (hoặc chỉnh `131.5 mm` nếu cần chiều ngược lại), cấu hình `Data No. 9` + `Acc/Dec` trên GX Works2 và chạy thử nghiệm ở `2000 mm/min`.
+
+## 2026-11-21 (Đợt 2) — Tinh Chỉnh Tâm X (+1.5mm -> 366.5mm), Hỗ Trợ Snap-Pick `D200=35` Trong Daemon & Tạo Ladder `MAIN2026_SNAPPICK.csv`
+
+- **Đã thực hiện:**
+  1. **Tinh chỉnh lệch tâm X đầu vỉ (`1–1.8 mm`):**
+     - Cập nhật `NOMINAL_DISTANCE_MM` trong `scripts/run_flypick_auto_daemon.py` từ `365.0` lên **`366.5 mm`** (và cập nhật default `--distance`) để đầu hút chạm vào đúng tâm vỉ thay vì hơi chếch về đầu vỉ.
+  2. **Hỗ trợ an toàn chu kỳ Snap-Pick cực nhanh trong `scripts/run_flypick_auto_daemon.py`:**
+     - Mở rộng điều kiện bắt tiếp đất sang `d200 in (30, 35, 40)` khi `not touchdown_logged`: nếu `d200 == 30` thì học Lead Time bình thường; nếu `30` trôi qua trong `30 ms` và Python đọc trúng `35` hoặc `40` trước thì vẫn mở khóa `touchdown_logged = True` để không bao giờ kẹt chu kỳ xả Box.
+  3. **Tạo file Ladder PLC tham chiếu/import an toàn `D:\PLC\Final_AUTO_Integration\MAIN2026_SNAPPICK.csv` (giữ nguyên gốc `MAIN2026.csv`):**
+     - Bật hút sớm `SET M1210` ngay trong `STATE 25` (`D200 = 25`) khi Z đang lao xuống.
+     - Đổi `OUT T0 K2` (`200 ms`) sang timer tốc độ cao `OUTH T0 K3` (`30 ms`) tại `STATE 30`.
+     - Sửa lỗi phóng sớm X/Y trước khi Z lên: chuyển sang `STATE 35` (`D200 = 35`) chờ `M82` (nâng Z xong) mới `MOV K40 D200`.
+  4. **Đánh giá lộ trình kỹ thuật so với phương án Trục X chạy đồng tốc:**
+     - Xác nhận phương án True Dynamic Tracking (chạy Axis #1 bám theo tốc độ `D58` một đoạn ~25mm trong lúc Z hạ hút) hoàn toàn khả thi trên QD75MH4, nhưng ưu tiên kiểm chứng **Bước 1 (Snap-Pick + nẹp cổ núm PU)** trước; nếu vẫn rớt ở tốc độ cao mới nâng cấp sang **Bước 2 (True Tracking X đồng tốc)**.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - `MAIN2026_SNAPPICK.csv` sinh thành công (515 dòng, UTF-16LE + BOM chuẩn GX Works2), `MAIN2026.csv` gốc giữ nguyên vẹn 100%.
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`) PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa nạp thử `MAIN2026_SNAPPICK.csv` / sửa Ladder trực tiếp trên GX Works2 và chạy thử trên PLC/băng tải thật; chưa gắn nẹp ống PU cho cổ núm hút.
+- **Bước tiếp theo:**
+  - Người dùng chỉnh 3 chỗ trên GX Works2 (hoặc import `MAIN2026_SNAPPICK.csv`), tăng tốc trục Z trong QD75MH4 `Positioning_Axis_#3_Data` (Data 2 & Data 3), lồng đoạn ống PU nẹp cổ núm hút, rồi chạy thử ở `2000 mm/min`. Nếu vẫn chưa hút ổn định sẽ triển khai tiếp Bước 2 (Trục X chạy đồng tốc `D58`).
+
+## 2026-11-21 — Hiệu Chuẩn Fly-Pick (Khắc Phục Sớm Nhịp + Bù Lố Vạch Trigger), Đồng Bộ Tâm Trục Y 78.4456 mm Cho Cặp Hút Mới & Chốt File Ladder Chính MAIN2026.csv
+
+- **Đã thực hiện:**
+  1. **Cập nhật mốc File PLC Ladder CSV chính hiện hành:**
+     - Ghi nhận file Ladder CSV chính đang vận hành trên PLC Q04UDEH là `D:\PLC\Final_AUTO_Integration\MAIN2026.csv` (xuất từ `Pr_11_11MAIN.gxw`, 505 dòng / 1087 step).
+  2. **Khắc phục triệt để lỗi chạy sớm nhịp (3–18 mm) trong `scripts/run_flypick_auto_daemon.py`:**
+     - Cập nhật bảng `ADAPTIVE_LEAD_TIMES` khởi tạo theo đúng thời gian bay thực tế đo được với cặp hút mới: `HOME: 1.010s` (cũ `1.385s`), `BOX1: 1.015s` (cũ `1.470s`), `BOX2: 0.990s` (cũ `1.370s`), `BOX3: 1.090s` (cũ `1.510s`).
+     - Gỡ bỏ kẹt sàn giới hạn dưới của bộ Tự học AI: hạ `LEAD_TIME_MIN_S` từ `1.10s` xuống `0.60s`, tinh chỉnh hệ số học `ADAPTIVE_GAIN = 0.65`.
+     - Bổ sung bù độ lố vạch Trigger ảo (`TRIGGER_LINE_V = 480 px`, `SCALE_V_TO_X_MM = 0.0775 mm/px`, giới hạn an toàn `25.0 mm`) vào xung gốc `e_capture` để giảm dao động sai số do tốc độ khung hình YOLO (~7.5–8 FPS).
+  3. **Đồng bộ tâm Trục Y chuẩn `78.4456 mm` (`78445.6 um`) cho cụm 2 đầu hút mới:**
+     - Cập nhật `NOMINAL_Y_MM = 78.4456` khớp chính xác 100% với Point 5 Axis #2 trên GX Works2 (`78445.6 um` -> `784,456` counts).
+     - Mở rộng dải kẹp an toàn trục Y từ `[35.0, 80.0] mm` lên `[55.0, 105.0] mm` để vỉ lệch phải (`~84.80 mm`) không bị cắt cụt ở `80.0 mm`.
+     - Tách sẵn tham số tinh chỉnh nhanh `Y_SIGN = 1.0`, `Y_BIAS_MM = 0.0`, dùng `round(target * 10000)` chính xác từng `0.1 um`.
+  4. **An toàn Rollback & Ghi nhận kế hoạch:**
+     - Tạo bản sao lưu nguyên gốc tại `.runtime/backups/run_flypick_auto_daemon.py.bak_20261121`.
+     - Ghi nhận người dùng đang huấn luyện file `best.pt` mới với `DATASET_YOLO` để tích hợp sau.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py` PASS 100%.
+  - Kiểm chứng toán học offline: Tâm Y (`+0.19mm`) = `78.64 mm (786356 counts)`, Lệch trái (`-6.19mm`) = `72.26 mm`, Lệch phải (`+6.35mm`) = `84.80 mm`; Adaptive Tuning giảm từ `1.015s` xuống `0.943s` không còn bị kẹt sàn `1.100s`.
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`) PASS 100%.
+  - Chưa kiểm chứng chạy tải thật trên băng tải sau chỉnh sửa (cần người dùng chạy thử 1 lượt ngắn với vỉ mẫu để xác nhận `Delta` và chiều `Y_SIGN`).
+- **Vấn đề tồn tại & Giới hạn:**
+  - Cần kiểm chứng thực tế trên máy xem chiều bù `Y_SIGN = 1.0` đã đúng chiều cơ khí khi vỉ lệch trái/phải hay cần đảo thành `-1.0`.
+- **Bước tiếp theo:**
+  - Người dùng khởi động lại Auto Daemon, chạy thử 3–5 vỉ (giữa, lệch trái, lệch phải) và gửi lại log để chốt sai số cuối cùng (nếu cần tinh chỉnh `Y_SIGN` hoặc `Y_BIAS_MM`).
+
+## 2026-11-19 — Xây Dựng Bộ Công Cụ Thu Thập Dataset & Kiểm Tra YOLO26 Chuẩn Mono8 1280x960 (`dataset_tools/`)
+
+- **Đang sửa lỗi & Nâng cấp (Bước 1 — Thu thập Dataset chuyển động chuẩn hệ thống):**
+  1. **Khắc phục lỗi lệch chuẩn ảnh giữa tool chụp dataset cũ và hệ thống chạy thật:**
+     - **Hành vi trước:** Tool `capture_basler_dataset.py` và `basler_yolo.py` cũ đặt `converter.OutputPixelFormat = pylon.PixelType_BGR8packed`, không khóa khung hình `1280x960` nên lưu ra ảnh **MÀU (`1448x1086`, RGB)**, cũng như chỉ có phím `SPACE` chụp thủ công từng tấm (rất khó bấm kịp khi băng tải chạy 2000–5000 mm/min) và `basler_yolo.py` cũ vẫn đang kiểm tra lớp `"bearing"` ở `imgsz=640`.
+     - **Hành vi sau:** Tạo bộ 3 script độc lập trong `D:\Blister_AI_System\dataset_tools\` (không tác động vào hệ thống đang chạy):
+       * [dataset_tools/capture_basler_dataset.py](file:///d:/Blister_AI_System/dataset_tools/capture_basler_dataset.py): Tự động khóa cứng cấu hình camera Basler giống 100% lúc hệ thống chạy thật (`Width=1280`, `Height=960`, `OffsetX=5`, `OffsetY=2`, `PixelFormat="Mono8"`, `ExposureTimeAbs=10000.0`, `GainRaw=300`), xuất ảnh xám chuẩn `Mono8 -> GRAY2BGR`. Hỗ trợ phím **`A` (Auto-Burst)** tự chụp liên tục khi vỉ chạy nhanh trên băng tải, phím **`SPACE`** chụp đơn, phím **`1..5`** chọn loại vỉ (`Blister_OK`, `Blister_Missing`, `Blister_Wrong`, `Blister_Broken`, `Blister_Empty`), phím **`E`** đổi nhanh Exposure `10000 <-> 5000 us`.
+       * [dataset_tools/split_dataset.py](file:///d:/Blister_AI_System/dataset_tools/split_dataset.py): Tự động chia `80% train / 15% val / 5% test` và sinh file `data.yaml` chuẩn 5 lớp của dự án.
+       * [dataset_tools/basler_yolo.py](file:///d:/Blister_AI_System/dataset_tools/basler_yolo.py): Chạy kiểm tra trực tiếp `models/best.pt` ở `imgsz=960, conf=0.40` trên luồng `Mono8 1280x960`, hiển thị 5 lớp và tự động khoanh đỏ cảnh báo nếu có 2 box đè lên cùng 1 pocket (`IoU >= 0.45` hoặc `Tổng pocket > 10`).
+- **Kết quả kiểm thử:**
+  - `.\yolo_basler_env\Scripts\python.exe -m py_compile dataset_tools\capture_basler_dataset.py dataset_tools\split_dataset.py dataset_tools\basler_yolo.py` PASS 100%.
+  - Toàn bộ hệ thống vận hành chính (`vision/`, `backend/`, `scripts/run_flypick_auto_daemon.py`, PLC Ladder) không bị thay đổi bất kỳ dòng nào.
+- **Phần chưa hoàn thành & Bước tiếp theo:**
+  - Người dùng mở terminal chạy `dataset_tools/capture_basler_dataset.py` để thu thập ~300 ảnh chuyển động ở 2000 / 3500 / 5000 mm/min dưới góc đèn $35^\circ$.
+  - Sau khi chụp xong Bước 1, chuyển sang Bước 2 (đưa ảnh lên Roboflow gộp thành Dataset Version 2 và train theo Cách 1A).
+
 ## 2026-11-17 — Triệt Tiêu Lỗi Đếm Trùng +1 (Double Count) Trên HMI, Khôi Phục Nhận Diện Vỉ Bể/Vỡ Cho Robot Gắp Box 3 & Hỗ Trợ 4 Trạng Thái Pocket (Broken)
 
 - **Đang sửa lỗi & Nâng cấp (Yêu cầu tiếp theo):**

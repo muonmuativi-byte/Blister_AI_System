@@ -450,7 +450,11 @@ class LauncherGUI:
 
     def open_auto_daemon(self):
         if self.daemon_process is not None and self.daemon_process.poll() is None:
-            return
+            try:
+                self.daemon_process.terminate()
+            except Exception:
+                pass
+            self.daemon_process = None
         daemon_script = ROOT / "scripts" / "run_flypick_auto_daemon.py"
         venv_py = ROOT / "venv" / "Scripts" / "python.exe"
         if not venv_py.exists():

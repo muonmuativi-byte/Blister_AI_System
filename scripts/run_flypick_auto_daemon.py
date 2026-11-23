@@ -21,6 +21,11 @@ import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
 
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
 # Tự động chuyển sang môi trường ảo venv nếu đang chạy bằng python hệ thống
 _VENV_PYTHON = Path(__file__).resolve().parents[1] / "venv" / "Scripts" / "python.exe"
 if _VENV_PYTHON.exists() and Path(sys.executable).resolve() != _VENV_PYTHON.resolve():
@@ -56,14 +61,23 @@ PULSES_PER_MM = 10733.34
 # Virtual Camera Crossing Trigger Line
 TRIGGER_LINE_V = 480.0
 HYSTERESIS_V = 20.0
+SCALE_V_TO_X_MM = 0.0775  # mm per pixel dọc băng tải (bù độ lố vạch Trigger ảo)
+MAX_V_OVERSHOOT_COMP_MM = 25.0  # Giới hạn an toàn bù lố vạch (chống nhiễu track mới)
 
-# Base Pick Distance from Camera Line to Point 5 (Calibrated by user)
-NOMINAL_DISTANCE_MM = 365.0
+# Base Pick Distance from Camera Line to Point 5 (Chốt điểm chuẩn 374.0 mm từ thực nghiệm 5/5 trên máy thật = 368.0 + 6.0 mm)
+NOMINAL_DISTANCE_MM = 374.0
 
-# Base Nominal Y Center on Belt
-NOMINAL_Y_MM = 57.9
+# Tọa độ cơ khí Trục X chuẩn tại Điểm Gắp Point 5 (Gửi xuống D210 -> U8\G2046 cho MAIN2026_SNAPPICK.csv)
+PICK_X_MM = 130.0
+
+# Base Nominal Y Center on Belt (Đo trực tiếp trên GX Works2 Axis #2 Point 5 = 78445.6 um cho cặp 2 đầu hút)
+NOMINAL_Y_MM = 78.4456
 REF_U_PX = 648.0
 SCALE_U_TO_Y_MM = 0.0772  # mm per pixel across belt
+Y_SIGN = 1.0              # 1.0 = cùng chiều camera; đổi thành -1.0 nếu thực tế bị bù ngược trái/phải
+Y_BIAS_MM = 0.0           # Tinh chỉnh dịch gốc bổ sung (mm) nếu cần
+Y_MIN_SAFE_MM = 55.0      # Giới hạn mềm an toàn dưới trục Y (mm)
+Y_MAX_SAFE_MM = 105.0     # Giới hạn mềm an toàn trên trục Y (mm)
 
 # Total Conveyor Length to Exit (for Pass-through completion)
 TOTAL_CONVEYOR_LENGTH_MM = 510.0
@@ -72,14 +86,51 @@ TOTAL_CONVEYOR_LENGTH_MM = 510.0
 IDLE_HOME_TIMEOUT_S = 10.0
 
 STATUS_JSON_PATH = Path("D:/Blister_AI_System/.runtime/canonical_runtime/active_status.json")
+CALIBRATION_PATH = Path("D:/Blister_AI_System/.runtime/canonical_runtime/flypick_calibration.json")
 
-# Bảng tham số Lead Time thích ứng trực tuyến (Được AI cập nhật liên tục qua từng nhịp gắp)
-ADAPTIVE_LEAD_TIMES = {
-    "HOME": 1.385,  # Mốc thực tế mới: XY bay (~0.88s) + Trục Z hạ (~0.50s) = 1.385s
-    "BOX1": 1.470,  # Từ Box 1 về Point 5 + Trục Z hạ = 1.470s
-    "BOX2": 1.370,  # Từ Box 2 về Point 5 + Trục Z hạ = 1.370s
-    "BOX3": 1.510   # Từ Box 3 về Point 5 + Trục Z hạ = 1.510s
+# Bảng tham số Lead Time CỐ ĐỊNH (Chốt theo phiên chạy thực tế 5/5 tại tốc độ X=20000, Y=20000, Z=6000 & MAIN2026_SNAPPICK.csv)
+AUTO_ADAPTIVE_ENABLED = False     # False = Khóa cố định 1 điểm đã chốt, KHÔNG tự chỉnh Lead Time giữa các vỉ / sau restart
+DEFAULT_LEAD_TIMES = {
+    "HOME": 0.958,
+    "BOX1": 0.938,
+    "BOX2": 0.882,
+    "BOX3": 0.890
 }
+ADAPTIVE_LEAD_TIMES = dict(DEFAULT_LEAD_TIMES)
+LEAD_TIME_MIN_S = 0.50            # Mở sàn dưới cho phép AI tự hội tụ về thời gian bay thật
+LEAD_TIME_MAX_S = 1.85            # Giới hạn trần trên an toàn
+ADAPTIVE_GAIN = 0.80              # Hệ số học nhanh và chính xác hơn (80% sai số mỗi nhịp)
+PERFECT_SYNC_TOLERANCE_MM = 0.35  # Siết ngưỡng đồng tốc xuống 0.35mm để AI sửa triệt để cả lỗi 1mm
+
+
+def load_calibration():
+    cal = {
+        "schema_version": "flypick-cal/v1",
+        "distance_offset_mm": 0.0,
+        "y_bias_mm": 0.0,
+        "learned_lead_times_by_speed": {}
+    }
+    if CALIBRATION_PATH.exists():
+        try:
+            loaded = json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cal["distance_offset_mm"] = float(loaded.get("distance_offset_mm", 0.0))
+                cal["y_bias_mm"] = float(loaded.get("y_bias_mm", 0.0))
+                if isinstance(loaded.get("learned_lead_times_by_speed"), dict):
+                    cal["learned_lead_times_by_speed"] = loaded["learned_lead_times_by_speed"]
+        except Exception:
+            pass
+    return cal
+
+
+def save_calibration(cal):
+    try:
+        CALIBRATION_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CALIBRATION_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cal, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, CALIBRATION_PATH)
+    except Exception:
+        pass
 
 
 def send_mc(body):
@@ -135,10 +186,10 @@ def read_camera_latest_object():
     return None
 
 
-def trigger_flypick_motion(box_id=1, target_x_mm=130.0, target_y_mm=57.9, target_z_mm=20.0):
-    x_counts = int(target_x_mm * 10000)
-    y_counts = int(target_y_mm * 10000)
-    z_counts = int(target_z_mm * 10000)
+def trigger_flypick_motion(box_id=1, target_x_mm=130.0, target_y_mm=NOMINAL_Y_MM, target_z_mm=20.0):
+    x_counts = int(round(target_x_mm * 10000))
+    y_counts = int(round(target_y_mm * 10000))
+    z_counts = int(round(target_z_mm * 10000))
 
     words = [
         x_counts & 0xFFFF, (x_counts >> 16) & 0xFFFF,
@@ -183,7 +234,7 @@ def get_adaptive_lead_time(current_pos, user_lead=None):
     if user_lead is not None and user_lead > 0:
         return user_lead
     pos = str(current_pos).upper()
-    return ADAPTIVE_LEAD_TIMES.get(pos, 1.40)
+    return ADAPTIVE_LEAD_TIMES.get(pos, 1.02)
 
 
 def print_stats(stats):
@@ -289,13 +340,73 @@ def make_10_pocket_states(pocket_ok=10, pocket_empty=0, pocket_wrong=0, pockets_
     return states
 
 
-def run_industrial_daemon():
+def _handle_console_key(base_distance_mm, cal):
+    if msvcrt is None:
+        return False
+    changed = False
+    try:
+        while msvcrt.kbhit():
+            ch = msvcrt.getwch()
+            if ch in ('+', '=', 'w', 'W'):
+                cal["distance_offset_mm"] = round(max(-20.0, min(20.0, cal["distance_offset_mm"] + 0.5)), 2)
+                changed = True
+                print(f"\n[CHỈNH NHANH +0.5mm] Cự ly đón mới = {base_distance_mm + cal['distance_offset_mm']:.1f} mm (bù {cal['distance_offset_mm']:+.1f}mm)")
+            elif ch in ('-', '_', 's', 'S'):
+                cal["distance_offset_mm"] = round(max(-20.0, min(20.0, cal["distance_offset_mm"] - 0.5)), 2)
+                changed = True
+                print(f"\n[CHỈNH NHANH -0.5mm] Cự ly đón mới = {base_distance_mm + cal['distance_offset_mm']:.1f} mm (bù {cal['distance_offset_mm']:+.1f}mm)")
+            elif ch in ('a', 'A'):
+                cal["y_bias_mm"] = round(max(-15.0, min(15.0, cal["y_bias_mm"] - 0.5)), 2)
+                changed = True
+                print(f"\n[CHỈNH NHANH Y -0.5mm] Y_BIAS = {cal['y_bias_mm']:+.1f} mm")
+            elif ch in ('d', 'D'):
+                cal["y_bias_mm"] = round(max(-15.0, min(15.0, cal["y_bias_mm"] + 0.5)), 2)
+                changed = True
+                print(f"\n[CHỈNH NHANH Y +0.5mm] Y_BIAS = {cal['y_bias_mm']:+.1f} mm")
+            elif ch == '0':
+                cal["distance_offset_mm"] = 0.0
+                cal["y_bias_mm"] = 0.0
+                changed = True
+                print(f"\n[RESET HIỆU CHỈNH] Cự ly đón = {base_distance_mm:.1f} mm | Y_BIAS = 0.0 mm")
+        if changed:
+            save_calibration(cal)
+    except Exception:
+        pass
+    return changed
+
+
+def _sync_lead_times_for_speed(cal, speed_mm_min):
+    speed_key = str(int(round(speed_mm_min)))
+    ADAPTIVE_LEAD_TIMES.clear()
+    ADAPTIVE_LEAD_TIMES.update(DEFAULT_LEAD_TIMES)
+    if not AUTO_ADAPTIVE_ENABLED:
+        return
+    saved = cal.get("learned_lead_times_by_speed", {}).get(speed_key)
+    if isinstance(saved, dict):
+        for k in ("HOME", "BOX1", "BOX2", "BOX3"):
+            if k in saved and isinstance(saved[k], (int, float)):
+                val = float(saved[k])
+                if LEAD_TIME_MIN_S <= val <= LEAD_TIME_MAX_S:
+                    ADAPTIVE_LEAD_TIMES[k] = round(val, 3)
+
+
+def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
+    cal = load_calibration()
+    base_distance_mm = distance_mm
+    effective_distance_mm = base_distance_mm + cal["distance_offset_mm"]
+    _sync_lead_times_for_speed(cal, 2000.0)
+
     print("=" * 72)
     print("BLISTER AI SYSTEM — DỊCH VỤ TỰ ĐỘNG HÓA CÔNG NGHIỆP THỜI GIAN THỰC")
     print("========================================================================")
     print("  Chế độ điều khiển    : 100% NÚT NHẤN TỦ ĐIỆN (X00 / X01) & MÀN HÌNH HMI")
     print("  Tốc độ vận hành      : Tự động đọc trực tiếp từ thanh ghi D58 của HMI/PLC")
-    print("  Kiến trúc xử lý      : Dual-Queue (2 hàng đợi song song) + Online Adaptive Tuning")
+    print("  Chế độ PLC Ladder    : MAIN2026_SNAPPICK.csv (Chạm - Hút - Nhấc nhanh)")
+    print(f"  Tọa độ X Điểm Gắp    : {pick_x_mm:.2f} mm | Cự ly đón: {effective_distance_mm:.1f} mm (bù {cal['distance_offset_mm']:+.1f}mm)")
+    print(f"  Tâm chuẩn Trục Y     : {NOMINAL_Y_MM:.2f} mm (78445.6 um, Y_BIAS {cal['y_bias_mm']:+.1f}mm)")
+    mode_label = "TỰ HỌC AI (BẬT)" if AUTO_ADAPTIVE_ENABLED else "CỐ ĐỊNH (Tắt AI tự chỉnh)"
+    print(f"  Chế độ Lead Time     : {mode_label} | HOME={ADAPTIVE_LEAD_TIMES['HOME']:.3f}s | BOX1={ADAPTIVE_LEAD_TIMES['BOX1']:.3f}s | BOX2={ADAPTIVE_LEAD_TIMES['BOX2']:.3f}s")
+    print("  Tinh chỉnh nóng      : Phím [+] / [-]: Chỉnh X ±0.5mm | [A]/[D]: Chỉnh Y ±0.5mm | [0]: Reset")
     print("  Tầng giám sát        : Web SCADA Dashboard (http://localhost:8000/dashboard/)")
     print("=" * 72)
 
@@ -303,8 +414,9 @@ def run_industrial_daemon():
     is_running = False
     current_speed_mm_min = 0.0
     v_belt_mm_s = 0.0
-    distance_mm = NOMINAL_DISTANCE_MM
     total_exit_pulses = int(TOTAL_CONVEYOR_LENGTH_MM * PULSES_PER_MM)
+    last_slow_plc_poll = 0.0
+    d58_counts = 200000
 
     # 2 Hàng đợi độc lập
     blister_queue = []
@@ -339,10 +451,10 @@ def run_industrial_daemon():
 
     scada_bridge = None
     latest_adaptation = {
-        "pos_error_mm": -14.30,
-        "target_box": "BOX3",
-        "lead_time": 1.295,
-        "message": "Sai số đón đầu (Delta) : -14.30 mm -> [SỚM NHỊP 14.3mm] AI tự động giảm Lead Time BOX3 xuống 1.295s cho lần sau!"
+        "pos_error_mm": 0.0,
+        "target_box": "HOME",
+        "lead_time": DEFAULT_LEAD_TIMES["HOME"],
+        "message": f"Chế độ CỐ ĐỊNH ({effective_distance_mm:.1f} mm) — Đã tắt AI tự chỉnh Lead Time."
     }
 
     print("\n>>> [DAEMON KHỞI ĐỘNG THÀNH CÔNG] Đang kết nối PLC & chờ lệnh từ nút nhấn tủ điện...")
@@ -351,25 +463,32 @@ def run_industrial_daemon():
 
     try:
         while True:
+            if _handle_console_key(base_distance_mm, cal):
+                effective_distance_mm = base_distance_mm + cal["distance_offset_mm"]
+
             # 1. ĐỌC TRẠNG THÁI VẬN HÀNH THỜI GIAN THỰC TỪ PLC
+            # (Trong lúc Robot đang bay, chỉ đọc D200 & D400 để đạt tốc độ quét ~100 Hz bắt trúng D200=30)
             try:
+                now_mono = time.monotonic()
                 d200 = read_d_words(200, 1)[0]
-                d58_counts = read_d32(58)
                 curr_enc = read_d32(400)
-                # Kiểm tra đồng bộ nút RESET SẢN LƯỢNG trên HMI (Khi HMI xóa D300=0 và D301=0):
-                d300_d301 = read_d_words(300, 2)
-                if d300_d301[0] == 0 and d300_d301[1] == 0 and stats["total"] > 0:
-                    stats["total"] = 0
-                    stats["ok_pass"] = 0
-                    stats["box_1_partial"] = 0
-                    stats["box_2_wrong"] = 0
-                    stats["box_3_empty"] = 0
-                    stats["missed"] = 0
-                    try:
-                        write_d_words(251, [0, 0, 0])
-                    except Exception:
-                        pass
-                    print("\n>>> [ĐÃ ĐỒNG BỘ RESET HMI] Đã xóa toàn bộ sản lượng về 0 theo lệnh từ HMI!\n")
+                if not robot_busy and (now_mono - last_slow_plc_poll >= 0.25):
+                    last_slow_plc_poll = now_mono
+                    d58_counts = read_d32(58)
+                    # Kiểm tra đồng bộ nút RESET SẢN LƯỢNG trên HMI (Khi HMI xóa D300=0 và D301=0):
+                    d300_d301 = read_d_words(300, 2)
+                    if d300_d301[0] == 0 and d300_d301[1] == 0 and stats["total"] > 0:
+                        stats["total"] = 0
+                        stats["ok_pass"] = 0
+                        stats["box_1_partial"] = 0
+                        stats["box_2_wrong"] = 0
+                        stats["box_3_empty"] = 0
+                        stats["missed"] = 0
+                        try:
+                            write_d_words(251, [0, 0, 0])
+                        except Exception:
+                            pass
+                        print("\n>>> [ĐÃ ĐỒNG BỘ RESET HMI] Đã xóa toàn bộ sản lượng về 0 theo lệnh từ HMI!\n")
             except Exception as ex:
                 time.sleep(0.5)
                 continue
@@ -385,6 +504,7 @@ def run_industrial_daemon():
                 is_running = True
                 current_speed_mm_min = plc_speed_mm_min if plc_speed_mm_min > 0 else 2000.0
                 v_belt_mm_s = current_speed_mm_min / 60.0
+                _sync_lead_times_for_speed(cal, current_speed_mm_min)
 
                 print("\n" + "=" * 72)
                 print(f">>> [LỆNH KHỞI ĐỘNG NHẬN ĐƯỢC TỪ TỦ ĐIỆN / HMI]")
@@ -436,6 +556,7 @@ def run_industrial_daemon():
             if is_running and plc_speed_mm_min > 0 and abs(plc_speed_mm_min - current_speed_mm_min) >= 50.0:
                 current_speed_mm_min = plc_speed_mm_min
                 v_belt_mm_s = current_speed_mm_min / 60.0
+                _sync_lead_times_for_speed(cal, current_speed_mm_min)
                 print(f"\n[HMI TỐC ĐỘ THAY ĐỔI] Người vận hành đã chỉnh tốc độ sang: {current_speed_mm_min:.0f} mm/min ({v_belt_mm_s:.2f} mm/s)!")
 
             # -------------------------------------------------------------
@@ -566,15 +687,18 @@ def run_industrial_daemon():
                             pass
 
                         cycle_count += 1
-                        e_capture = curr_enc
-                        e_intercept = e_capture + int(distance_mm * PULSES_PER_MM)
+                        # Bù độ lố vạch Trigger ảo (do tốc độ suy luận YOLO ~7.5-8 FPS, mỗi frame đi ~4-5 mm)
+                        v_overshoot_px = max(0.0, TRIGGER_LINE_V - float(v))
+                        v_overshoot_mm = min(MAX_V_OVERSHOOT_COMP_MM, v_overshoot_px * SCALE_V_TO_X_MM)
+                        e_capture = curr_enc - int(round(v_overshoot_mm * PULSES_PER_MM))
+                        e_intercept = e_capture + int(effective_distance_mm * PULSES_PER_MM)
                         e_exit = e_capture + total_exit_pulses
 
-                        # Tính bù ngang Y
+                        # Tính bù ngang Y quanh tâm gắp chuẩn 78.4456 mm (78445.6 um - cặp 2 đầu hút)
                         u_px = center[0]
                         delta_u = u_px - REF_U_PX
-                        delta_y_mm = delta_u * SCALE_U_TO_Y_MM
-                        target_y_mm = max(35.0, min(80.0, NOMINAL_Y_MM + delta_y_mm))
+                        delta_y_mm = Y_SIGN * (delta_u * SCALE_U_TO_Y_MM)
+                        target_y_mm = max(Y_MIN_SAFE_MM, min(Y_MAX_SAFE_MM, NOMINAL_Y_MM + Y_BIAS_MM + cal["y_bias_mm"] + delta_y_mm))
 
                         item = {
                             "id": tid,
@@ -629,7 +753,7 @@ def run_industrial_daemon():
                         print(f"[VỈ MỚI #{cycle_count}] Track: {tid} | Loại: {category_name} ({conf*100:.1f}%)")
                         print(f"  Pockets: OK={pocket_ok}, Thiếu={pocket_empty}, Sai={pocket_wrong} | Tổng đếm: {total_pockets_found}/10")
                         print(f"  Hành động: {action_str}")
-                        print(f"  Xung chốt E0 = {e_capture} | Tọa độ Trục Y bù = {target_y_mm:.2f} mm (lệch {delta_y_mm:+.2f}mm)")
+                        print(f"  Xung chốt E0 = {e_capture} (bù lố vạch: -{v_overshoot_mm:.2f}mm) | Tọa độ Trục Y bù = {target_y_mm:.2f} mm (lệch {delta_y_mm:+.2f}mm)")
                         print(f"  Hàng đợi: {total_q} vỉ (Cần gắp: {len(blister_queue)}, Trôi thẳng: {len(passthrough_queue)}) | Robot tại: {current_robot_pos}")
                         print("#" * 72)
 
@@ -660,29 +784,29 @@ def run_industrial_daemon():
                         delta = curr_enc - head["e_capture"]
                         pos_mm = delta / PULSES_PER_MM
 
-                        # Cơ chế bảo vệ quá vùng đón an toàn (> 395mm)
-                        if pos_mm > (distance_mm + 30.0):
+                        # Cơ chế bảo vệ quá vùng đón an toàn (> 398mm)
+                        if pos_mm > (effective_distance_mm + 30.0):
                             missed_item = blister_queue.pop(0)
                             stats["missed"] += 1
-                            print(f"\n>>> [BỎ QUA AN TOÀN — TRÔI VỈ #{missed_item['id']}] Vỉ đã trôi tới {pos_mm:.1f}mm (>395mm do cấp sát nhau).")
+                            print(f"\n>>> [BỎ QUA AN TOÀN — TRÔI VỈ #{missed_item['id']}] Vỉ đã trôi tới {pos_mm:.1f}mm (>{effective_distance_mm + 30.0:.0f}mm do cấp sát nhau).")
                             print(f"    -> Tự động giải phóng Robot để đón vỉ lỗi tiếp theo đúng nhịp!")
                             if scada_bridge:
                                 scada_bridge.report_sorted_product(missed_item, curr_enc)
                         else:
                             act_lead_s = get_adaptive_lead_time(current_robot_pos)
                             act_lead_dist_mm = v_belt_mm_s * act_lead_s
-                            act_fire_dist_mm = distance_mm - act_lead_dist_mm
+                            act_fire_dist_mm = effective_distance_mm - act_lead_dist_mm
                             act_fire_pulses = head["e_capture"] + int(act_fire_dist_mm * PULSES_PER_MM)
 
                             if curr_enc >= act_fire_pulses:
                                 print(f"\n>>> [PHÓNG ROBOT FLY-PICK #{head['id']}] Vỉ đã đi {pos_mm:.1f}mm / Điểm phóng {act_fire_dist_mm:.1f}mm!")
                                 print(f"    Xuất phát từ: {current_robot_pos} (Lead Time: {act_lead_s:.2f}s, Bù trôi: {act_lead_dist_mm:.1f}mm)")
-                                print(f"    Mục tiêu: {head['category']} -> BOX {head['target_box']} (Y={head['target_y_mm']:.2f}mm)")
+                                print(f"    Mục tiêu: {head['category']} -> BOX {head['target_box']} (X={pick_x_mm:.2f}mm, Y={head['target_y_mm']:.2f}mm)")
                                 print(f"    BĂNG TẢI TIẾP TỤC CHẠY ĐỒNG TỐC — ROBOT CẤT CÁNH ĐÓN ĐẦU!")
 
                                 trigger_flypick_motion(
                                     box_id=head["target_box"],
-                                    target_x_mm=130.0,
+                                    target_x_mm=pick_x_mm,
                                     target_y_mm=head["target_y_mm"],
                                     target_z_mm=20.0
                                 )
@@ -701,27 +825,38 @@ def run_industrial_daemon():
                     delta = curr_enc - robot_target_item["e_capture"]
                     pos_mm = delta / PULSES_PER_MM
 
-                    # 1. Tiếp đất Point 5 (D200 == 30)
-                    if d200 == 30 and not touchdown_logged:
+                    # 1. Tiếp đất Point 5 (D200 == 30, hoặc D200 == 35/40 nếu chu kỳ Snap-Pick chuyển qua 30 rất nhanh)
+                    if d200 in (30, 35, 40) and not touchdown_logged:
                         touchdown_logged = True
                         touchdown_time = elapsed
                         touchdown_pos = pos_mm
-                        pos_error = touchdown_pos - distance_mm
+                        pos_error = touchdown_pos - effective_distance_mm
 
                         print("\n" + "=" * 72)
-                        print(f">>> [TIẾP ĐẤT POINT 5] Robot tới Điểm Gắp sau {touchdown_time:.3f}s bay từ {robot_launch_from}!")
-                        print(f"    Vị trí vỉ thuốc thực tế: {touchdown_pos:.2f} mm | Mục tiêu: {distance_mm:.1f} mm")
+                        if d200 == 30:
+                            print(f">>> [TIẾP ĐẤT POINT 5] Robot tới Điểm Gắp sau {touchdown_time:.3f}s bay từ {robot_launch_from}!")
+                        else:
+                            print(f">>> [TIẾP ĐẤT POINT 5 • SNAP-PICK] Đã chạm & đang rút Z lên (D200={d200}, sau {touchdown_time:.3f}s)!")
+                        print(f"    Vị trí vỉ thuốc thực tế: {touchdown_pos:.2f} mm | Mục tiêu: {effective_distance_mm:.1f} mm")
                         print(f"    Sai số đón đầu (Delta) : {pos_error:+.2f} mm")
 
                         tuning_action = ""
-                        if abs(pos_error) <= 2.0:
+                        if not AUTO_ADAPTIVE_ENABLED:
+                            fixed_lt = ADAPTIVE_LEAD_TIMES.get(robot_launch_from, DEFAULT_LEAD_TIMES.get("HOME", 0.958))
+                            tuning_action = f"[CHẾ ĐỘ CỐ ĐỊNH] Giữ nguyên Lead Time chuẩn {robot_launch_from}={fixed_lt:.3f}s (tắt AI tự chỉnh)."
+                        elif d200 != 30:
+                            tuning_action = f"[SNAP-PICK NHANH] Giữ nguyên Lead Time chuẩn để tránh lệch nhịp."
+                        elif abs(pos_error) <= PERFECT_SYNC_TOLERANCE_MM:
                             tuning_action = f"[ĐỒNG TỐC HOÀN HẢO] Đón trúng tâm vỉ thuốc (sai số chỉ {pos_error:+.2f}mm)!"
                         elif abs(pos_error) <= 25.0:
-                            # Tự học thích ứng trực tuyến
-                            delta_lead = (pos_error / v_belt_mm_s) * 0.5
-                            current_lt = ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 1.40)
-                            new_lead = max(1.10, min(1.85, current_lt + delta_lead))
+                            # Tự học thích ứng trực tuyến (chỉ chạy khi AUTO_ADAPTIVE_ENABLED = True)
+                            delta_lead = (pos_error / v_belt_mm_s) * ADAPTIVE_GAIN
+                            current_lt = ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 0.938)
+                            new_lead = max(LEAD_TIME_MIN_S, min(LEAD_TIME_MAX_S, current_lt + delta_lead))
                             ADAPTIVE_LEAD_TIMES[robot_launch_from] = round(new_lead, 3)
+                            speed_key = str(int(round(current_speed_mm_min)))
+                            cal.setdefault("learned_lead_times_by_speed", {})[speed_key] = dict(ADAPTIVE_LEAD_TIMES)
+                            save_calibration(cal)
                             if pos_error > 0:
                                 tuning_action = f"[CHẬM NHỊP {pos_error:+.1f}mm] AI tự động bù Lead Time {robot_launch_from} lên {new_lead:.3f}s cho lần sau!"
                             else:
@@ -733,7 +868,7 @@ def run_industrial_daemon():
                         latest_adaptation = {
                             "pos_error_mm": round(pos_error, 2),
                             "target_box": robot_launch_from,
-                            "lead_time": ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 1.40),
+                            "lead_time": ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 1.02),
                             "message": f"Sai số đón đầu (Delta) : {pos_error:+.2f} mm -> {tuning_action}"
                         }
 
@@ -809,6 +944,7 @@ def run_industrial_daemon():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="BLISTER AI SYSTEM — Autonomous Industrial Daemon (PLC/HMI Driven)")
-    parser.add_argument("--distance", type=float, default=365.0, help="Cự ly vạch Camera đến Point 5 (mặc định: 365.0 mm)")
+    parser.add_argument("--distance", type=float, default=NOMINAL_DISTANCE_MM, help="Cự ly vạch Camera đến Point 5 (mặc định: 374.0 mm)")
+    parser.add_argument("--pick-x", type=float, default=PICK_X_MM, help="Tọa độ X Điểm Gắp Point 5 (mặc định: 130.0 mm)")
     args, _ = parser.parse_known_args()
-    run_industrial_daemon()
+    run_industrial_daemon(pick_x_mm=args.pick_x, distance_mm=args.distance)
