@@ -13,6 +13,7 @@ Kiến trúc tự động hóa công nghiệp độc lập hoàn toàn:
 """
 import sys
 import os
+import math
 import time
 import json
 import socket
@@ -61,8 +62,9 @@ PULSES_PER_MM = 10733.34
 # Virtual Camera Crossing Trigger Line
 TRIGGER_LINE_V = 480.0
 HYSTERESIS_V = 20.0
-SCALE_V_TO_X_MM = 0.0775  # mm per pixel dọc băng tải (bù độ lố vạch Trigger ảo)
-MAX_V_OVERSHOOT_COMP_MM = 25.0  # Giới hạn an toàn bù lố vạch (chống nhiễu track mới)
+SCALE_V_TO_X_MM = 0.1022  # mm per pixel dọc băng tải (~1097 xung/px đo thực tế tại 2000 & 3000 mm/min)
+MAX_V_OVERSHOOT_COMP_MM = 35.0  # Giới hạn an toàn bù lố vạch (tránh bị cắt ngưỡng khi CPU giật)
+VISION_BASELINE_INF_MS = 115.0  # Độ trễ suy luận chuẩn; phần vượt/giảm thêm sẽ tự bù theo tốc độ
 
 # Base Pick Distance from Camera Line to Point 5 (Chốt điểm chuẩn 374.0 mm từ thực nghiệm 5/5 trên máy thật = 368.0 + 6.0 mm)
 NOMINAL_DISTANCE_MM = 374.0
@@ -74,7 +76,7 @@ PICK_X_MM = 130.0
 NOMINAL_Y_MM = 78.4456
 REF_U_PX = 648.0
 SCALE_U_TO_Y_MM = 0.0772  # mm per pixel across belt
-Y_SIGN = 1.0              # 1.0 = cùng chiều camera; đổi thành -1.0 nếu thực tế bị bù ngược trái/phải
+Y_SIGN = -1.0             # -1.0 = đảo chiều khớp chiều dương servo Axis #2 ngoài máy (lệch phải->bù phải, lệch trái->bù trái)
 Y_BIAS_MM = 0.0           # Tinh chỉnh dịch gốc bổ sung (mm) nếu cần
 Y_MIN_SAFE_MM = 55.0      # Giới hạn mềm an toàn dưới trục Y (mm)
 Y_MAX_SAFE_MM = 105.0     # Giới hạn mềm an toàn trên trục Y (mm)
@@ -88,13 +90,24 @@ IDLE_HOME_TIMEOUT_S = 10.0
 STATUS_JSON_PATH = Path("D:/Blister_AI_System/.runtime/canonical_runtime/active_status.json")
 CALIBRATION_PATH = Path("D:/Blister_AI_System/.runtime/canonical_runtime/flypick_calibration.json")
 
-# Bảng tham số Lead Time CỐ ĐỊNH (Chốt theo phiên chạy thực tế 5/5 tại tốc độ X=20000, Y=20000, Z=6000 & MAIN2026_SNAPPICK.csv)
-AUTO_ADAPTIVE_ENABLED = False     # False = Khóa cố định 1 điểm đã chốt, KHÔNG tự chỉnh Lead Time giữa các vỉ / sau restart
+# Bảng tham số Lead Time CỐ ĐỊNH theo từng tốc độ đã thực nghiệm (D58)
+AUTO_ADAPTIVE_ENABLED = False     # False = Khóa cố định từng tốc độ, KHÔNG tự chỉnh Lead Time giữa các vỉ
+HOME_DEFAULT_LEAD_S = 1.148       # Mặc định tốc độ chuẩn 2000 mm/min từ HOME
+PICK_WAIT_DEFAULT_LEAD_S = 0.545  # Mặc định tốc độ chuẩn 2000 mm/min từ PICK_WAIT
+DEFAULT_SPEED_LEAD_PROFILES = {
+    "2000": {"HOME": 1.148, "PICK_WAIT": 0.545},
+    "3000": {"HOME": 1.078, "PICK_WAIT": 0.505},
+}
+Y_AXIS_SPEED_MM_S = 20000.0 / 60.0
+Y_AXIS_ACCEL_DECEL_S = 0.300      # Đồng bộ đúng Parameter Axis #2 trên GX Works2 (Acc/Dec = 300 ms)
+Y_AXIS_ACCEL_MM_S2 = Y_AXIS_SPEED_MM_S / Y_AXIS_ACCEL_DECEL_S  # 1111.11 mm/s^2
+Y_AXIS_TRI_MAX_MM = Y_AXIS_SPEED_MM_S * Y_AXIS_ACCEL_DECEL_S  # 100.0 mm
 DEFAULT_LEAD_TIMES = {
-    "HOME": 0.958,
+    "HOME": HOME_DEFAULT_LEAD_S,
     "BOX1": 0.938,
     "BOX2": 0.882,
-    "BOX3": 0.890
+    "BOX3": 0.890,
+    "PICK_WAIT": PICK_WAIT_DEFAULT_LEAD_S,
 }
 ADAPTIVE_LEAD_TIMES = dict(DEFAULT_LEAD_TIMES)
 LEAD_TIME_MIN_S = 0.50            # Mở sàn dưới cho phép AI tự hội tụ về thời gian bay thật
@@ -108,7 +121,11 @@ def load_calibration():
         "schema_version": "flypick-cal/v1",
         "distance_offset_mm": 0.0,
         "y_bias_mm": 0.0,
-        "learned_lead_times_by_speed": {}
+        "home_lead_s": HOME_DEFAULT_LEAD_S,
+        "waitpick_lead_s": PICK_WAIT_DEFAULT_LEAD_S,
+        "learned_lead_times_by_speed": {
+            spd: dict(vals) for spd, vals in DEFAULT_SPEED_LEAD_PROFILES.items()
+        }
     }
     if CALIBRATION_PATH.exists():
         try:
@@ -116,8 +133,21 @@ def load_calibration():
             if isinstance(loaded, dict):
                 cal["distance_offset_mm"] = float(loaded.get("distance_offset_mm", 0.0))
                 cal["y_bias_mm"] = float(loaded.get("y_bias_mm", 0.0))
+                hm = float(loaded.get("home_lead_s", HOME_DEFAULT_LEAD_S))
+                cal["home_lead_s"] = round(max(0.30, min(1.85, hm)), 3)
+                wp = float(loaded.get("waitpick_lead_s", PICK_WAIT_DEFAULT_LEAD_S))
+                cal["waitpick_lead_s"] = round(max(0.10, min(1.20, wp)), 3)
                 if isinstance(loaded.get("learned_lead_times_by_speed"), dict):
-                    cal["learned_lead_times_by_speed"] = loaded["learned_lead_times_by_speed"]
+                    merged = dict(loaded["learned_lead_times_by_speed"])
+                    for spd, vals in DEFAULT_SPEED_LEAD_PROFILES.items():
+                        entry = merged.get(spd)
+                        if not isinstance(entry, dict):
+                            merged[spd] = dict(vals)
+                        else:
+                            for k, v in vals.items():
+                                if k not in entry:
+                                    entry[k] = v
+                    cal["learned_lead_times_by_speed"] = merged
         except Exception:
             pass
     return cal
@@ -174,16 +204,23 @@ def read_d32(addr):
     return val
 
 
-def read_camera_latest_object():
+def read_camera_latest_snapshot():
+    """Đọc latest_object cùng độ trễ suy luận inference_ms từ active_status.json."""
     if not STATUS_JSON_PATH.exists():
-        return None
+        return None, None
     try:
         with open(STATUS_JSON_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
-            return data.get("camera", {}).get("latest_object")
+            cam = data.get("camera", {})
+            return cam.get("latest_object"), cam.get("inference_ms")
     except Exception:
         pass
-    return None
+    return None, None
+
+
+def read_camera_latest_object():
+    obj, _ = read_camera_latest_snapshot()
+    return obj
 
 
 def trigger_flypick_motion(box_id=1, target_x_mm=130.0, target_y_mm=NOMINAL_Y_MM, target_z_mm=20.0):
@@ -235,6 +272,28 @@ def get_adaptive_lead_time(current_pos, user_lead=None):
         return user_lead
     pos = str(current_pos).upper()
     return ADAPTIVE_LEAD_TIMES.get(pos, 1.02)
+
+
+def compute_pick_lead_time(current_pos, target_y_mm, cal=None, user_lead=None):
+    """Tính Lead Time phát lệnh gắp: HOME dùng home_lead_s riêng, PICK_WAIT dùng waitpick_lead_s + bù Y động."""
+    if user_lead is not None and user_lead > 0:
+        return (user_lead, user_lead, 0.0)
+    pos = str(current_pos).upper()
+    if pos == "HOME":
+        base_s = float((cal or {}).get("home_lead_s", ADAPTIVE_LEAD_TIMES.get("HOME", HOME_DEFAULT_LEAD_S)))
+        return (round(base_s, 3), round(base_s, 3), 0.0)
+    if pos == "PICK_WAIT":
+        base_s = float((cal or {}).get("waitpick_lead_s", ADAPTIVE_LEAD_TIMES.get("PICK_WAIT", PICK_WAIT_DEFAULT_LEAD_S)))
+        y_travel_mm = min(25.0, abs(float(target_y_mm) - NOMINAL_Y_MM))
+        if y_travel_mm <= 0.05:
+            y_comp_s = 0.0
+        elif y_travel_mm <= Y_AXIS_TRI_MAX_MM:
+            y_comp_s = 2.0 * math.sqrt(y_travel_mm / Y_AXIS_ACCEL_MM_S2)
+        else:
+            y_comp_s = (y_travel_mm / Y_AXIS_SPEED_MM_S) + Y_AXIS_ACCEL_DECEL_S
+        return (round(base_s + y_comp_s, 3), round(base_s, 3), round(y_comp_s, 3))
+    base_s = ADAPTIVE_LEAD_TIMES.get(pos, 1.02)
+    return (round(base_s, 3), round(base_s, 3), 0.0)
 
 
 def print_stats(stats):
@@ -340,10 +399,12 @@ def make_10_pocket_states(pocket_ok=10, pocket_empty=0, pocket_wrong=0, pockets_
     return states
 
 
-def _handle_console_key(base_distance_mm, cal):
+def _handle_console_key(base_distance_mm, cal, speed_mm_min=2000.0):
     if msvcrt is None:
         return False
     changed = False
+    speed_key = str(int(round(speed_mm_min))) if speed_mm_min and speed_mm_min > 0 else "2000"
+    by_speed = cal.setdefault("learned_lead_times_by_speed", {})
     try:
         while msvcrt.kbhit():
             ch = msvcrt.getwch()
@@ -363,6 +424,42 @@ def _handle_console_key(base_distance_mm, cal):
                 cal["y_bias_mm"] = round(max(-15.0, min(15.0, cal["y_bias_mm"] + 0.5)), 2)
                 changed = True
                 print(f"\n[CHỈNH NHANH Y +0.5mm] Y_BIAS = {cal['y_bias_mm']:+.1f} mm")
+            elif ch in ('q', 'Q'):
+                cur_wp = float(cal.get("waitpick_lead_s", PICK_WAIT_DEFAULT_LEAD_S))
+                cal["waitpick_lead_s"] = round(max(0.10, min(1.20, cur_wp - 0.010)), 3)
+                ADAPTIVE_LEAD_TIMES["PICK_WAIT"] = cal["waitpick_lead_s"]
+                spd_dict = by_speed.setdefault(speed_key, {})
+                spd_dict["PICK_WAIT"] = cal["waitpick_lead_s"]
+                spd_dict.setdefault("HOME", float(cal.get("home_lead_s", HOME_DEFAULT_LEAD_S)))
+                changed = True
+                print(f"\n[CHỈNH NHANH PICK_WAIT @ {speed_key} mm/min: -0.010s] Lead Time chờ Điểm Gắp = {cal['waitpick_lead_s']:.3f} s (phóng trễ hơn)")
+            elif ch in ('e', 'E'):
+                cur_wp = float(cal.get("waitpick_lead_s", PICK_WAIT_DEFAULT_LEAD_S))
+                cal["waitpick_lead_s"] = round(max(0.10, min(1.20, cur_wp + 0.010)), 3)
+                ADAPTIVE_LEAD_TIMES["PICK_WAIT"] = cal["waitpick_lead_s"]
+                spd_dict = by_speed.setdefault(speed_key, {})
+                spd_dict["PICK_WAIT"] = cal["waitpick_lead_s"]
+                spd_dict.setdefault("HOME", float(cal.get("home_lead_s", HOME_DEFAULT_LEAD_S)))
+                changed = True
+                print(f"\n[CHỈNH NHANH PICK_WAIT @ {speed_key} mm/min: +0.010s] Lead Time chờ Điểm Gắp = {cal['waitpick_lead_s']:.3f} s (phóng sớm hơn)")
+            elif ch in ('z', 'Z'):
+                cur_hm = float(cal.get("home_lead_s", HOME_DEFAULT_LEAD_S))
+                cal["home_lead_s"] = round(max(0.30, min(1.85, cur_hm - 0.010)), 3)
+                ADAPTIVE_LEAD_TIMES["HOME"] = cal["home_lead_s"]
+                spd_dict = by_speed.setdefault(speed_key, {})
+                spd_dict["HOME"] = cal["home_lead_s"]
+                spd_dict.setdefault("PICK_WAIT", float(cal.get("waitpick_lead_s", PICK_WAIT_DEFAULT_LEAD_S)))
+                changed = True
+                print(f"\n[CHỈNH NHANH HOME @ {speed_key} mm/min: -0.010s] Lead Time từ HOME = {cal['home_lead_s']:.3f} s (phóng trễ hơn)")
+            elif ch in ('c', 'C'):
+                cur_hm = float(cal.get("home_lead_s", HOME_DEFAULT_LEAD_S))
+                cal["home_lead_s"] = round(max(0.30, min(1.85, cur_hm + 0.010)), 3)
+                ADAPTIVE_LEAD_TIMES["HOME"] = cal["home_lead_s"]
+                spd_dict = by_speed.setdefault(speed_key, {})
+                spd_dict["HOME"] = cal["home_lead_s"]
+                spd_dict.setdefault("PICK_WAIT", float(cal.get("waitpick_lead_s", PICK_WAIT_DEFAULT_LEAD_S)))
+                changed = True
+                print(f"\n[CHỈNH NHANH HOME @ {speed_key} mm/min: +0.010s] Lead Time từ HOME = {cal['home_lead_s']:.3f} s (phóng sớm hơn)")
             elif ch == '0':
                 cal["distance_offset_mm"] = 0.0
                 cal["y_bias_mm"] = 0.0
@@ -376,18 +473,32 @@ def _handle_console_key(base_distance_mm, cal):
 
 
 def _sync_lead_times_for_speed(cal, speed_mm_min):
-    speed_key = str(int(round(speed_mm_min)))
+    speed_key = str(int(round(speed_mm_min))) if speed_mm_min and speed_mm_min > 0 else "2000"
     ADAPTIVE_LEAD_TIMES.clear()
     ADAPTIVE_LEAD_TIMES.update(DEFAULT_LEAD_TIMES)
-    if not AUTO_ADAPTIVE_ENABLED:
-        return
-    saved = cal.get("learned_lead_times_by_speed", {}).get(speed_key)
+    by_speed = cal.get("learned_lead_times_by_speed", {})
+    saved = by_speed.get(speed_key) if isinstance(by_speed, dict) else None
+    preset = DEFAULT_SPEED_LEAD_PROFILES.get(speed_key)
     if isinstance(saved, dict):
-        for k in ("HOME", "BOX1", "BOX2", "BOX3"):
+        for k in ("HOME", "BOX1", "BOX2", "BOX3", "PICK_WAIT"):
             if k in saved and isinstance(saved[k], (int, float)):
                 val = float(saved[k])
-                if LEAD_TIME_MIN_S <= val <= LEAD_TIME_MAX_S:
+                min_lim = 0.10 if k == "PICK_WAIT" else (0.30 if k == "HOME" else LEAD_TIME_MIN_S)
+                if min_lim <= val <= LEAD_TIME_MAX_S:
                     ADAPTIVE_LEAD_TIMES[k] = round(val, 3)
+        if "HOME" not in saved and preset and "HOME" in preset:
+            ADAPTIVE_LEAD_TIMES["HOME"] = round(float(preset["HOME"]), 3)
+        if "PICK_WAIT" not in saved and preset and "PICK_WAIT" in preset:
+            ADAPTIVE_LEAD_TIMES["PICK_WAIT"] = round(float(preset["PICK_WAIT"]), 3)
+    elif preset:
+        for k, v in preset.items():
+            ADAPTIVE_LEAD_TIMES[k] = round(float(v), 3)
+    else:
+        ADAPTIVE_LEAD_TIMES["HOME"] = round(float(cal.get("home_lead_s", HOME_DEFAULT_LEAD_S)), 3)
+        ADAPTIVE_LEAD_TIMES["PICK_WAIT"] = round(float(cal.get("waitpick_lead_s", PICK_WAIT_DEFAULT_LEAD_S)), 3)
+    cal["home_lead_s"] = ADAPTIVE_LEAD_TIMES["HOME"]
+    cal["waitpick_lead_s"] = ADAPTIVE_LEAD_TIMES["PICK_WAIT"]
+    return speed_key
 
 
 def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
@@ -401,17 +512,18 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
     print("========================================================================")
     print("  Chế độ điều khiển    : 100% NÚT NHẤN TỦ ĐIỆN (X00 / X01) & MÀN HÌNH HMI")
     print("  Tốc độ vận hành      : Tự động đọc trực tiếp từ thanh ghi D58 của HMI/PLC")
-    print("  Chế độ PLC Ladder    : MAIN2026_SNAPPICK.csv (Chạm - Hút - Nhấc nhanh)")
+    print("  Chế độ PLC Ladder    : Tự nhận diện SNAPPICK (chờ Box) / WAITPICK (chờ Điểm Gắp D200=55)")
     print(f"  Tọa độ X Điểm Gắp    : {pick_x_mm:.2f} mm | Cự ly đón: {effective_distance_mm:.1f} mm (bù {cal['distance_offset_mm']:+.1f}mm)")
     print(f"  Tâm chuẩn Trục Y     : {NOMINAL_Y_MM:.2f} mm (78445.6 um, Y_BIAS {cal['y_bias_mm']:+.1f}mm)")
     mode_label = "TỰ HỌC AI (BẬT)" if AUTO_ADAPTIVE_ENABLED else "CỐ ĐỊNH (Tắt AI tự chỉnh)"
-    print(f"  Chế độ Lead Time     : {mode_label} | HOME={ADAPTIVE_LEAD_TIMES['HOME']:.3f}s | BOX1={ADAPTIVE_LEAD_TIMES['BOX1']:.3f}s | BOX2={ADAPTIVE_LEAD_TIMES['BOX2']:.3f}s")
-    print("  Tinh chỉnh nóng      : Phím [+] / [-]: Chỉnh X ±0.5mm | [A]/[D]: Chỉnh Y ±0.5mm | [0]: Reset")
+    print(f"  Chế độ Lead Time     : {mode_label} | HOME={ADAPTIVE_LEAD_TIMES['HOME']:.3f}s | PICK_WAIT={ADAPTIVE_LEAD_TIMES['PICK_WAIT']:.3f}s")
+    print("  Tinh chỉnh nóng      : [W]/[S]: Cự ly ±0.5mm | [Z]/[C]: HOME ±0.01s | [Q]/[E]: PICK_WAIT ±0.01s | [A]/[D]: Y ±0.5mm")
     print("  Tầng giám sát        : Web SCADA Dashboard (http://localhost:8000/dashboard/)")
     print("=" * 72)
 
     # Biến trạng thái máy
     is_running = False
+    active_speed_mm_min = 2000.0
     current_speed_mm_min = 0.0
     v_belt_mm_s = 0.0
     total_exit_pulses = int(TOTAL_CONVEYOR_LENGTH_MM * PULSES_PER_MM)
@@ -431,6 +543,12 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
     touchdown_logged = False
     drop_logged = False
     drop_t0 = 0
+    state40_t0 = None
+    saw_state55 = False
+    startup_homing_to_pick = False
+    waitpick_mode_detected = False
+    launch_base_lead_s = DEFAULT_LEAD_TIMES["HOME"]
+    launch_y_comp_s = 0.0
     idle_timer_start = time.time()
     last_heartbeat_print = 0
     cycle_count = 0
@@ -463,7 +581,7 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
 
     try:
         while True:
-            if _handle_console_key(base_distance_mm, cal):
+            if _handle_console_key(base_distance_mm, cal, active_speed_mm_min):
                 effective_distance_mm = base_distance_mm + cal["distance_offset_mm"]
 
             # 1. ĐỌC TRẠNG THÁI VẬN HÀNH THỜI GIAN THỰC TỪ PLC
@@ -495,20 +613,25 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
 
             # Quy đổi tốc độ từ D58 (100 counts = 1 mm/min)
             plc_speed_mm_min = max(0.0, float(d58_counts) / 100.0)
+            if not is_running and plc_speed_mm_min > 0 and abs(plc_speed_mm_min - active_speed_mm_min) >= 50.0:
+                active_speed_mm_min = plc_speed_mm_min
+                spd_key = _sync_lead_times_for_speed(cal, active_speed_mm_min)
+                print(f"\n[HMI CHỌN TỐC ĐỘ {spd_key} mm/min] Nạp sẵn Lead Time: HOME={cal['home_lead_s']:.3f}s | PICK_WAIT={cal['waitpick_lead_s']:.3f}s")
 
             # -------------------------------------------------------------
             # SỰ KIỆN 1: NGƯỜI VẬN HÀNH BẤM NÚT ON (X00 / START HMI)
-            # D200 chuyển thành 10 (READY / AUTO RUN)
+            # Bật máy đứng sẵn tại HOME (D200 = 10)
             # -------------------------------------------------------------
             if d200 == 10 and not is_running:
                 is_running = True
                 current_speed_mm_min = plc_speed_mm_min if plc_speed_mm_min > 0 else 2000.0
+                active_speed_mm_min = current_speed_mm_min
                 v_belt_mm_s = current_speed_mm_min / 60.0
                 _sync_lead_times_for_speed(cal, current_speed_mm_min)
 
                 print("\n" + "=" * 72)
                 print(f">>> [LỆNH KHỞI ĐỘNG NHẬN ĐƯỢC TỪ TỦ ĐIỆN / HMI]")
-                print(f"    Trạng thái PLC D200 : {d200} (SẴN SÀNG AUTO)")
+                print(f"    Trạng thái PLC D200 : {d200} (SẴN SÀNG AUTO — ĐANG Ở HOME)")
                 print(f"    Tốc độ đọc từ HMI   : {current_speed_mm_min:.0f} mm/min ({v_belt_mm_s:.2f} mm/s)")
                 print(f"    Đang khởi tạo phiên giám sát thời gian thực trên Web SCADA...")
 
@@ -527,6 +650,10 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                 passthrough_queue.clear()
                 armed_tracks.clear()
                 triggered_tracks.clear()
+                startup_homing_to_pick = False
+                waitpick_mode_detected = False
+                saw_state55 = False
+                state40_t0 = None
                 current_robot_pos = "HOME"
                 robot_busy = False
                 idle_timer_start = time.time()
@@ -555,9 +682,10 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
             # -------------------------------------------------------------
             if is_running and plc_speed_mm_min > 0 and abs(plc_speed_mm_min - current_speed_mm_min) >= 50.0:
                 current_speed_mm_min = plc_speed_mm_min
+                active_speed_mm_min = current_speed_mm_min
                 v_belt_mm_s = current_speed_mm_min / 60.0
-                _sync_lead_times_for_speed(cal, current_speed_mm_min)
-                print(f"\n[HMI TỐC ĐỘ THAY ĐỔI] Người vận hành đã chỉnh tốc độ sang: {current_speed_mm_min:.0f} mm/min ({v_belt_mm_s:.2f} mm/s)!")
+                spd_key = _sync_lead_times_for_speed(cal, current_speed_mm_min)
+                print(f"\n[HMI TỐC ĐỘ THAY ĐỔI -> {spd_key} mm/min ({v_belt_mm_s:.2f} mm/s)] Tự động nạp Lead Time: HOME={cal['home_lead_s']:.3f}s | PICK_WAIT={cal['waitpick_lead_s']:.3f}s")
 
             # -------------------------------------------------------------
             # SỰ KIỆN 3: NGƯỜI VẬN HÀNH BẤM NÚT OFF (X01 / STOP HMI)
@@ -565,6 +693,10 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
             # -------------------------------------------------------------
             if d200 == 0 and is_running:
                 is_running = False
+                startup_homing_to_pick = False
+                waitpick_mode_detected = False
+                saw_state55 = False
+                robot_busy = False
                 print("\n" + "=" * 72)
                 print(f">>> [LỆNH DỪNG NHẬN ĐƯỢC TỪ TỦ ĐIỆN / HMI]")
                 print(f"    Trạng thái PLC D200 : {d200} (DỪNG AUTO)")
@@ -574,10 +706,10 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                     scada_bridge.close()
                     scada_bridge = None
                 latest_adaptation = {
-                    "pos_error_mm": -14.30,
-                    "target_box": "BOX3",
-                    "lead_time": 1.295,
-                    "message": "Sai số đón đầu (Delta) : -14.30 mm -> [SỚM NHỊP 14.3mm] AI tự động giảm Lead Time BOX3 xuống 1.295s cho lần sau!"
+                    "pos_error_mm": 0.0,
+                    "target_box": "HOME",
+                    "lead_time": DEFAULT_LEAD_TIMES["HOME"],
+                    "message": f"Chế độ CỐ ĐỊNH ({effective_distance_mm:.1f} mm) — Đã tắt AI tự chỉnh Lead Time."
                 }
                 print(">>> [MÁY ĐÃ DỪNG AN TOÀN] Băng tải dừng (M15), hệ thống trở về trạng thái Standby chờ lệnh ON tiếp theo...\n" + "=" * 72)
 
@@ -599,7 +731,7 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                 # =========================================================
                 # BƯỚC 1: CAMERA VISION THỜI GIAN THỰC (BẮT VỈ QUA VẠCH ẢO)
                 # =========================================================
-                obj = read_camera_latest_object()
+                obj, cam_inf_ms = read_camera_latest_snapshot()
                 if obj and obj.get("track_state") == "CONFIRMED":
                     tid = obj.get("track_id")
                     center = obj.get("center_px", [0, 0])
@@ -687,10 +819,14 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                             pass
 
                         cycle_count += 1
-                        # Bù độ lố vạch Trigger ảo (do tốc độ suy luận YOLO ~7.5-8 FPS, mỗi frame đi ~4-5 mm)
+                        # Bù độ lố vạch Trigger ảo + bù thêm phần trễ suy luận CPU vượt chuẩn 115ms
                         v_overshoot_px = max(0.0, TRIGGER_LINE_V - float(v))
                         v_overshoot_mm = min(MAX_V_OVERSHOOT_COMP_MM, v_overshoot_px * SCALE_V_TO_X_MM)
-                        e_capture = curr_enc - int(round(v_overshoot_mm * PULSES_PER_MM))
+                        vision_lag_comp_mm = 0.0
+                        if cam_inf_ms is not None and v_belt_mm_s > 0:
+                            extra_inf_s = max(-0.030, min(0.60, (float(cam_inf_ms) - VISION_BASELINE_INF_MS) / 1000.0))
+                            vision_lag_comp_mm = extra_inf_s * v_belt_mm_s
+                        e_capture = curr_enc - int(round((v_overshoot_mm + vision_lag_comp_mm) * PULSES_PER_MM))
                         e_intercept = e_capture + int(effective_distance_mm * PULSES_PER_MM)
                         e_exit = e_capture + total_exit_pulses
 
@@ -753,7 +889,7 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                         print(f"[VỈ MỚI #{cycle_count}] Track: {tid} | Loại: {category_name} ({conf*100:.1f}%)")
                         print(f"  Pockets: OK={pocket_ok}, Thiếu={pocket_empty}, Sai={pocket_wrong} | Tổng đếm: {total_pockets_found}/10")
                         print(f"  Hành động: {action_str}")
-                        print(f"  Xung chốt E0 = {e_capture} (bù lố vạch: -{v_overshoot_mm:.2f}mm) | Tọa độ Trục Y bù = {target_y_mm:.2f} mm (lệch {delta_y_mm:+.2f}mm)")
+                        print(f"  Xung chốt E0 = {e_capture} (bù lố vạch: -{v_overshoot_mm:.2f}mm, bù trễ AI: {-vision_lag_comp_mm:+.2f}mm) | Tọa độ Trục Y bù = {target_y_mm:.2f} mm (lệch {delta_y_mm:+.2f}mm)")
                         print(f"  Hàng đợi: {total_q} vỉ (Cần gắp: {len(blister_queue)}, Trôi thẳng: {len(passthrough_queue)}) | Robot tại: {current_robot_pos}")
                         print("#" * 72)
 
@@ -771,8 +907,8 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                 # BƯỚC 2B: ROBOT FLY-PICK EXECUTOR (CHUYÊN BIỆT CHO VỈ LỖI)
                 # =========================================================
                 if not robot_busy:
-                    # Tự về Home sau 10s không có vỉ lỗi mới
-                    if len(blister_queue) == 0 and current_robot_pos != "HOME":
+                    # Tự về Home sau 10s không có vỉ lỗi mới (áp dụng cả khi đang chờ tại Điểm Gắp PICK_WAIT hay ở BOX1/2/3)
+                    if len(blister_queue) == 0 and current_robot_pos != "HOME" and d200 == 10:
                         if time.time() - idle_timer_start > IDLE_HOME_TIMEOUT_S:
                             print(f"\n>>> [TỰ ĐỘNG VỀ HOME] Không có vỉ lỗi mới trong {IDLE_HOME_TIMEOUT_S:.0f}s. Đưa Robot từ {current_robot_pos} về Home Point 4...")
                             send_robot_go_home()
@@ -792,15 +928,18 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                             print(f"    -> Tự động giải phóng Robot để đón vỉ lỗi tiếp theo đúng nhịp!")
                             if scada_bridge:
                                 scada_bridge.report_sorted_product(missed_item, curr_enc)
-                        else:
-                            act_lead_s = get_adaptive_lead_time(current_robot_pos)
+                        elif (d200 == 10):
+                            act_lead_s, base_lead_s, y_comp_s = compute_pick_lead_time(current_robot_pos, head["target_y_mm"], cal)
                             act_lead_dist_mm = v_belt_mm_s * act_lead_s
                             act_fire_dist_mm = effective_distance_mm - act_lead_dist_mm
                             act_fire_pulses = head["e_capture"] + int(act_fire_dist_mm * PULSES_PER_MM)
 
                             if curr_enc >= act_fire_pulses:
                                 print(f"\n>>> [PHÓNG ROBOT FLY-PICK #{head['id']}] Vỉ đã đi {pos_mm:.1f}mm / Điểm phóng {act_fire_dist_mm:.1f}mm!")
-                                print(f"    Xuất phát từ: {current_robot_pos} (Lead Time: {act_lead_s:.2f}s, Bù trôi: {act_lead_dist_mm:.1f}mm)")
+                                if y_comp_s > 0:
+                                    print(f"    Xuất phát từ: {current_robot_pos} (Lead Time: {act_lead_s:.3f}s = Gốc {base_lead_s:.3f}s + Bù Y {y_comp_s:.3f}s, Bù trôi: {act_lead_dist_mm:.1f}mm)")
+                                else:
+                                    print(f"    Xuất phát từ: {current_robot_pos} (Lead Time: {act_lead_s:.3f}s, Bù trôi: {act_lead_dist_mm:.1f}mm)")
                                 print(f"    Mục tiêu: {head['category']} -> BOX {head['target_box']} (X={pick_x_mm:.2f}mm, Y={head['target_y_mm']:.2f}mm)")
                                 print(f"    BĂNG TẢI TIẾP TỤC CHẠY ĐỒNG TỐC — ROBOT CẤT CÁNH ĐÓN ĐẦU!")
 
@@ -814,10 +953,13 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                                 robot_busy = True
                                 robot_target_item = head
                                 robot_launch_lead_s = act_lead_s
+                                launch_base_lead_s = base_lead_s
+                                launch_y_comp_s = y_comp_s
                                 robot_launch_from = current_robot_pos
                                 touchdown_logged = False
                                 drop_logged = False
                                 state40_t0 = None
+                                saw_state55 = False
 
                 else:
                     # Giám sát trạng thái Robot đang bay
@@ -842,8 +984,21 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
 
                         tuning_action = ""
                         if not AUTO_ADAPTIVE_ENABLED:
-                            fixed_lt = ADAPTIVE_LEAD_TIMES.get(robot_launch_from, DEFAULT_LEAD_TIMES.get("HOME", 0.958))
-                            tuning_action = f"[CHẾ ĐỘ CỐ ĐỊNH] Giữ nguyên Lead Time chuẩn {robot_launch_from}={fixed_lt:.3f}s (tắt AI tự chỉnh)."
+                            if robot_launch_from == "PICK_WAIT":
+                                tuning_action = (
+                                    f"[CHẾ ĐỘ CỐ ĐỊNH • PICK_WAIT @ {current_speed_mm_min:.0f}] "
+                                    f"Gốc={launch_base_lead_s:.3f}s + Bù Y={launch_y_comp_s:.3f}s "
+                                    f"(nếu chạm sớm -> bấm [Q] giảm 0.01s; nếu chạm trễ -> bấm [E] tăng 0.01s)"
+                                )
+                            elif robot_launch_from == "HOME":
+                                tuning_action = (
+                                    f"[CHẾ ĐỘ CỐ ĐỊNH • HOME @ {current_speed_mm_min:.0f}] "
+                                    f"Lead Time HOME={launch_base_lead_s:.3f}s "
+                                    f"(nếu chạm sớm -> bấm [Z] giảm 0.01s; nếu chạm trễ -> bấm [C] tăng 0.01s)"
+                                )
+                            else:
+                                fixed_lt = ADAPTIVE_LEAD_TIMES.get(robot_launch_from, DEFAULT_LEAD_TIMES.get("HOME", HOME_DEFAULT_LEAD_S))
+                                tuning_action = f"[CHẾ ĐỘ CỐ ĐỊNH] Giữ nguyên Lead Time chuẩn {robot_launch_from}={fixed_lt:.3f}s (tắt AI tự chỉnh)."
                         elif d200 != 30:
                             tuning_action = f"[SNAP-PICK NHANH] Giữ nguyên Lead Time chuẩn để tránh lệch nhịp."
                         elif abs(pos_error) <= PERFECT_SYNC_TOLERANCE_MM:
@@ -868,21 +1023,24 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                         latest_adaptation = {
                             "pos_error_mm": round(pos_error, 2),
                             "target_box": robot_launch_from,
-                            "lead_time": ADAPTIVE_LEAD_TIMES.get(robot_launch_from, 1.02),
+                            "lead_time": round(robot_launch_lead_s, 3),
                             "message": f"Sai số đón đầu (Delta) : {pos_error:+.2f} mm -> {tuning_action}"
                         }
 
                         print(f"    -> Van hút Y0 BẬT — Đang hút vỉ trên mặt băng tải đang chạy!")
                         print("=" * 72)
 
-                    # Ghi nhận thời điểm Robot bắt đầu chuyển sang State 40 (phóng sang Box)
+                    # Ghi nhận thời điểm Robot bắt đầu chuyển sang State 40 (phóng sang Box) và State 55 (bay về Điểm Gắp)
                     if d200 == 40 and state40_t0 is None:
                         state40_t0 = time.time()
+                    if d200 == 55:
+                        saw_state55 = True
+                        waitpick_mode_detected = True
 
                     # 2. Xả vỉ vào Box thành công:
-                    #    - PLC tự chuyển State 50 hoặc 10
-                    #    - HOẶC Watchdog: Robot đã ở State 40 đủ thời gian bay sang Box (>= 0.95s)
-                    is_at_box = (d200 in (50, 10)) or (d200 == 40 and state40_t0 is not None and (time.time() - state40_t0 >= 0.95))
+                    #    - PLC tự chuyển State 50, State 55 (về Điểm Gắp) hoặc State 10
+                    #    - HOẶC Watchdog an toàn 1.15s (phòng PLC bản cũ chưa chốt T1 K2 ở State 40)
+                    is_at_box = (d200 in (50, 55, 10)) or (d200 == 40 and state40_t0 is not None and (time.time() - state40_t0 >= 1.15))
                     if is_at_box and touchdown_logged and not drop_logged:
                         drop_logged = True
                         drop_t0 = time.time()
@@ -902,23 +1060,42 @@ def run_industrial_daemon(pick_x_mm=PICK_X_MM, distance_mm=NOMINAL_DISTANCE_MM):
                                 blister_queue.pop(idx)
                                 break
 
-                    # 3. Chuẩn bị đón vỉ tiếp theo ngay tại Box hiện tại sau 0.20s
-                    if drop_logged and (time.time() - drop_t0 >= 0.20):
-                        box_sorted = robot_target_item["target_box"]
-                        current_robot_pos = f"BOX{box_sorted}"
+                    # 3. Chuẩn bị đón vỉ tiếp theo:
+                    #    - Chu trình mới WAITPICK (D200 qua 55): chờ PLC bay về tới Điểm Gắp và tự về D200=10
+                    #    - Chu trình cũ SNAPPICK (không có D200=55): đợi 0.20s tại Box rồi đứng chờ tại BOX{1/2/3}
+                    if drop_logged:
+                        if saw_state55:
+                            wait_return_elapsed = time.time() - drop_t0
+                            if d200 == 10 or wait_return_elapsed >= 2.5:
+                                write_m_bit(1210, 0)
+                                current_robot_pos = "PICK_WAIT"
+                                if d200 != 10:
+                                    print("\n[CẢNH BÁO] Quá 2.5s chưa thấy D200=10 sau STATE 55, giải phóng chu kỳ an toàn.")
+                                    write_d_words(200, [10])
+                                robot_busy = False
+                                robot_target_item = None
+                                drop_logged = False
+                                state40_t0 = None
+                                saw_state55 = False
+                                idle_timer_start = time.time()
+                                print(f">>> [ROBOT SẴN SÀNG TẠI ĐIỂM GẮP (PICK_WAIT)] Đã về chờ tại X={pick_x_mm:.2f}mm, Y={NOMINAL_Y_MM:.2f}mm (trong {wait_return_elapsed:.2f}s)!")
+                        elif (time.time() - drop_t0 >= 0.20):
+                            box_sorted = robot_target_item["target_box"]
+                            current_robot_pos = f"BOX{box_sorted}"
 
-                        # Đảm bảo van hút Y0 chắc chắn ngắt
-                        write_m_bit(1210, 0)
+                            # Đảm bảo van hút Y0 chắc chắn ngắt
+                            write_m_bit(1210, 0)
 
-                        if d200 != 10:
-                            write_d_words(200, [10])
+                            if d200 != 10:
+                                write_d_words(200, [10])
 
-                        robot_busy = False
-                        robot_target_item = None
-                        drop_logged = False
-                        state40_t0 = None
-                        idle_timer_start = time.time()
-                        print(f">>> [ROBOT SẴN SÀNG TẠI {current_robot_pos}] Đang đứng chờ tại BOX {box_sorted}!")
+                            robot_busy = False
+                            robot_target_item = None
+                            drop_logged = False
+                            state40_t0 = None
+                            saw_state55 = False
+                            idle_timer_start = time.time()
+                            print(f">>> [ROBOT SẴN SÀNG TẠI {current_robot_pos}] Đang đứng chờ tại BOX {box_sorted}!")
 
                 if time.time() - last_heartbeat_print > 3.0:
                     q_len = len(blister_queue) + len(passthrough_queue)

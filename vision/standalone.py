@@ -492,7 +492,7 @@ def main(*, auto_start_live=False, auto_start_replay=False, stop_request_path=No
     try:
         with single_owner(RUNTIME / "owner.lock"):
             from vision.canonical_runtime import CanonicalRuntime
-            runtime = CanonicalRuntime()
+            runtime = CanonicalRuntime(routine_publish_interval_seconds=0.05)
             root = tk.Tk()
             app = VisionApp(root, session=VisionSession(snapshot_sink=runtime, replay_loop=auto_start_replay))
 
@@ -561,7 +561,7 @@ def run_headless_replay(*, stop_request_path=None, loop=True):
         with single_owner(RUNTIME / "owner.lock"):
             milestone("camera/canonical owner lock acquired")
             from vision.canonical_runtime import CanonicalRuntime
-            runtime = CanonicalRuntime()
+            runtime = CanonicalRuntime(routine_publish_interval_seconds=0.05)
             milestone("canonical runtime created; snapshot sink attached")
             session = VisionSession(snapshot_sink=runtime, replay_loop=loop)
             config = SessionConfig(source="REPLAY REAL", output_root=str(RUNTIME / "sessions"),
@@ -631,7 +631,7 @@ def run_headless_basler_live(*, stop_request_path=None):
         with single_owner(RUNTIME / "owner.lock"):
             milestone("camera/canonical owner lock acquired")
             from vision.canonical_runtime import CanonicalRuntime
-            runtime = CanonicalRuntime()
+            runtime = CanonicalRuntime(routine_publish_interval_seconds=0.05)
             milestone("canonical runtime created; PLC read worker started")
             session = VisionSession(snapshot_sink=runtime)
             config = SessionConfig(source="BASLER LIVE", output_root=str(RUNTIME / "sessions"),

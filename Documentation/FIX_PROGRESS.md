@@ -1,3 +1,118 @@
+## 2026-11-26 — Đảo Chiều Bù Y (`Y_SIGN = -1.0`), Lưu Bảng `2000/3000`, Đồng Bộ `Axis #2 = 300 ms` & Sửa Lỗi Nhảy `500 ms`
+
+- **Đã thực hiện:**
+  - Cập nhật [run_flypick_auto_daemon.py](file:///D:/Blister_AI_System/scripts/run_flypick_auto_daemon.py): `Y_SIGN = -1.0`, `Y_AXIS_ACCEL_DECEL_S = 0.300` (khớp GX Works2 `Axis #2 = 300 ms`), `SCALE_V_TO_X_MM = 0.1022`, `MAX_V_OVERSHOOT_COMP_MM = 35.0`, bù thêm phần trễ suy luận vượt `115 ms`, lưu riêng bảng tốc độ `2000 (1.148 / 0.545)` & `3000 (1.078 / 0.505)` trong [flypick_calibration.json](file:///D:/Blister_AI_System/.runtime/canonical_runtime/flypick_calibration.json), và bỏ thông báo `Gợi ý PICK_WAIT ≈ X.XXXs` sai lệch.
+  - Cập nhật [standalone.py](file:///D:/Blister_AI_System/vision/standalone.py): đặt `routine_publish_interval_seconds=0.05` cho `CanonicalRuntime` để hết tình trạng nhảy cóc `~565 ms` khi đọc `active_status.json`.
+- **Kiểm chứng:** `py_compile`, `DAEMON_BEHAVIOR_SANITY_OK`, `75/75` Vision tests (`yolo_basler_env`), `107/109` `venv` tests (`1` skip OpenCV, `1` khóa `plc_readonly/owner.lock` do phiên Vision live của người dùng đang chạy).
+- **Chưa kiểm chứng trong phiên:** Chạy thực tế trên băng tải/PLC sau khi restart `Vision Standalone` và `Auto Daemon`.
+
+## 2026-11-25 — Dọn Dẹp 15.23 GB Dữ Liệu Thừa/Backup Cũ & Tạo Tài Liệu Chuyển Giao Dataset / ĐATN
+
+- **Đã thực hiện:**
+  - Dọn dẹp `.runtime/` lịch sử không dùng (`15.228 GB` giải phóng; dung lượng `D:\Blister_AI_System` giảm từ `22.479 GB` còn `7.253 GB`), xóa các file rollback backup cũ (`.runtime/backups/`, `.runtime/backup_before_revd_bootstrap/`, `.runtime/result_mailbox_before_ack_lease_fix.py`, `D:\PLC\Final_AUTO_Integration\Pr_11_11MAIN_BACKUP_2000OK.gxw`) trong khi vẫn giữ nguyên 100% file vận hành, calibration, `MAIN2026_SNAPPICK_WAITPICK.csv`, `Pr_11_11MAIN.gxw`, `yolo_basler_env/`, `venv/`, `dataset_tools/`, `models/best.pt`.
+  - Tạo [DATASET_REBUILD_REQUIREMENTS.md](file:///D:/Blister_AI_System/Documentation/DATASET_REBUILD_REQUIREMENTS.md) cho luồng làm lại Dataset/YOLO26.
+  - Tạo [BLISTER_AI_SYSTEM_CURRENT_STATUS_20261125.md](file:///D:/Blister_AI_System/Documentation/DATN/BLISTER_AI_SYSTEM_CURRENT_STATUS_20261125.md) cập nhật trạng thái thực tế hệ thống cho báo cáo ĐATN.
+- **Kiểm chứng:** `97/97` tests trên `venv` + `125/125` tests trên `yolo_basler_env` + `py_compile` + kiểm tra toàn vẹn file & logic hiệu chuẩn daemon (`RUNTIME_INTEGRITY_AND_DAEMON_MATH_OK`) đều PASS 100% sau khi dọn dẹp.
+- **Chưa kiểm chứng trong phiên:** Chạy test trực tiếp trên camera Basler & PLC thật sau dọn dẹp; tinh chỉnh tốc độ `3000–5000 mm/min` (tạm hoãn theo yêu cầu người dùng).
+
+## 2026-11-23 (Đợt 8) — Đồng Bộ Gia Tốc Bù Ngang Trục Y Sang `50 ms` (`0:50`) & Khớp Chuẩn `waitpick_lead_s = 0.245s`
+
+- **Đã thực hiện:**
+  1. **Đồng bộ thông số `Acc/Dec = 50 ms` của trục Y (`scripts/run_flypick_auto_daemon.py`):**
+     - Theo xác nhận thực tế từ người dùng (đã giảm `Acc/Dec` trục Y trên GX Works2 về `50 ms`), cập nhật `Y_AXIS_ACCEL_DECEL_S = 0.050` (`Y_AXIS_ACCEL_MM_S2 = 6666.67 mm/s²`, ngưỡng tam giác `16.67 mm`) và `PICK_WAIT_DEFAULT_LEAD_S = 0.250s`.
+     - Giải thích vì sao gợi ý cũ `0.190s` xuất hiện: công thức `300 ms` cũ cộng dư `Bù Y = 0.094s` thay vì `0.039s` ở mức lệch `2.5 mm`.
+  2. **Khớp lại `waitpick_lead_s = 0.245s` trong `.runtime/canonical_runtime/flypick_calibration.json`:**
+     - Người dùng trước đó vừa bấm `Q` xuống `0.19` theo gợi ý của công thức `300 ms`; đã điều chỉnh lại đúng mốc vật lý `0.245s` (`0.245 + 0.039 = 0.284s`) để khớp `Bù Y = 50 ms` mới, giữ nguyên `distance_offset_mm = -6.0` và `home_lead_s = 0.958`.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - `verify_waitpick.py`: PASS (`VERIFY_50MS_Y_OK`, `wp_25 = (0.284, 0.245, 0.039)`, `wp_20 = (0.355, 0.245, 0.11)`).
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa chạy kiểm chứng thực tế trên băng tải sau khi khởi động lại `Auto Daemon` bản mới (`50 ms` + `[Z]/[C]`).
+- **Bước tiếp theo:**
+  - Người dùng bấm **`Auto Daemon (Tủ điện/HMI)`** trên Launcher để khởi động lại Daemon nạp code mới nhất, chạy kiểm tra lại `HOME` (`[Z]/[C]`) và `PICK_WAIT` (`[Q]/[E]`) ở `2000 mm/min`, rồi thử nâng lên `3000 mm/min`.
+
+## 2026-11-23 (Đợt 7) — Tách Riêng Thời Gian Bắt Từ `HOME` (`home_lead_s` + Phím `[Z]`/`[C]`) Độc Lập Với `PICK_WAIT` (`[Q]`/`[E]`) & Cự Ly Cơ Khí (`[W]`/`[S]`)
+
+- **Đã thực hiện:**
+  1. **Tách riêng Lead Time của Vỉ #1 từ `HOME` (`scripts/run_flypick_auto_daemon.py` & `.runtime/canonical_runtime/flypick_calibration.json`):**
+     - Bổ sung trường **`home_lead_s`** vào `flypick_calibration.json` (giữ nguyên giá trị người dùng đang chạy: `distance_offset_mm = -6.0`, `waitpick_lead_s = 0.3`, `y_bias_mm = 0.0`, thêm `"home_lead_s": 0.958`).
+     - Bổ sung phím nóng **`[Z]` (`-0.010s`, phóng trễ hơn)** và **`[C]` (`+0.010s`, phóng sớm hơn)** chỉnh riêng `home_lead_s`, **hoàn toàn độc lập** với `[Q]/[E]` (`waitpick_lead_s`) và `[W]/[S]` (cự ly cơ khí `374.0 + offset`).
+     - Trong `compute_pick_lead_time()` và lúc tiếp đất `D200 in (30, 35, 40)`: khi xuất phát từ `HOME`, hiển thị rõ `Lead Time HOME` và **`Gợi ý HOME ≈ X.XXXs`** dựa theo `Delta` thực tế; khi xuất phát từ `PICK_WAIT`, hiển thị riêng **`Gợi ý PICK_WAIT ≈ X.XXXs`**.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - `verify_waitpick.py`: PASS (`VERIFY_HOME_INDEPENDENT_OK`, kiểm tra độc lập `HOME` và `PICK_WAIT`, giữ nguyên `-6.0 mm` và `0.3s`).
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa test lại bản Python có phím `[Z]/[C]` trên băng tải thật. Ngoài ra, trong `flypick_live.json` (18:50:24) ghi nhận `Bù Y = 0.094s` đang tính theo giả định `Acc/Dec` trục Y = `300 ms`; cần người dùng xác nhận xem `Positioning_Axis_#2_Data` có đang là `50 ms` giống trục Z không.
+- **Bước tiếp theo:**
+  - Người dùng bấm lại **`Auto Daemon (Tủ điện/HMI)`** trên Launcher, giữ nguyên `[W]/[S]` ở `-6.0 mm` (`368.0 mm`), sau đó dùng `[Z]/[C]` căn riêng Vỉ #1 từ `HOME` và `[Q]/[E]` căn riêng các vỉ liên tiếp từ `PICK_WAIT`; đồng thời xác nhận `Acc/Dec` của Axis #2 (`Y`) trên GX Works2.
+
+## 2026-11-23 (Đợt 6) — Sửa Lỗi `SM403` Ghi Đè `Data No. 2` (`U8\G14016` = `0.0 mm`), Giữ Trục Z Chờ Ở `Data 2` (`14.0 mm`) & Mở Sàn `waitpick_lead_s = 0.10s`
+
+- **Đã thực hiện:**
+  1. **Tìm và sửa triệt để lỗi khiến trục Z ngoài máy thật luôn bị kéo về `0.0 mm` thay vì dừng ở `Data 2 = 14.0 mm` (`MAIN2026_SNAPPICK_WAITPICK.csv`, `559` dòng):**
+     - **Nguyên nhân:** Khối `"Data No2"` (`Step 59–74` từ file PLC gốc) dùng `LD SM403` ghi liên tục `D34 -> U8\G2016`, `D36 -> U8\G8016`, `D38 -> U8\G14016` mỗi scan; do `D38 = 0` nên `U8\G14016` (`Data No. 2` của Axis #3 `Z_UP`) luôn bị ghi đè thành `0.0 um` khi chạy.
+     - **Đã sửa:** Bỏ khối `LD SM403` ở `Step 59–74` và chuyển `DMOV D34 -> U8\G2016`, `DMOV D36 -> U8\G8016`, `DMOV D38 -> U8\G14016` (kèm `MOV K2 D82/D84`) về đúng các nút chạy tay `M11 / M12 / M13`. Nhờ đó trong lúc Auto, `Data No. 2` giữ đúng tọa độ `Positioning_Axis_#3_Data` (`14.0 mm` hoặc mức khác do người dùng đặt), trục Z đứng chờ ở `Data 2` sau khi thả Box và chỉ về `0.0 mm` khi `Go Home` (`10s`).
+  2. **Mở giới hạn dưới `waitpick_lead_s` trong `scripts/run_flypick_auto_daemon.py`:**
+     - Hạ sàn dưới `waitpick_lead_s` từ `0.25s` xuống `0.10s` (`load_calibration`, phím `[Q]/[E]`, `_sync_lead_times_for_speed`, gợi ý `PICK_WAIT`) để phù hợp khi Z hạ ngắn hơn (`14.0 -> 34.0 mm` mất `~0.25s`, hoặc đặt `Data 2` gần vỉ hơn).
+     - Giữ nguyên thông số đã căn của người dùng trong `.runtime/canonical_runtime/flypick_calibration.json` (`distance_offset_mm = -5.5`, `waitpick_lead_s = 0.35`).
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - `verify_waitpick.py`: PASS (`VERIFY_DATA2_OK`, `lines = 559`, bỏ `Data No2` khỏi `SM403`, giữ `M125`, `AUTO START K10`, `STATE 50 -> K55`).
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa nạp lại `MAIN2026_SNAPPICK_WAITPICK.csv` + `0080:QD75MH4` lên PLC Q04UDEH và chưa căn lại `waitpick_lead_s` trên băng tải thật ở `2000`/`3000 mm/min`.
+- **Bước tiếp theo:**
+  - Người dùng import `MAIN2026_SNAPPICK_WAITPICK.csv` mới vào `MAIN`, Compile (`F4`), và khi `Write to PLC` nhớ tick thêm `0080:QD75MH4` (hoặc tắt mở lại nguồn PLC 1 lần) để xóa số `0` cũ trong RAM `U8\G14016` và nạp lại `14000.0 um` (`14.0 mm`); sau đó restart `Auto Daemon` và chỉnh `[Q]`/`[E]` (dự kiến quanh `0.24–0.28s`) cho hành trình `14 -> 34 mm`.
+
+## 2026-11-23 (Đợt 5) — Khắc Phục Lỗi Treo `D200 = 40` Ở `STATE 40` (`SET M125`), Giữ Robot Ở `HOME` Khi Bấm `ON` & Phục Hồi Watchdog Nhanh (`1.15s`)
+
+- **Đã thực hiện:**
+  1. **Tìm ra chính xác 2 nguyên nhân gốc từ log thực tế `sessions/run-20261123T093146342390Z` và `run-20261123T090506763062Z`:**
+     - **Nguyên nhân 1 (`OUT T1 K2` ở `STATE 40` không đếm được $\rightarrow$ treo `D200 = 40`):** Trong `MAIN2026_SNAPPICK.csv` và `MAIN2026_SNAPPICK_WAITPICK.csv` cũ, timer `OUT T1 K2` (200 ms) đặt trực tiếp dưới tiếp điểm `M100 OR M104 OR M108`; thực tế `D200` không bao giờ tự chuyển sang `50`/`55` trong suốt cả 2 phiên chạy (`Observed D200: [0, 10, 20, 25, 30, 35, 40]`), toàn bộ đều do Watchdog Python cắt về `10`. Vì vậy khi thử `WAITPICK`, PLC không sang được `STATE 50 -> 55` để quay về Điểm Gắp.
+     - **Nguyên nhân 2 (Watchdog `1.80s + 1.80s = 3.60s` ở Đợt 4 + ép `D200 = 55` lúc bấm `ON`):** Watchdog nâng lên `1.80s` khiến mỗi lần vỉ dừng ở `D200 = 40` bị kẹt đủ `~3.6s` (gây dồn hàng `missed = 3`, trễ `Delta = +10.82 mm` trong `flypick_live.json` lúc `16:33`), đồng thời việc đặt `MOV K55 D200` trong `AUTO START` làm Robot tự chạy ra Điểm Gắp ngay lúc bấm `ON` trái quy trình mong muốn.
+  2. **Sửa `D:\PLC\Final_AUTO_Integration\MAIN2026_SNAPPICK_WAITPICK.csv` (`557` dòng):**
+     - Khôi phục `AUTO START` về `MOV K10 D200` (bấm `ON` Robot vẫn đứng tại `HOME`).
+     - Thêm `RST M100/M104/M108/M125` ở `STATE 35` trước khi vào `D200 = 40`.
+     - Trong `STATE 40`, dùng **`SET M125`** chốt tín hiệu `M100 OR M104 OR M108`, cấp cho `LD= D200 K40 AND M125 -> OUT T1 K2` (và `RST M125` khi xong `T1`) để PLC chắc chắn tự chuyển `STATE 40 -> 50 -> 55` (quay về Điểm Gắp `X=130.0, Y=78.4456` liền sau khi thả Box).
+  3. **Sửa `scripts/run_flypick_auto_daemon.py`:**
+     - Khôi phục `SỰ KIỆN 1`: `d200 == 10` và `current_robot_pos = "HOME"` khi bấm `ON`.
+     - Khôi phục **Auto-Home sau `10s`**: áp dụng lại cho cả `PICK_WAIT` lẫn `BOX1/2/3` (hễ `10s` không có vỉ mới ở `D200 == 10` thì về lại `HOME`).
+     - Trả Watchdog `STATE 40` về **`1.15s`** + **`0.20s`** (tổng `1.35s` nếu dùng bản PLC cũ không có `M125`), xóa hoàn toàn độ trễ `3.60s`.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - `verify_waitpick.py`: PASS (`VERIFY_FIX_OK lines= 557`, `AUTO START` ở `K10`, `STATE 40` có `SET M125`, `STATE 50 -> K55`, `distance_offset_mm = 2.0`).
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa test thực tế trên PLC/băng tải thật sau khi sửa `SET M125` và Watchdog `1.15s`.
+- **Bước tiếp theo:**
+  - Nếu người dùng muốn ưu tiên ổn định tức thì ở `2000 mm/min`: mở lại `Pr_11_11MAIN_BACKUP_2000OK.gxw` (hoặc `MAIN2026_SNAPPICK.csv`) nạp PLC và restart `Auto Daemon`. Nếu tiếp tục thử chu trình `WAITPICK`: import lại `MAIN2026_SNAPPICK_WAITPICK.csv` bản `557` dòng mới vào GX Works2, nạp PLC rồi test 1–2 vỉ ở `2000 mm/min`.
+
+## 2026-11-23 (Đợt 4) — Triển Khai Chu Trình Mới `WAITPICK` (Thả Xong Tự Về Điểm Gắp Chờ Cho 3000–3500 mm/min) & Sao Lưu An Toàn Bản `2000 mm/min`
+
+- **Đã thực hiện:**
+  1. **Tạo tầng sao lưu lùi an toàn tuyệt đối về bản `2000 mm/min` đang chạy tốt:**
+     - Sao lưu nguyên vẹn `Pr_11_11MAIN.gxw` $\rightarrow$ `D:\PLC\Final_AUTO_Integration\Pr_11_11MAIN_BACKUP_2000OK.gxw` và giữ nguyên 100% `MAIN2026_SNAPPICK.csv`.
+     - Sao lưu `scripts/run_flypick_auto_daemon.py` $\rightarrow$ `.runtime/backups/run_flypick_auto_daemon.py.bak_20261123_2000ok`.
+     - Giữ nguyên `distance_offset_mm = 2.0` (`374.0 + 2.0 = 376.0 mm`) và bảng `HOME/BOX1/BOX2/BOX3` trong `.runtime/canonical_runtime/flypick_calibration.json`.
+  2. **Xuất file PLC Ladder mới `D:\PLC\Final_AUTO_Integration\MAIN2026_SNAPPICK_WAITPICK.csv` (545 dòng, UTF-16LE BOM chuẩn GX Works2):**
+     - `SM402` & `STOP (X53/M502)`: bổ sung `RST M96`, `RST M116` tránh sót cờ hoàn thành khi dừng/bật máy.
+     - `AUTO START (M500/X50)`: nạp tâm Point 5 chuẩn (`K1300000 -> U8\G2046`, `K784456 -> U8\G8046`), `RST M116`, `MOV K55 D200` để vừa bấm ON là Robot tiến ra đứng chờ sẵn trên cao (`Z=3.5mm` / `0.0mm`) tại Điểm Gắp.
+     - `STATE 50 (ANI M31)` $\rightarrow$ `STATE 55 (RETURN TO PICK WAIT)`: sau khi thả xong ở Box (`D200=50`), nạp lại tâm chuẩn Point 5 (`X=130.0mm, Y=78.4456mm`), chạy `ZP.PSTRT1 U8 D116 M116` (`D116=K5, D118=K5`) đưa Robot về Điểm Gắp, xong `M116` mới `MOV K10 D200` (`READY`).
+  3. **Nâng cấp `scripts/run_flypick_auto_daemon.py` hỗ trợ tự động cả 2 chu trình trên cùng 1 file code:**
+     - Tự động phân biệt: thấy PLC qua `D200 = 55` thì chạy chu trình `PICK_WAIT` (đợi `D200` tự về `10` mới phóng vỉ mới, tắt tự về `HOME` sau 10s giữa ca); nếu PLC là `MAIN2026_SNAPPICK.csv` cũ (không qua `D200 = 55`) thì giữ y hệt hành vi đứng chờ ở `BOX1/2/3`.
+     - Thêm `compute_pick_lead_time()` với `PICK_WAIT_DEFAULT_LEAD_S = 0.420s` (lưu riêng trong `flypick_calibration.json["waitpick_lead_s"]`) và tự động cộng bù động học thời gian chạy ngang trục Y theo `|target_y_mm - 78.4456|` (`Y_AXIS_ACCEL_MM_S2 = 1111.11 mm/s²` cho `20000 mm/min`, `Acc/Dec 300 ms`).
+     - Thêm phím `[Q]` (`-0.010s`) / `[E]` (`+0.010s`) chỉnh nóng `waitpick_lead_s` mà không đụng `distance_offset_mm`, và mở rộng Watchdog `STATE 40` lên `1.80s` (tránh cắt ngang khi Box xa > `0.95s`).
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py RUN_BLISTER_SYSTEM.py`: PASS 100%.
+  - Kiểm tra logic `verify_waitpick.py` (`NOMINAL_DISTANCE_MM == 374.0`, `distance_offset_mm == 2.0`, `AUTO_ADAPTIVE_ENABLED is False`, `BOX1 == 0.938s`, `PICK_WAIT` tại tâm `= 0.420s`, lệch `6 mm` `= 0.567s`, CSV 545 dòng chuẩn 7 cột): `ALL_SANITY_OK`.
+  - 47/47 unit tests (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Người dùng chưa import `MAIN2026_SNAPPICK_WAITPICK.csv` vào GX Works2 / nạp PLC thật và chưa test thực tế ở `2000`, `3000`, `3500 mm/min`. `waitpick_lead_s = 0.420s` là ước tính lý thuyết từ thông số `Z=6000 mm/min, Acc/Dec 300ms`, cần căn thực tế vài phần trăm giây bằng phím `[Q]`/`[E]` trong lần chạy thử đầu.
+- **Bước tiếp theo:**
+  - Người dùng save riêng dự án GX Works2 (đã có sẵn bản dự phòng `Pr_11_11MAIN_BACKUP_2000OK.gxw`), import `MAIN2026_SNAPPICK_WAITPICK.csv` vào `MAIN`, nhấn `F4` Compile và Write to PLC, sau đó mở lại `Auto Daemon` chạy thử ở `2000 mm/min` trước khi nâng dần lên `3000` và `3500 mm/min`.
+
 ## 2026-11-23 (Đợt 3) — Khóa Cố Định Điểm Chuẩn `374.0 mm` & Tắt Tự Chỉnh Lead Time AI Theo Phiên Chạy Thành Công 5/5
 
 - **Đã thực hiện:**
