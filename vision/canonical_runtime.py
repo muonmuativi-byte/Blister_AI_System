@@ -567,6 +567,7 @@ class CanonicalRuntime:
         p['camera'] = dict(status='STREAMING', source=p['source'],
             last_frame_at_utc=snapshot.get('processing_timestamp_utc'),
             fps=snapshot.get('capture_fps'), inference_ms=snapshot.get('inference_ms'),
+            host_acquisition_age_ms=snapshot.get('host_acquisition_age_ms'),
             frame_id=snapshot['frame_id'], object_count=len(current),
             processed_frames=p['frames'],
             model=dict(profile=snapshot.get('model_info', {}).get('profile'),
@@ -578,13 +579,15 @@ class CanonicalRuntime:
             provenance=dict(vision_session_id=snapshot['vision_session_id'],
                 tracking_generation=snapshot['tracking_generation'],
                 camera_clock_id=snapshot['clock_id'],
-                raw_camera_ticks=snapshot['acquisition']['raw_camera_ticks']))
+                raw_camera_ticks=snapshot['acquisition']['raw_camera_ticks'],
+                capture_wall_ns=snapshot['acquisition'].get('capture_wall_ns')))
         if prior_preview:
             p['camera']['preview'] = prior_preview
+        # Publish active_status BEFORE supervisory JPEG compression so Fly-Pick never stalls behind 33..733ms JPEG IO.
+        self._publish_routine('RUNNING', publication_reason='PER_FRAME_ROUTINE')
         with self._stage('PREVIEW_JPEG', frame_id=snapshot['frame_id'],
                          vision_session_id=snapshot['vision_session_id']):
             self._publish_preview(p, snapshot, preview_frame, current)
-        self._publish_routine('RUNNING', publication_reason='PER_FRAME_ROUTINE')
 
     def _publish_preview(self, pipeline, snapshot, frame, current):
         """Encode at most 2 FPS on the canonical worker, never on inference."""

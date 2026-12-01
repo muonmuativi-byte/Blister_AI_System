@@ -123,6 +123,7 @@ def live_frames(config, manifest, stop, session_id, *, sdk=None, camera_factory=
             return
         camera.StartGrabbing(sdk.GrabStrategy_LatestImageOnly)
         first, previous, previous_block, index = None, None, None, 0
+        consecutive_incomplete, consecutive_convert_err = 0, 0
         while not stop.is_set():
             try:
                 grab = camera.RetrieveResult(500, sdk.TimeoutHandling_ThrowException)
@@ -133,15 +134,25 @@ def live_frames(config, manifest, stop, session_id, *, sdk=None, camera_factory=
                     break
                 raise RuntimeError("Basler frame timeout (500 ms); check camera/network/trigger before Start again") from exc
             arrival = (host_clock_ns or time.monotonic_ns)()  # Arrival, NOT exposure/UTC.
+            capture_wall_ns = time.time_ns()
             try:
                 if not grab.GrabSucceeded():
-                    raise RuntimeError(str(grab.ErrorDescription))
+                    err_desc = str(grab.ErrorDescription)
+                    consecutive_incomplete += 1
+                    # Bo qua khung hinh UDP bi rot goi don le do mang/CPU, chi dung han neu loi lien tiep > 5 lan.
+                    if consecutive_incomplete <= 5 and not stop.is_set():
+                        continue
+                    raise RuntimeError(err_desc)
+                consecutive_incomplete = 0
                 ticks, block = int(grab.GetTimeStamp()), int(grab.GetBlockID())
                 if ticks <= 0 or (previous is not None and ticks <= previous):
                     raise ValueError("Camera timestamp missing/reset/nonmonotonic")
                 block = block if 0 < block < 2**64-1 else None
                 if block is not None and previous_block is not None and block <= previous_block:
-                    raise ValueError("BlockID reset/rollover; stop and inspect")
+                    # GigE Vision 1.x BlockID la so 16-bit (1..65535 -> quay vong ve 1 sau ~34 phut o 31.8 FPS).
+                    is_uint16_rollover = (previous_block >= 65000 and block <= 500)
+                    if not is_uint16_rollover:
+                        raise ValueError("BlockID reset/rollover; stop and inspect")
                 frame = grab.Array.copy()
                 if frame.shape != (960, 1280) or frame.dtype != c.np.uint8:
                     raise ValueError("Require original Mono8 1280x960")
@@ -149,19 +160,31 @@ def live_frames(config, manifest, stop, session_id, *, sdk=None, camera_factory=
                 grab.Release()
             if stop.is_set():
                 break
+            try:
+                bgr_frame = c.cv2.cvtColor(c.np.ascontiguousarray(frame), c.cv2.COLOR_GRAY2BGR)
+                consecutive_convert_err = 0
+            except SystemError:
+                consecutive_convert_err += 1
+                if consecutive_convert_err <= 3 and not stop.is_set():
+                    continue
+                raise
             first = ticks if first is None else first
-            delta_blocks = block-previous_block if block is not None and previous_block is not None else None
+            if block is not None and previous_block is not None:
+                delta_blocks = (65535 - previous_block) + block if block <= previous_block else (block - previous_block)
+            else:
+                delta_blocks = None
             fps = delta_blocks*hz/(ticks-previous) if delta_blocks is not None else None
             item = dict(frame_id=str(index), timestamp_s=(ticks-first)/hz, raw_camera_ticks=ticks,
                         tick_frequency_hz=hz,
                         camera_block_id=block, host_acquisition_monotonic_ns=arrival,
+                        capture_wall_ns=capture_wall_ns,
                         host_clock_id=f"host-monotonic/{session_id}" if host_clock_ns is None else None,
                         host_clock_name="monotonic" if host_clock_ns is None else "CALLER_SUPPLIED",
                         host_clock_resolution_ns=time.get_clock_info("monotonic").resolution*1e9 if host_clock_ns is None else None,
                         clock_id=f"Basler-{config.serial}-{session_id}", capture_fps=fps,
                         skipped_blocks=delta_blocks-1 if delta_blocks is not None else None)
             previous, previous_block, index = ticks, block, index+1
-            yield item, c.cv2.cvtColor(frame, c.cv2.COLOR_GRAY2BGR)
+            yield item, bgr_frame
     finally:
         try:
             if camera.IsGrabbing():

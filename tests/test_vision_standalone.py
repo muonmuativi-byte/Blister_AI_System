@@ -500,6 +500,63 @@ class StandaloneTests(unittest.TestCase):
                 '--headless', '--basler-live', '--camera-released-confirmed']), 12)
             headless.assert_called_once_with(stop_request_path=None)
 
+    def test_live_gige_uint16_block_id_rollover_allowed_while_midrange_drop_fails(self):
+        self.camera.RetrieveResult.side_effect = [
+            self.grab(1000000, 65531),
+            self.grab(1033000, 1),
+            self.grab(1066000, 2),
+        ]
+        stream = self.live()
+        first, _ = next(stream)
+        self.assertGreater(first['capture_wall_ns'], 0)
+        wrapped, _ = next(stream)
+        self.assertEqual(wrapped['skipped_blocks'], 4)
+        self.assertGreaterEqual(wrapped['capture_wall_ns'], first['capture_wall_ns'])
+        after_wrap, _ = next(stream)
+        self.assertEqual(after_wrap['skipped_blocks'], 0)
+        stream.close()
+
+        self.camera.reset_mock()
+        bad_drop = self.grab(1033000, 50)
+        self.camera.RetrieveResult.side_effect = [self.grab(1000000, 100), bad_drop]
+        stream = self.live()
+        next(stream)
+        with self.assertRaises(ValueError):
+            next(stream)
+        bad_drop.Release.assert_called_once()
+        self.camera.Close.assert_called_once()
+
+    def test_live_transient_incomplete_grabs_recover_up_to_limit(self):
+        bad1, bad2 = self.grab(1020000, 2), self.grab(1040000, 3)
+        bad1.GrabSucceeded.return_value = False
+        bad2.GrabSucceeded.return_value = False
+        self.camera.RetrieveResult.side_effect = [
+            self.grab(1000000, 1),
+            bad1,
+            bad2,
+            self.grab(1100000, 4),
+        ]
+        stream = self.live()
+        first, _ = next(stream)
+        recovered, _ = next(stream)
+        self.assertGreater(recovered['timestamp_s'], first['timestamp_s'])
+        bad1.Release.assert_called_once()
+        bad2.Release.assert_called_once()
+        self.camera.Close.assert_not_called()
+        stream.close()
+
+        self.camera.reset_mock()
+        too_many_bad = []
+        for idx in range(6):
+            bad = self.grab(1100000 + idx * 10000, 10 + idx)
+            bad.GrabSucceeded.return_value = False
+            too_many_bad.append(bad)
+        self.camera.RetrieveResult.side_effect = too_many_bad
+        stream = self.live()
+        with self.assertRaises(RuntimeError):
+            next(stream)
+        self.camera.Close.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

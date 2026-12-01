@@ -1,3 +1,208 @@
+## 2026-11-30 (Đợt 3) — Khắc Phục Camera Tự Dừng (~34 Phút GigE Rollover), Nạp Tự Động 5 Tổ Hợp Tốc Độ (`D58 x D320`) & Bù Trễ Wall-Clock Thực Tế
+
+- **Đã thực hiện:**
+  1. **Tìm nguyên nhân gốc từ log phiên chạy thật `2026-11-30` & sửa triệt để trong [vision/standalone_session.py](file:///D:/Blister_AI_System/vision/standalone_session.py) (`live_frames` dòng 126–187):**
+     - **Nguyên nhân chính (~34.36 phút tự dừng ở cả `09:46` & `10:21`):** Basler GigE Vision 1.x `BlockID` là `uint16` (`1..65535 -> quay vòng về 1` mỗi ~2061.5s ở ~31.8 FPS); code cũ báo `ValueError: BlockID reset/rollover`. Đã cho phép quay vòng hợp lệ khi `previous_block >= 65000 and block <= 500` (vẫn chặn lỗi sụt BlockID bất thường giữa dải và non-monotonic ticks) và tính đúng `delta_blocks = (65535 - previous_block) + block`.
+     - **Nguyên nhân phụ:** Bổ sung ngưỡng chịu lỗi gói UDP rớt đơn lẻ (`not grab.GrabSucceeded()`, `consecutive_incomplete <= 5`) và lỗi thoáng qua `SystemError` khi `cv2.cvtColor(np.ascontiguousarray(frame), ...)` (`consecutive_convert_err <= 3`); ghi thêm `capture_wall_ns = time.time_ns()` mỗi frame.
+  2. **Giảm trễ & bỏ nghẽn nén JPEG trong [vision/canonical_runtime.py](file:///D:/Blister_AI_System/vision/canonical_runtime.py) (`_on_snapshot` dòng 567–590):**
+     - Xuất `host_acquisition_age_ms` và `provenance.capture_wall_ns`; đưa `_publish_routine('RUNNING', ...)` lên **trước** `_publish_preview(...)` để `active_status.json` không còn bị treo sau `PREVIEW_JPEG` (`p95 = 33.06 ms`, `max = 733.40 ms`).
+  3. **Tự động nạp 5 tổ hợp `(Băng tải D58 x Robot XYZ D320)` & bù trễ Wall-Clock trong [scripts/run_flypick_auto_daemon.py](file:///D:/Blister_AI_System/scripts/run_flypick_auto_daemon.py) & [flypick_calibration.json](file:///D:/Blister_AI_System/.runtime/canonical_runtime/flypick_calibration.json):**
+     - Lưu đủ 5 tổ hợp đã kiểm chứng thực tế vào `learned_lead_times_by_combo`: `1000_R10000` (`1.600 / 0.595`), `2000_R10000` (`1.428 / 0.385`), `1000_R20000` (`1.140 / 0.555`), `2000_R20000` (`1.088 / 0.375`), `3000_R20000` (`1.008 / 0.350`); đồng bộ `y_axis_accel_decel_s = 0.500 s` khớp QD75MH4; tự đọc `D320` (`10000`/`20000`) cùng `D58` ở Standby và Auto Running để đổi combo tức thì; bổ sung `compute_vision_lag_compensation_s()` bù theo tổng trễ thực (`enc_wall_ns - cap_wall_ns`, chuẩn `VISION_BASELINE_TOTAL_LAG_MS = 145.0 ms`) thay vì chỉ `inference_ms`.
+- **Kiểm chứng:**
+  - `yolo_basler_env` (offline mock camera/model): **50/50 PASS** (`test_vision_standalone.py`: 26/26 gồm test mới `BlockID` rollover `65531->1` & phục hồi `GrabSucceeded=False`; `test_vision_tracking.py`: 17/17; `test_vision_edge_recovery.py`: 7/7).
+  - `venv` (offline mock PLC/runtime, không đụng PostgreSQL): **99 PASS, 1 SKIPPED, 0 FAIL** qua 9 suite (`test_flypick_auto_daemon.py`: 3/3 cho đủ 5 tổ hợp & bù trễ `WALL`/`INF`/`NONE`; `test_canonical_runtime.py`: 12 chạy, 11 pass + 1 skip vì OpenCV thuộc `yolo_basler_env`; `test_auto_control.py`: 10/10; `test_python_system_launcher.py`: 13/13; `test_vision_contract.py`: 10/10; `test_vision_runtime.py`: 7/7; `test_vision_publisher.py`: 10/10; `test_vision_preview.py`: 19/19; `test_regressions.py`: 16/16).
+  - **Chưa kiểm chứng trên máy thật sau sửa:** Chưa chạy liên tục >35 phút qua mốc quay vòng `BlockID` với Basler thật, chưa chạy thực nghiệm lại `10/10` vỉ để đo độ phân tán sau khi gỡ nghẽn `PREVIEW_JPEG` & bật bù `WALL`. Giới hạn vật lý hiện tại (~7–8 FPS YOLO CPU, không có cảm biến quang chốt xung cứng tại Camera/Pick) vẫn để lại sai số chốt ~`1–3 mm` ở `2000–3000 mm/min`.
+- **Bước tiếp theo:** Kiểm tra tắt tiết kiệm điện card mạng GigE Windows/Basler, chạy lại 5 tổ hợp tốc độ (ưu tiên đo kỹ `2000` và `3000 mm/min` để xác định `VISION_BASELINE_TOTAL_LAG_MS`), giữ [best.pt](file:///D:/Blister_AI_System/models/best.pt) bản train mới sạch pocket (bản cũ đếm `11` pocket ở phiên `10:52:07Z`), và nếu cần gắp chuẩn tiệm cận `100%` thì lắp thêm cảm biến quang chốt `E0` hoặc tăng FPS inference lên GPU/TensorRT.
+
+## 2026-11-30 — Sửa `TEST 1 CYCLE` (`M30`) Trả Về Điểm Gắp & Thêm Đổi 2 Tốc Độ Robot `10000 / 20000 mm/min` Qua HMI (`MAIN2026_SNAPPICK_WAITPICK_2SPEED.csv`)
+
+- **Đã thực hiện (tạo file Ladder CSV mới hoàn toàn độc lập, giữ nguyên file gốc `MAIN2026_SNAPPICK_WAITPICK.csv` và không sửa Python/DB):**
+  1. **Sửa hoàn chỉnh chu trình `TEST 1 CYCLE` (`M30`) trong [MAIN2026_SNAPPICK_WAITPICK_2SPEED.csv](file:///D:/PLC/Final_AUTO_Integration/MAIN2026_SNAPPICK_WAITPICK_2SPEED.csv):**
+     - Sửa lỗi gõ thiếu 1 số 0 ở `M30`: `K130000 -> K1300000` (`130.0 mm` vào `D210`) và `K57900 -> K784456` (`78.4456 mm` vào `D212`), khóa chỉ kích khi `D200 = 0`, luôn reset `M30` và thêm `RST M31` vào `SM402` & `PULSE STOP BUTTON`.
+     - Tại `STATE 50`: bỏ rẽ nhánh dừng sớm ở `BOX 1` khi `M31 = 1`; cả Auto lẫn Test đều nạp lại `Point 5` `(130.0 mm, 78.4456 mm)` và chuyển sang `STATE 55` quay về Điểm Gắp.
+     - Tại `STATE 55`: sau khi `M116` hoàn tất về Điểm Gắp, Auto (`ANI M31`) về `D200 = 10`, còn Test 1 Chu Trình (`AND M31`) kết thúc về `D200 = 0` và `RST M31`.
+  2. **Thêm chuyển đổi 2 tốc độ Robot `10000 <-> 20000 mm/min` qua HMI GOT (`M33..M36`, `D320`):**
+     - Dùng các vùng nhớ rỗi đã quét kiểm tra chéo (`M33..M36`, `D320` chưa dùng ở bất kỳ CSV/Python/SCADA nào): `M34` chọn Chậm `10000.00 mm/min` (`SET M33`), `M35` chọn Nhanh `20000.00 mm/min` (`RST M33`), chỉ cho đổi khi `D200 = 0` hoặc `D200 = 10`; `M36 = NOT M33` làm đèn báo Nhanh `20000` (`M33 = ON` sáng đèn Chậm `10000`); hỗ trợ cả nút Alternate trực tiếp lên `M33` lẫn 2 nút riêng `M34/M35`; `D320` lưu số `10000` / `20000` để hiển thị lên HMI.
+     - Ghi `K1000000` (`10000.00 mm/min`) hoặc `K2000000` (`20000.00 mm/min`) vào `Data No.4..8` của `Axis #1` (`U8\G2034, G2044, G2054, G2064, G2074` — nội suy chung cho cả Trục X & Y `0Ah/15h`); riêng Trục Z (`Axis #3 Data No.2, 3`) giữ nguyên `6000.00 mm/min` vì `Speed limit value` của Trục Z trên `QD75MH4` tối đa `6000.00 mm/min`.
+- **Kiểm chứng:** Kiểm tra cấu trúc CSV chuẩn `UTF-16LE + BOM + TAB + CRLF` và duyệt toàn bộ `614` dòng / `371` lệnh IL (`0` lỗi arity/cú pháp), đối chiếu không xung đột vùng nhớ `M/D` với Python/SCADA/file cũ. **Chưa nạp test trực tiếp trên GX Works2 (`F4` Compile), GT Designer3 và PLC/robot thật**; khi chạy Auto ở `10000` vs `20000 mm/min` cần căn lại `[Z]/[C]` & `[Q]/[E]` tương ứng và đồng bộ `y_axis_speed_mm_min` nếu cần.
+- **Bước tiếp theo:** Người dùng sao lưu `.gxw`, import [MAIN2026_SNAPPICK_WAITPICK_2SPEED.csv](file:///D:/PLC/Final_AUTO_Integration/MAIN2026_SNAPPICK_WAITPICK_2SPEED.csv) vào `MAIN` trên GX Works2, Compile (`F4`), sửa màn hình GT Designer3 (`M33/M34/M35/M36`, `D320`), nạp xuống PLC/HMI và test `M30` + chuyển đổi `10000 <-> 20000`.
+
+## 2026-11-30 (Đợt 3) — Làm Lại Toàn Bộ `03_X_AXIS` (Con Trượt Chữ U + Máng Dài Vuông Góc), Dựng Xích X, Thanh Đứng Xích X & Hoàn Thành `04_Y_AXIS` (`95` Chi Tiết Tổng Hợp, `0` Va Chạm)
+
+- **Đã thực hiện:**
+  1. **Dựng mới hoàn toàn `03_X_AXIS` (`CAD_3D/x_axis_03.py`):**
+     - Giữ đúng 4 tầng kích thước thực tế (`110×60×10` → `90×60×110` → `400×210×12` → vít me `550×70×60` + `HF-KP23` + 3 cảm biến `EE-SX672` `RLS/DOG/FLS`).
+     - Làm mới **thanh trượt hình chữ U (`x_carriage_u_saddle`)** và **máng dài lắp vuông góc trên cụm vít me (`x_long_cross_tray_perpendicular`)** trong `X_CARRIAGE_MOVING`.
+     - Xuất `CAD_3D/exports/03_X_AXIS.step` (`885,023 bytes`) và `CAD_3D/exports/03_X_AXIS.glb` (`150,352 bytes`).
+  2. **Dựng 2 file rời cho hệ dẫn cáp Trục X:**
+     - **Xích điện trục X (`CAD_3D/drag_chain_x.py`):** Dài `550 mm`, rộng `60 mm`, dày `25 mm`, thân rỗng có thanh chia ô + 2 đầu kẹp → `CAD_3D/exports/xich_truc_x.step` (`891,550 bytes`) & `.glb` (`49,428 bytes`).
+     - **Thanh đứng dựng xích trục X (`CAD_3D/x_chain_post.py`):** Cao `180 mm`, rộng `33 mm`, dày `7 mm` kèm ke chân bắt đế & lỗ trên bắt xích → `CAD_3D/exports/thanh_dung_xich_x.step` (`69,680 bytes`) & `.glb` (`23,264 bytes`).
+  3. **Dựng hoàn chỉnh cụm `04_Y_AXIS` (`CAD_3D/y_axis_04.py`) xếp trên con trượt/máng trục X:**
+     - `Y_AXIS_FIXED`: Tấm đế `540×120×10 mm` (`y_base_plate_540x120x10`), vít me chữ U kiểu `THK SKR33` (`460×57×40 mm` không tính servo, có cửa sổ khớp nối bạc), Servo `y_servo_hg_kr13` (`□40×82.4 mm`), Xích điện trục Y (`760×50×27 mm`), Thanh đứng dựng xích X (`180×33×7 mm`) và 2 cảm biến `EE-SX672` bên hông trục Y.
+     - `Y_CARRIAGE_MOVING`: **Thanh trượt hình chữ U trục Y** (`86×53×15 mm`) kèm lá cờ kích cảm biến lọt khe `5 mm`.
+     - Xuất `CAD_3D/exports/04_Y_AXIS.step` (`1,730,183 bytes`) và `CAD_3D/exports/04_Y_AXIS.glb` (`222,784 bytes`).
+  4. **Kiểm chứng lắp ghép tổng hợp (`CAD_3D/verify_all_so_far.py`):** Ghép chung `02_CONVEYOR + 03_X_AXIS + X_DRAG_CHAIN + 04_Y_AXIS` cùng hệ tọa độ từ `00_BASE` (`Z = 0`).
+- **Kiểm chứng:**
+  - `cad model interference` trên `MACHINE_CONV_X_Y_VERIFY` (**`95` parts**, bao ngoài `778.2 × 547.4 × 413.3 mm`): **`OK — no two parts share volume`** (`0` lỗi va chạm).
+  - Soi trực quan đủ 6 ảnh render (`x_chain_iso.png`, `post_iso.png`, `x_axis_v2_iso.png`, `y_axis_v1_iso.png`, `machine_conv_x_y_iso.png`, `machine_conv_x_y_side.png`).
+  - Không sửa bất kỳ mã nguồn PLC, Servo, Web SCADA production hay database nào.
+- **Vấn đề tồn tại & Cần làm tiếp:**
+  - Chưa dựng cụm **`05_Z_AXIS`** (giá chữ L đúc gang trên con trượt Y, thanh đứng Z, servo phanh `HG-KR13B`, van khí nén 5/2 hoặc 3/2, bộ hút chân không `Venturi ZK-08`, gá 2 giác hút `ZP3-04UM`) và khung cổng Camera `Basler + đèn`.
+  - Lưu ý vị trí đầu trên `xich_truc_x.step` khi người dùng lắp vào Shapr3D `TEST1` cần đặt khớp mặt bên với lỗ trên của `thanh_dung_xich_x`.
+- **Bước tiếp theo:**
+  - Người dùng kiểm tra các file mới trong Shapr3D `TEST1` và gửi thông số kích thước cụm **`05_Z_AXIS`** (giá chữ L đúc, cụm trục Z, tấm gá van/chân không, 2 đầu hút) để dựng tiếp cụm Z.
+
+## 2026-11-30 (Đợt 2) — Hoàn Thành Mô Hình 3D `03_X_AXIS` (`31` Chi Tiết), Cảm Biến Quang `EE-SX672` Rời & Kiểm Chứng Ghép Cụm `02_CONVEYOR + 03_X_AXIS` (`76` Chi Tiết, `0` Va Chạm)
+
+- **Đã thực hiện:**
+  1. **Dựng mô hình cảm biến quang khe `Omron EE-SX672` chuẩn 1:1 (`CAD_3D/sensor_ee_sx672.py`):**
+     - Theo datasheet Omron `EE-SX672` (khe `5.0 mm`, rộng đầu `13.7 mm`, cao `26.0 mm`, dày `6.4 mm`, 2 tai lắp M3 + đệm nhôm T-slot + đèn LED chỉ thị đỏ).
+     - Xuất file rời `CAD_3D/exports/sensor_ee_sx672.step` (`124.2 KB`) dùng chung cho `DOG`, `FLS`, `RLS` và các trục khác.
+  2. **Dựng mô hình cụm `03_X_AXIS` theo đúng 4 tầng kích thước thực tế từ người dùng (`CAD_3D/x_axis_03.py`):**
+     - `X_AXIS_FIXED`: 2 tấm chân đế `110×60×10 mm` (kèm 8 bu-lông M6), 2 trụ nhôm định hình nâng `90×60×110 mm`, tấm thép gá trục X `400×210×12 mm`, thân vít me/trục X `550×70×60 mm` (vượt mép `-X` `150 mm` phía trên đai truyền động đen), nắp chụp đen `-X`, tem cảnh báo vàng, vít me bi & ray trong rãnh, mặt bích motor `+X`, servo `HF-KP23` (`□60×82.4 mm`), và **3 cảm biến `x_sensor_RLS`, `x_sensor_DOG`, `x_sensor_FLS`** dọc rãnh T mặt trước.
+     - `X_AXIS_MOVING`: Con trượt `x_carriage_block`, tấm đệm nâng trục Y `x_carriage_y_adapter_pad`, và lá cờ kích cảm biến `x_sensor_trigger_flag` lọt giữa khe `5 mm` của `EE-SX672`.
+     - Xuất `CAD_3D/exports/03_X_AXIS.step` (`790.8 KB`) và `CAD_3D/exports/03_X_AXIS.glb` (`143.8 KB`).
+  3. **Kiểm chứng ghép cụm `02_CONVEYOR + 03_X_AXIS` (`CAD_3D/verify_conveyor_x.py`):**
+     - Đặt cùng hệ tọa độ chung từ mặt đế `00_BASE` (`Z = 0`), kiểm tra khoảng hở giữa dây đai đen `DRIVE_BELT_BLACK_LOOP` với gầm trục X, và giữa trụ nâng `110 mm` / tấm `400×210` với bát chữ L + hộp giảm tốc.
+- **Kiểm chứng:**
+  - `cad model interference`:
+    * `EE_SX672_SENSOR`: **`OK — no two parts share volume`** (`3 parts`, `23 × 12.45 × 26 mm`).
+    * `03_X_AXIS`: **`OK — no two parts share volume`** (`31 parts`, `632.4 × 217.5 × 214.2 mm`).
+    * `CONVEYOR_PLUS_X_VERIFY`: **`OK — no two parts share volume`** (`76 parts`, `778.2 × 345 × 214.2 mm`).
+  - Soi trực quan các ảnh render (`sensor_iso.png`, `x_axis_front_iso.png`, `conv_x_combined_iso.png`, `conv_x_drive_end.png`).
+  - Không thay đổi mã nguồn vận hành Python/PLC/Servo/Web SCADA production hay database.
+- **Vấn đề tồn tại & Cần làm tiếp:**
+  - Chưa dựng **`04_Y_AXIS`** (cụm gá trên `x_carriage_y_adapter_pad`, vắt ngang qua băng tải, gồm cảm biến `APM-D3B1` & motor `HG-KR13`) và **`05_Z_AXIS`** (cụm `HG-KR13B` + 2 giác hút `ZP3-04UM`), cũng như khung cổng camera `Basler + đèn` và 2 máng `Xích Điện`.
+  - Chưa import `03_X_AXIS.step` và `sensor_ee_sx672.step` vào Shapr3D `TEST1`.
+- **Bước tiếp theo:**
+  - Người dùng import `03_X_AXIS.step` và `sensor_ee_sx672.step` vào `TEST1`, xác nhận kích thước cụm **`04_Y_AXIS`** (chiều dài, rộng, cao trục Y, kích thước tấm nhôm gá trục Y trên con trượt X và kiểu bích/gối nâng Z) để tiếp tục dựng `04_Y_AXIS`.
+
+## 2026-11-30 — Khởi Tạo Nhánh 3D CAD Tham Số (`text-to-cad` / `build123d`) & Hoàn Thành Mô Hình `02_CONVEYOR` + Cụm Truyền Động `HG-KR13` (`760 mm`, `45` Chi Tiết Rời)
+
+- **Đã thực hiện:**
+  1. **Thiết lập công cụ `earthtojake/text-to-cad` (`cad 0.11.21` + `uv 0.13.10`) tách biệt hoàn toàn với `venv`/`yolo_basler_env`:**
+     - Chạy nhân hình học `build123d 0.13.0` / `OCP 8.0.1.1.0` trên Python `3.14.10`.
+     - Tiếp nhận tổng cộng 11 ảnh máy thật (bao gồm góc chụp toàn cảnh từ trên xuống và cụm đai truyền dưới trục X `PAMTEK AS-070S-0300-20-H`) + các số đo thực tế từ người dùng (đế `750×850 mm`, băng tải dài **`760 mm`**, belt rộng `75 mm` dày `5 mm` viền vàng mặt nhám đen, cao mặt belt `110 mm` từ base, thân nhôm `90×70 mm`, truyền động qua đai đen từ `HG-KR13` + hộp giảm tốc tròn + bát chữ L).
+  2. **Dựng mô hình tham số `02_CONVEYOR` hoàn chỉnh tại `CAD_3D/conveyor_02.py` & xuất asset:**
+     - Nâng chiều dài tổng lên **`760 mm`** và tách thành **`45` object độc lập** giúp người dùng chỉnh sửa từng bộ phận trong Shapr3D và giữ chuẩn cây động học Digital Twin:
+       * `CONVEYOR_FIXED`: Thân nhôm `90×70` có rãnh T + khoang rỗng, cục gá T-slot mặt trước, 4 chân đế gập vào trong có lỗ bắt đế, 4 má gối đỡ vát đầu + 16 bu-lông đầu trụ M6 + 4 vòng bi cầu.
+       * `DRIVE_ROLLER_ROTATING`: Puly chủ động có vành chắn + trục nối dài sang `+Y` + puly kéo đai phụ `Ø45 mm`.
+       * `IDLER_ROLLER_ROTATING`: Puly bị động + trục.
+       * `BELT_BACKING_LOOP`: Vòng đai kín `760 mm` (`Z_top = 110.0 mm`, cạnh vàng + mặt nhám đen).
+       * `CONVEYOR_DRIVE_SYSTEM`: Bát chữ L gá đế, hộp giảm tốc tròn (`□70` mặt bích trước + 4 bu-lông, mặt sau khớp chuẩn `HG-KR13`: mặt vuông `40×40 mm`, lỗ định vị `Ø30.1 mm`, `PCD Ø46 mm`, lỗ trục `Ø8.05 mm`), trục ra, puly hộp giảm tốc `Ø40 mm` và dây đai đen tiếp tuyến khép kín (`DRIVE_BELT_BLACK_LOOP`).
+     - Xuất file `CAD_3D/exports/02_CONVEYOR.step` (`821.6 KB` cho Shapr3D `TEST1`) và `CAD_3D/exports/02_CONVEYOR.glb` (`296.0 KB` cho Web SCADA Three.js).
+- **Kiểm chứng:**
+  - `cad model interference`: **`OK 02_CONVEYOR: no two parts share volume`** (`45 parts`, kích thước bao `761.7 × 297.0 × 110.8 mm`).
+  - Kiểm tra trực quan bằng 3 ảnh render (`conveyor_v3_front_iso.png`, `conveyor_v3_drive_iso.png`, `conveyor_v3_top.png`).
+  - Không thay đổi bất kỳ code vận hành Python, PLC, Servo, Web SCADA production hay database nào.
+- **Vấn đề tồn tại & Cần xác nhận thực tế:**
+  - Chưa đo xác nhận kích thước chính xác cụm hộp giảm tốc thật (tỷ số truyền, `PCD` mặt bích thực tế) và đường kính thực của con lăn băng tải (`70.5 mm` theo ràng buộc vượt qua thân nhôm `70 mm`) vs puly kéo đai (`45 mm`); tất cả đã tham số hóa để tinh chỉnh nhanh.
+  - Chưa import bản `760 mm` mới vào Shapr3D `TEST1` để lắp khớp với `SERVO HG-KR13` STEP có sẵn; chưa dựng `03_X_AXIS` (`PAMTEK AS-070S-0300-20-H`); chưa tích hợp `.glb` vào `#digital-twin-viewport` (`S-DT-01`).
+- **Bước tiếp theo:**
+  - Người dùng thay `02_CONVEYOR.step` bản `760 mm` vào `TEST1`, lắp thử `SERVO HG-KR13` vào mặt bích hộp giảm tốc, và cung cấp các số đo cơ cấu `03_X_AXIS` (`PAMTEK AS-070S-0300-20-H` + chân đỡ cho đai đen luồn dưới) để dựng tiếp cụm Trục X.
+
+## 2026-11-29 — Chuẩn Hóa Triệt Để Bộ Bản Vẽ CAD 12 Tờ A3 (V3) Theo 3 Skill `cad-technical-standards` / `cad-electrical-pneumatic` / `cad-qa-audit` (`0 FAIL` Trên Cả `.DXF` & `.DWG`)
+
+- **Đã thực hiện (xử lý toàn bộ lỗi nét đậm, đường tròn gấp khúc, tỷ lệ, kích thước giả, chữ nhỏ & ký hiệu điện–khí nén–cơ khí):**
+  1. **Độ dày nét 2:1 TCVN 8-20, `ByLayer` 100% & chấm nối dây donut (`cad_engine_v2.py`):**
+     - Đặt `$LWDISPLAY = 0` (tắt ép dày nét khi mở VinaCAD; người dùng chủ động bật nút `LWT` khi cần soi độ dày in), `$CELWEIGHT = -1`, `$SPLINESEGS = 32`, định nghĩa nét mét chuẩn `DASHED_ISO` / `CENTER_ISO`.
+     - Loại bỏ hoàn toàn `lineweight` / `color` gán cứng trên thực thể: `100%` đối tượng (`LINE`, `LWPOLYLINE`, `CIRCLE`, `ARC`, `INSERT`, `DIMENSION`, `TEXT`) dùng `ByLayer (-1)` & `color = 256`; điều chỉnh nét dây điện/khí nén/tín hiệu về `0.20–0.25 mm`, khung & nét đậm `0.35 mm`, nét mảnh/đứt/tâm/kích thước `0.13–0.18 mm`.
+     - Thay toàn bộ `77` chấm nối dây hình tròn nhỏ bị phồng bằng `LWPOLYLINE` donut đặc (`const_width = r`), đưa `terminal_pin` về lớp nét mảnh `2_NET_MANH` (`r >= 0.75 mm`).
+  2. **Độ mịn hình tròn (`VIEWRES = 10000`) & Khóa Viewport không in:**
+     - Thiết lập `circle_sides = 10000` trên Model Space `*Active` `VPORT` (đặt sau `zoom.extents()`), và `circle_zoom = 10000` + khóa zoom (`VSF_LOCK_ZOOM`) + `monochrome.ctb` trên cả `12/12` tab Layout A3 (`BV-01`..`BV-12`).
+     - Đặt toàn bộ khung Viewport lên lớp `VIEWPORTS` (`plot = 0`) và khung mép cắt A3 (`420 × 297`) lên `NO_PLOT_GUIDE` (`plot = 0`).
+  3. **Tỷ lệ chuẩn TCVN 7286 & 38/38 kích thước `DIMENSION` đo thật (`DIMLFAC` + `<>`):**
+     - Chuẩn hóa toàn bộ tỷ lệ phi tiêu chuẩn: `BV-09` (`1:4 -> 1:5`, `VN_DIM_1_5`), `BV-10` (`1:2.8 -> 1:2.5`, `VN_DIM_1_2P5`), `BV-11` (`1:1.5 -> 1:2`, `VN_DIM_1_2`, bao gồm cả tổ hợp `Base Q33B 189×98 mm`), `BV-12` (`1:2.5 / 1:2 / 1:1`).
+     - Gỡ bỏ `100%` text kích thước giả: toàn bộ `38/38 DIMENSION` dùng `<>` và `DIMLFAC` khớp đúng hình học thật.
+  4. **Cỡ chữ TCVN 7284 (`>= 1.8 mm`), không tràn khung & sửa toàn bộ ký hiệu điện–khí nén–cơ khí:**
+     - Khóa sàn cỡ chữ `>= 1.8 mm` (`0` chữ `< 1.8 mm`, sửa từ `655 FAIL` về `0 FAIL`), gọn chữ `MN4 / MN5 / MN6` trong máng dây đứng trên `BV-10` (`0` chữ tràn khung), thay dấu chấm `GVHD` trên `BV-01`.
+     - `BV-02` & `BV-03`: Sửa đúng ký hiệu Aptomat 2 cực IEC 60617 (dấu `×`, cần đóng cắt nghiêng, ngắt nhiệt/từ hướng vào trục, liên động đứt); bổ sung đủ cả tiếp điểm `NO` và `NC` ở dòng 10 `BV-02`.
+     - `BV-04`: Đưa dây động lực 3 pha `U, V, W` sang lớp động lực `7_DAY_220V_L` (`0.25 mm`) và bổ sung dây tiếp địa `PE` (`7_DAY_PE`) + ký hiệu nối đất vào vỏ cả 4 động cơ `M1..M4`, kèm tham chiếu chéo `BV-03 / BV-05`.
+     - `BV-05`, `BV-09`, `BV-10`: Tạo thêm lớp `11_KY_HIEU_XANH` / `11_KY_HIEU_DO` để không đặt đèn/nút nhấn/cảm biến/khay OK lên nhầm lớp `5_KICH_THUOC`, `3_NET_DUT`, `8_DAY_24VDC`.
+     - `BV-08`: Vẽ lại đúng chuẩn `ISO 1219` van `3/2 NC` (`3V210-08-NC`) với ô nghỉ chặn `T` ở `1(P)` và mũi tên xả `2(A) -> 3(R)` xuống tam giác xả, ô kích mũi tên `1(P) -> 2(A)` và chặn `T` ở `3(R)`, ghi rõ cửa `1(P), 2(A), 3(R)`, bổ sung chi tiết `FRL`, cổng `P/A/R` trên `Venturi ZK-08`, tham chiếu `K1 / BV-05`.
+     - `BV-09..12`: Bổ sung ký hiệu **Góc chiếu thứ nhất (TCVN 7583-1)** trên cả 4 tờ cơ khí, bổ sung đường tâm `4_NET_TAM` cho con lăn/cảm biến/nút cửa tủ/mặt bích motor/đầu hút, dùng `HATCH ANSI31` thật cho mặt cắt `A–A` (`BV-09`), buồng Vision & gá đầu hút (`BV-12`), và nét bao đậm `1_NET_DAM` cho mặt bích motor `M1..M4`.
+- **Kiểm chứng:**
+  - Chạy `cad-qa-audit/scripts/audit_cad.py` trên **cả file `.dxf` nguồn (`702,477 bytes`) lẫn file `.dxf` chuyển ngược từ `.dwg` (`134,018 bytes`, `AC1032`) qua `ODAFileConverter`**: cả hai đều đạt **`0 FAIL, 1 WARN, 6 PASS`** (`0` lỗi DXF, `$LWDISPLAY=0`, `circle_sides=10000`, `circle_zoom=10000`, `100% ByLayer`, `38/38` kích thước đo thật, `0` chữ `< 1.8 mm`, `0` chữ tràn khung, `VIEWPORTS plot=0`, `12/12` viewport khóa + `monochrome.ctb`). Cảnh báo duy nhất là nhãn chi tiết nhỏ trên A3 nằm trong vùng `1.8–2.49 mm` (đạt sàn cho phép của TCVN 7284 cho sơ đồ dày).
+  - Chạy `cad-qa-audit/scripts/render_cad.py` render trực tiếp từ `.dwg` chuyển ngược + render PDF trắng và soi trực quan đủ `12/12` tờ (`sheet_01..12.png` + `pdf_BV-*.png`).
+  - Không thay đổi mã nguồn vận hành Python/PLC, môi trường hay database.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa mở trực tiếp file `.dwg` V3 trên giao diện GUI VinaCAD 2026 của máy người dùng (nếu zoom cực sâu trên Model Space lưới 12 tờ mà VinaCAD cache cũ, gõ `RE` để regen lại vòng tròn mượt `10000`); các mục thực địa (`PS1 10A/5A`, kích thước đo vỏ tủ thật, chân `A6CON1`, FW `MR-J4W3-444B >= D0`, điền tên GVHD ở `BV-01`) cần người dùng xác nhận trực tiếp.
+- **Bước tiếp theo:**
+  - Người dùng mở `D:\Blister_AI_System\CAD_Drawings\Bo_Ban_Ve_CAD_Phan_Loai_Vi_Thuoc_HighSpeed_12To.dwg` (hoặc `.dxf`) trên VinaCAD 2026 kiểm tra cả tab `Model` lẫn `BV-01`..`BV-12`, đo thử lệnh `DI` trên các bản vẽ cơ khí `BV-09..12` và điền họ tên GVHD trên tờ `BV-01`.
+
+## 2026-11-27 (Đợt 2) — Nâng Cấp Toàn Diện Bộ Bản Vẽ CAD 12 Tờ A3 Xuất File `.DWG` Thật (`ACAD2018`) Chuẩn Kỹ Thuật Điện Việt Nam
+
+- **Đã thực hiện:**
+  1. **Xử lý triệt để lỗi hiển thị khi mở bản V1 trên nền tối VinaCAD 2026:**
+     - **Nguyên nhân gốc ở V1:** Bản V1 tô `HATCH` đặc màu nền nhạt/trắng sau các bảng/khung và gắn màu cứng TrueColor `#111111` nên trên nền đen/xám tối của VinaCAD chữ tối bị chìm còn nền hatch sáng che mất nét vẽ.
+     - **Khắc phục trong V2 (`CAD_Drawings/scripts/cad_engine_v2.py`, `sheets_v2_*.py`, `generate_v2.py`):**
+       * **0 đối tượng `HATCH` nền đặc** (toàn bộ nét vẽ, bảng biểu, mặt cắt đều thuần vector nét).
+       * **100% lớp màu AutoCAD ACI chuẩn** (không gắn `true_color`): lớp `ACI 7` tự đảo trắng trên nền tối CAD và đen khi in giấy trắng; các lớp màu dây điện/tín hiệu/kích thước dùng `ACI 1 / 3 / 4 / 6 / 30 / 140` nổi rõ trên cả nền tối lẫn giấy trắng.
+       * **Chỉnh sửa trực tiếp được trong CAD:** Đóng gói `36` đối tượng `INSERT` (từ 10 AutoCAD `BLOCK` ký hiệu IEC 60617 / ISO 1219), `37` đối tượng `DIMENSION` tuyến tính thật (`VN_TCVN_DIM`) kéo sửa grip tự do, tách 23 Layer có tên tiếng Việt rõ ràng, bố trí sẵn lưới `4 × 3` trên `Model` và `12` tab `Layout` khổ A3 (`BV-01` .. `BV-12`) sẵn sàng in 1 chạm.
+  2. **Thiết kế lại đủ 12 tờ khổ A3 theo phong cách bản vẽ kỹ thuật điện thực tế Việt Nam (gọn gàng, thoáng, khung tên `TCVN 3821` chuẩn nằm góc dưới bên phải, đủ 2 SVTH `Tran Nguyen Tien Thanh - 22142044` & `Nguyen Van Hieu - 22142015`):**
+     - `BV-01`: Bìa & Danh mục 12 tờ A3 (HCMUTE, tên đề tài, GVHD, 2 SVTH).
+     - `BV-02`: Bảng 12 ký hiệu thiết bị (`IEC 60617 / ISO 1219`) & Bảng 18 chú thích màu dây/viết tắt.
+     - `BV-03`: Sơ đồ nguồn lưới `220VAC` (`XT0`, `CB1–3 CP30-BA`, `Q61P`, `PS1 24VDC-10A*`), phân phối 12 nhánh `TB1 (T01–T24)` & Mạch phanh điện từ **chỉ Trục Z (`HG-KR13B`, `KB`, `D2`)**.
+     - `BV-04`: Sơ đồ động lực & Truyền động Servo 4 trục (`MR-J4W3-444B` -> `M1: HF-KP23`, `M2: HG-KR13`, `M3: HG-KR13B`; `MR-J4-10B` -> `M4: HG-KR13 Băng tải`, `SSCNET III/H` & Encoder).
+     - `BV-05`: Sơ đồ đấu nối chân PLC (`Q33B`: `Q61P+Q04UDEHCPU`, `Slot 0 QY42P`, `Slot 1 QX42`, `Slot 2 QD75MH4`), nút `SB1 ON (X50)`, `SB2 OFF (X53)`, E-STOP cứng `SB0 NC (1A8/1B8 EMI)`, `Y00 -> K1 (MY4N) + D1`, `Y13 -> HL1 RUN`, `Y03 -> HL2 STOP`, dự phòng `Z3D-100N`.
+     - `BV-06`: Sơ đồ đấu dây 9 cảm biến hành trình & gốc 3 trục (`GX-F8B` Trục Z, `APM-D3B1` Trục Y, `EE-SX672` Trục X) qua `Port Sensor (16P)` vào `QD75MH4`.
+     - `BV-07`: Sơ đồ phân hệ Cấp vỉ tự động độc lập (`ESP32-S3`, `2.0" TFT ST7789V`, `ULN2803APG`, `Microstep Driver DC 9–42V`, `Minebea 17PM-K440UP01CA`, sơ đồ DIP `SW1–SW6 = OFF-ON-OFF-ON-OFF-ON`, tách nguồn 5VDC/24VDC).
+     - `BV-08`: Sơ đồ Điện–Khí nén chân không `ISO 1219` (`K1 -> 3V210-08-NC -> ZK-08 -> 2 Giác hút ZP3-04UM`, `FRL 0.4–0.5 MPa`, dự phòng `VACUUM_OK`) & Mạng Ethernet `Advantech EKI-2728` (No PoE, tách biệt `SSCNET III/H`) + Bảng logic `V1_BLISTER_POCKET` & chu trình `WAITPICK`.
+     - `BV-09`: Mặt bằng tổng thể & Mặt cắt dọc `A–A` toàn dây chuyền (`Tỷ lệ 1:4`, `L = 510.0 mm`, đón `368.0 mm`, `H = 155 mm`, `Box 1/2/3`, `Pass-Through`, Tủ điện & PC SCADA).
+     - `BV-10`: Bố trí thiết bị tủ điện thực tế (`Tấm đế 640 × 440 mm`, `Tỷ lệ 1:2.8`, máng `30×30 MN1–MN6`, khớp bố cục tủ của người dùng) & Mặt cửa tủ (`HMI GOT`, đèn, nút nhấn, E-STOP).
+     - `BV-11`: Bản vẽ kích thước cơ khí 5 module PLC MELSEC-Q (`Q61P`, `Q04UDEHCPU`, `QY42P`, `QX42`, `QD75MH4`), tổ hợp `Base Q33B (189×98 mm)` & bảng tải dòng `5VDC` (`1.285/6A`).
+     - `BV-12`: 4 ô cơ khí (`MR-J4W3-444B` & `MR-J4-10B`, Động cơ `HF-KP23` & `HG-KR13/HG-KR13B`, Mặt cắt Buồng Vision `H=155mm / LED 35°`, Cụm 2 đầu hút `ZP3-04UM` gia cố ống PU cứng `Y=78.4456 mm`).
+  3. **Xuất file `.DWG` gốc AutoCAD 2018 (`AC1032`) bằng ODA File Converter chính thức và dọn bỏ toàn bộ bản V1 cũ:**
+     - `D:\Blister_AI_System\CAD_Drawings\Bo_Ban_Ve_CAD_Phan_Loai_Vi_Thuoc_HighSpeed_12To.dwg` (`139,266 bytes`, chuẩn `AC1032`)
+     - `D:\Blister_AI_System\CAD_Drawings\Bo_Ban_Ve_CAD_Phan_Loai_Vi_Thuoc_HighSpeed_12To.dxf` (`736,083 bytes`, AutoCAD R2018)
+     - `D:\Blister_AI_System\CAD_Drawings\Bo_Ban_Ve_CAD_Phan_Loai_Vi_Thuoc_HighSpeed_12To.pdf` (`193,681 bytes`, 12 trang A3 vector)
+- **Kiểm chứng:**
+  - `ezdxf.audit()` trên cả file `.dxf` gốc lẫn file `.dxf` chuyển ngược từ `.dwg` qua `ODAFileConverter` (`ROUNDTRIP_FROM_DWG`): khớp hoàn toàn `2,737` đối tượng (`0` lỗi, `0` sửa, `HATCH = 0`, `INSERT = 36`, `DIMENSION = 37`, `VN_TEXT = 494`, `TrueColor layers = []`, `13` layouts `Model` + `BV-01..BV-12`).
+  - Render & kiểm tra thị giác trực tiếp toàn bộ `12/12` tờ trên cả **nền tối CAD `#212830` từ chính file `.dwg`** lẫn **nền trắng PDF A3**, xử lý dứt điểm mọi lỗi chạm khung/đè chữ trước khi xuất bản cuối.
+  - `git status`: Không làm thay đổi bất kỳ mã nguồn vận hành, môi trường `venv`/`yolo_basler_env` hay database hiện có.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa mở trực tiếp file `.dwg` trên giao diện GUI VinaCAD 2026 để thao tác chuột trực tiếp (đã mô phỏng nền tối `#212830` từ file `.dwg` chuyển ngược qua ODA); người dùng cần kiểm tra nhanh hiển thị font `Arial` tiếng Việt khi mở trên VinaCAD 2026.
+  - Các mục thực địa vẫn giữ ghi chú xác minh: tem nguồn `24VDC` (`10A` vs `5A`), kích thước thực vỏ tủ/khung cơ khí ngoài xưởng, chân breakout `A6CON1`, và firmware `MR-J4W3-444B >= D0`.
+- **Bước tiếp theo:**
+  - Người dùng mở trực tiếp `D:\Blister_AI_System\CAD_Drawings\Bo_Ban_Ve_CAD_Phan_Loai_Vi_Thuoc_HighSpeed_12To.dwg` trên VinaCAD 2026 / AutoCAD để kiểm tra, chỉnh sửa trực tiếp nếu muốn (hoặc chuyển sang tab `BV-01`..`BV-12` để in từng tờ A3) và dùng file `.pdf` chèn vào báo cáo ĐATN.
+
+## 2026-11-27 — Phân Tích Nguyên Nhân Kêu/Quá Tải Trục Y & Chuẩn Bị An Toàn Chế Độ Chậm Để Nghiệm Thu ĐATN
+
+- **Đã thực hiện (không làm ảnh hưởng mốc `2000` & `3000 mm/min` đang chạy tốt):**
+  1. **Chẩn đoán toàn hệ thống nguyên nhân Trục Y kêu khi chạy trực tiếp từ `Positioning Data`:**
+     - **Trục X (`HF-KP23`, `200W`)** có bước `20.0 mm/vòng` (`20000.0 um`), chạy `20,000 mm/min` chỉ quay `1,000 RPM`.
+     - **Trục Y (`HG-KR13`, `100W`, chỉ bằng 1/2 công suất Trục X, bước `10.0 mm/vòng` `10000.0 um`)** phải cõng toàn bộ cụm **Trục Z (`HG-KR13B 100W` + đầu hút mới làm lại)**, và khi đặt `Command speed = 20,000 mm/min` (`0Ah:ABS line 2`) + `Acc/Dec = 300 ms` trên GX Works2, motor Y phải tăng/giảm tốc gắt từ `0 <-> ~1,800–2,000 RPM` trong `0.3s` (với `Torque limit = 300%`), cộng thêm ma sát/cấn ray khớp nối quanh vùng làm việc gây quá tải mô-men/kêu rít ngay cả khi bấm chạy tay trên `Positioning Data`. Trước đây ở `10,000 mm/min` (`1,000 RPM`) không xảy ra.
+  2. **Chuẩn bị sẵn chế độ chạy chậm trong `scripts/run_flypick_auto_daemon.py` & `.runtime/canonical_runtime/flypick_calibration.json`:**
+     - Bảo toàn nguyên vẹn `2000 (1.108s / 0.465s)` và `3000 (1.038s / 0.455s)`, đồng bộ vào `DEFAULT_SPEED_LEAD_PROFILES`, và thêm ô lưu độc lập cho các mốc chậm **`500`**, **`1000`**, **`1500`**, **`2500 mm/min`** để chỉnh phím nóng `[Z/C]` / `[Q/E]` không đè lên `2000/3000`.
+     - Nới an toàn **`STATE40_WATCHDOG_S = 2.80s`** (thay `1.15s`), **`STATE55_WATCHDOG_S = 4.00s`** (thay `2.5s`), **`LEAD_TIME_MAX_S = 2.80s`**, và đọc tùy chọn **`y_axis_speed_mm_min`** / **`y_axis_accel_decel_s`** từ `flypick_calibration.json` (mặc định giữ nguyên `20000.0` và `0.300`) để nếu người dùng giảm `Command speed` / tăng `Acc/Dec` trên GX Works2 cho êm trục Y thì không bị Python ngắt van hút `Y0` giữa chừng.
+- **Kiểm chứng:**
+  - `py_compile scripts/run_flypick_auto_daemon.py`, `SLOW_SPEEDS_AND_WATCHDOG_SANITY_OK`, và **`88/88`** unit tests trên `venv` (`test_python_system_launcher`, `test_auto_control`, `test_atomic_status`, `test_regressions`, `test_plc_contract`, `test_plc_communication_check`, `test_plc_integration_preflight`, `test_phase09d_readonly_acceptance`, `test_vision_preview`): PASS 100%.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Chưa chỉnh tham số `Command speed` / `Acc/Dec` trên file `Pr_11_11MAIN.gxw` (để người dùng chủ động lưu bản dự phòng trước khi thử theo hướng dẫn trên GX Works2); chưa chạy test trực tiếp trên băng tải thật ở các mốc `500 / 1000 / 1500 mm/min`.
+- **Bước tiếp theo:**
+  - Người dùng lưu dự phòng `Pr_11_11MAIN.gxw`, kiểm tra cơ khí/mỡ ray & khớp nối trục Y, hạ thử `Command speed` (`10,000–12,000 mm/min`) và `Acc/Dec` (`400–500 ms`) trên `QD75MH4` nếu muốn hết hẳn kêu quá tải, rồi chạy bảng đánh giá các mốc chậm `500 -> 1000 -> 1500 -> 2000 mm/min`.
+
+## 2026-11-26 (Đợt 2) — Chuẩn Hóa Bộ Bản Vẽ Kỹ Thuật CAD 11 Tờ Khổ A3 (`TCVN 7285 / TCVN 3821 / IEC 60617 / ISO 1219`) Xuất `.dxf` & `.pdf`
+
+- **Đã thực hiện:**
+  1. **Phân tích toàn bộ file CAD gốc `autocec,final_(1).dwg` (`AC1032`, 15 khung vẽ) và đối chiếu trực tiếp với phần cứng/PLC thực tế (`MAIN2026_SNAPPICK_WAITPICK.csv`, `0080QD75MH4.qpd`, `MUCLUC.md`, `run_flypick_auto_daemon.py`):**
+     - Khắc phục triệt để 3 điểm sai lệch đã ghi nhận trong `MUCLUC.md`:
+       * **Động cơ Servo & Mạch phanh:** Sửa đúng cấu hình thực tế **Trục X = `HF-KP23` (200W)**, **Trục Y = `HG-KR13` (100W)**, **Trục Z = `HG-KR13B` (100W, có phanh 24VDC)**, **Băng tải = `HG-KR13` (100W)**; rút mạch phanh 24VDC từ 3 nhánh nhầm về đúng **1 nhánh trục Z (`HG-KR13B`)** điều khiển qua Relay phanh `KB` (`MBR-C`) kèm Diode dập xung `D2`.
+       * **Địa chỉ I/O PLC (`QY42P` Slot 0 `0000H`, `QX42` Slot 1 `0040H`):** Xóa lỗi trùng `Y00 (B20)` giữa van chân không và đèn RUN; chuẩn hóa khớp 100% Ladder thực tế (`X50` ON/START, `X53` OFF/STOP, `Y00` Relay `K1 MY4N -> 3V210-08-NC`, `Y13` Đèn RUN Xanh, `Y03` Đèn STOP Đỏ, `1A8/1B8` E-STOP cứng `EMI` trên `QD75MH4`).
+       * **Nguồn 24VDC:** Thống nhất ghi `24VDC - 10A*` theo bản CAD gốc kèm ghi chú nhắc kiểm tra tem nguồn thật (`10A` vs `5A`).
+  2. **Xây dựng bộ sinh bản vẽ CAD chuẩn kỹ thuật Việt Nam (`CAD_Drawings/scripts/`) xuất đồng bộ 1:1 file `.dxf` (AutoCAD R2018) và `.pdf` vector khổ A3 (`420 × 297 mm`), khung tên `TCVN 3821` ghi đủ 2 sinh viên thực hiện (`Tran Nguyen Tien Thanh — 22142044` và `Nguyen Van Hieu — 22142015`, ĐH SPKT TP.HCM — HCMUTE):**
+     - **Bộ 11 tờ (`BV-01` .. `BV-11`):** `BV-01` Mặt bằng & Mặt cắt dọc A–A dây chuyền; `BV-02` Bố trí tủ điện & Master BOM 24 mục; `BV-03` Mạch động lực 220VAC & Servo 4 trục (`IEC 60617`); `BV-04` Phân phối 24VDC `TB1` (24 chân) & Phanh trục Z; `BV-05` Chân tín hiệu PLC (`QX42`, `QY42P`, `QD75MH4`), nút nhấn, đèn & E-STOP; `BV-06` 9 cảm biến hành trình/gốc 3 trục (`GX-F8B`, `APM-D3B1`, `EE-SX672`); `BV-07` Điện–Khí nén hút chân không (`ISO 1219`: `MY4N`, `3V210-08-NC`, `ZK-08`, cụm 2 giác hút `ZP3-04UM`); `BV-08` Mạng Ethernet (`EKI-2728`), `SSCNET III/H`, Buồng Vision `Basler` & `Web SCADA`; `BV-09` Phân hệ cấp vỉ tự động (`ESP32-S3`, `ULN2803APG`, Driver vi bước `SW1–SW6`, `Minebea 17PM-K440UP01CA`, `TFT ST7789V`); `BV-10` Kích thước cơ khí 5 module PLC MELSEC-Q (`Q61P`, `Q04UDEHCPU`, `QY42P`, `QX42`, `QD75MH4`, tổ hợp `Q33B`); `BV-11` Kích thước cơ khí Servo Amp (`MR-J4W3-444B`, `MR-J4-10B`) & động cơ (`HF-KP23`, `HG-KR13`, `HG-KR13B`).
+     - **Sản phẩm xuất tại `D:\Blister_AI_System\CAD_Drawings\`:** File gộp `He_Thong_Phan_Loai_Vi_Thuoc_HighSpeed_11To.dxf`, 11 file rời `Individual_DXF/BV-01.dxf .. BV-11.dxf` và `He_Thong_Phan_Loai_Vi_Thuoc_HighSpeed_11To.pdf`.
+- **Kiểm chứng:**
+  - `ezdxf.audit()` trên file `.dxf` tổng (`5,273` đối tượng) và toàn bộ `11/11` file `.dxf` rời: **0 lỗi, 0 cảnh báo sửa**.
+  - Đã render kiểm tra thị giác trực tiếp toàn bộ `11/11` tờ PDF và kiểm chứng render trực tiếp từ file `.dxf` (`BV-02.dxf`) qua `ezdxf.addons.drawing`, chỉnh sửa hết toàn bộ các điểm chữ xuống dòng/sát mép.
+  - `git status`: Không làm thay đổi bất kỳ mã nguồn runtime, môi trường `venv`/`yolo_basler_env` hay cơ sở dữ liệu hiện có nào.
+- **Vấn đề tồn tại & Giới hạn:**
+  - Không xuất trực tiếp file `.dwg` bằng `dxf2dwg` (do công cụ mã nguồn mở LibreDWG báo lỗi handle thử nghiệm); người dùng mở trực tiếp file `.dxf` bằng **VinaCAD 2026** (đã cài sẵn trên máy) hoặc AutoCAD rồi bấm *Save As `.dwg`* nếu cần định dạng `.dwg`.
+  - Kích thước vỏ tủ `700×500 mm` / tấm đế `640×440 mm` (`BV-02`) và khung bao tổng thể (`BV-01`) là bố trí chuẩn tham chiếu, cần đối chiếu thước đo thực tế vỏ tủ/khung cơ khí ngoài xưởng; kiểm tra lại tem nguồn `24VDC` (`10A` hay `5A`) và kiểm tra chân thực tế cáp breakout `A6CON1` trên tủ trước khi đấu mới.
+- **Bước tiếp theo:**
+  - Người dùng mở `D:\Blister_AI_System\CAD_Drawings\He_Thong_Phan_Loai_Vi_Thuoc_HighSpeed_11To.dxf` trên VinaCAD 2026 / AutoCAD để kiểm tra lớp layer & lưu `.dwg` nếu cần, và dùng file `He_Thong_Phan_Loai_Vi_Thuoc_HighSpeed_11To.pdf` chèn trực tiếp vào Chương 3 / Phụ lục A báo cáo ĐATN.
+
 ## 2026-11-26 — Đảo Chiều Bù Y (`Y_SIGN = -1.0`), Lưu Riêng Bảng Lead Time `2000 / 3000`, Đồng Bộ `Axis #2 = 300 ms` & Sửa Lỗi Nhảy `500 ms` Gây Sớm/Trễ Ngẫu Nhiên
 
 - **Đã thực hiện:**
